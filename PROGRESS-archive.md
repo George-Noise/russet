@@ -1,5 +1,50 @@
 # PROGRESS — archive (Russet)
 
+### 2026-11-26 — `Fix:` the touch takeover rides the RAW touch stream — the second finger's own landing frame (owner's second report)
+
+- **What:** the owner's phone retest of the takeover delivery: "Стало хуже —
+  нужно учитывать, что
+  пользователь не может в один и
+  тот же кадр нажать сразу 2 пальца —
+  один палец и второй касаются
+  экрана в разное время" — the
+  takeover and the session suppression were GATED on `multi_touch()`,
+  whose engagement is backend-seeding business: on the phone (fingers in
+  different frames, the gesture seeding late or never) the takeover
+  misfired. The trigger now rides the RAW Touch stream: `TouchGesture`
+  folds the live touch ids itself (`camera.rs::fold_touch_ids` — Start
+  adds, End/Cancel removes; reconciled against `any_touches()` so a lost
+  end cannot wedge the session), fires the takeover on the raw 1→2 id
+  transition (`TouchGestureFrame::second_finger` — whichever frame the
+  second finger lands in; a simultaneous landing births AND takes over in
+  one pass), and POISONS the session until the raw set empties — the
+  leftover finger paints nothing even with no gesture; `multi_touch()`
+  stays ONLY the pan/zoom delta source (deltas + the zoom anchor
+  unchanged). The orphaned `tests/touch_pan.rs` (dead since the
+  TouchPan→TouchGesture rename — never declared as a module) is removed.
+  New quirk in `docs/agents/egui-quirks.md` (the seeding dependence).
+- **Files:** `src/app/camera.rs` (+ its `tests/`: `touch_gesture.rs`
+  rewritten to the new machine, NEW no-gesture regressions,
+  `touch_gesture_pass.rs` on `session_live`), `src/app.rs`,
+  `src/app/input.rs`, `SPEC.md` (§3.4), `docs/agents/egui-quirks.md`,
+  both `DEBTS-*.md` (V86/V84 amended, F20's web-slice text),
+  `PROGRESS.md`, `TIMING.md`; removed `src/app/camera/tests/touch_pan.rs`.
+- **Verified:** FULL gate `bash scripts/verify.sh` ALL GREEN — rules.sh
+  HARD-green, fmt clean, clippy `-D warnings` × default/mcp/fill-bench,
+  `cargo test --profile gates` 403 green / `--features mcp` 403 green
+  (+1 ignored each; +4 tests of this round: the no-gesture takeover
+  regression — RED on the gesture-gated implementation, proven by
+  checkout, then green — the machine's staggered/simultaneous/cancel/
+  reconcile set, and the fold's unit test). PLUS the real-browser pass:
+  the web build re-driven by CDP trusted touch (the full pointer-event
+  cascade incl. the sync `pointerdown` logic frames) — staggered pinch,
+  marks revert, zoom+pan apply, and the plain one-finger draw still
+  paints; pixel-diff oracles. No WASM lane needed (platform-neutral Rust).
+- **Owner-checks:** V86 amended (the staggered + the
+  gesture-never-engages legs — the phone retest). Open: V86, V85, V84,
+  V81 (the 4 newest of 8 open).
+- **Commit title:** `Fix: the touch takeover rides the raw touch stream, not the gesture (staggered second fingers revert too)`
+
 ### 2026-11-26 — `Feat:` the touch pinch zoom + the startup-latched smartphone rules + BMP in open and save — owner request
 
 - **What:** three orders from the 2026-11-26 chat. (1) PINCH ZOOM rides the same

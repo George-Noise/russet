@@ -897,7 +897,14 @@ impl App {
         // recorded — the line never followed and the release committed
         // nothing; pencil and brush could not draw at all on a phone).
         // The non-freehand tools keep the suppression: a stateless click
-        // tool (Fill) would fire twice per tap otherwise.
+        // tool (Fill) would fire twice per tap otherwise. The Select tool
+        // needs BOTH halves of the split (owner report 2026-12-02, fifth
+        // pass): the in-flight region/move drag must survive the duplicate
+        // like the stroke does (it received `dispatch_suppressed` and its
+        // `panning` gate CANCELLED the gesture every tap's second pass —
+        // rect/lasso/move never started on a phone), while its gesture-
+        // less press dispatch (the Wand's instant flood) still answers to
+        // the suppression.
         let panning = self.handle_pan(ui, &response) || touch.session;
         let dispatch_suppressed = panning || touch.press_duplicate;
         let rect = self.canvas_rect(panel_rect);
@@ -911,7 +918,9 @@ impl App {
                 self.handle_preview_input(ui, rect, &response, dispatch_suppressed)
             }
             Tool::Text => self.handle_text_input(ui, rect, &response, dispatch_suppressed),
-            Tool::Select => self.handle_select_input(ui, rect, &response, dispatch_suppressed),
+            Tool::Select => {
+                self.handle_select_input(ui, rect, &response, panning, dispatch_suppressed)
+            }
         }
 
         let painter = ui.painter_at(panel_rect);

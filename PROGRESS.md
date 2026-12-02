@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the Select tool gets the duplicate-press split — rect/lasso/move drags work on the phone (owner's fifth report 2026-12-02) | done — full gate green; +5 tests, RED-before-fix proven | the fourth pass taught the FREEHAND handlers the `panning`/`dispatch_suppressed` split, but the Select handler still received `dispatch_suppressed` as its `panning` and answered the web tap's duplicate press with `cancel_select_gesture` — every tap's touchstart pass killed the region/move gesture the real `pointerdown` pass had started one pass earlier: no marquee, no lasso path, no move ever began on a phone (the Wand worked because it applies at press, not on a drag). `handle_select_input` now takes BOTH flags: `panning` (the real Space/middle pan and the touch session — cancels, as before) vs `dispatch_suppressed` (gates only THIS pass's new dispatch at the press routing — the Wand stays once-per-tap, the Fill rule); the in-flight gesture arms run unsuppressed. The two-finger takeover still cancels the select gesture. V87 born (the phone retest legs) |
 | Extra: the duplicate press no longer resets the stroke — pencil/brush draw on the phone (owner's fourth report 2026-12-02) | done — full gate green; +2 tests, RED-before-fix proven | the third pass's `press_duplicate` dedupe folded into `panning`, whose freehand gate RESETS the in-flight stroke: on the staggered web pipeline every tap's touchstart pass killed the stroke the real `pointerdown` pass had started one pass earlier — the press dot stayed painted on the layer with NO node (the phantom dot/circle; a later shape tool's node baked it in, undo+redo wiped it). `draw_canvas` now splits `panning` (the session poison + a real pan — resets) from `dispatch_suppressed` (`+ press_duplicate` — skips only that pass's dispatch; Fill/Eyedropper still fire once per tap); the bare press pass's stroke survives, follows the drag, commits one node. The two-finger takeover is unchanged. The dead `camera/tests/touch_pan.rs` finally removed. V86 carries the phone-retest legs |
 | Extra: the takeover leaves NO node at all — the web tap's double press deduped (owner's third report 2026-11-26) | done — full gate green; +10 tests, A/B browser proof | the REAL eframe-web pipeline staggers a tap (the browser's pointerdown runs an app pass BEFORE any touch exists, then the touchstart's emulated press follows — see the new egui-quirks entry): a stateless Fill fired on BOTH presses and the baseline sat one pass too late to cover the first press's node — so the baseline is now a ROLLING pre-tap latch (layer + head + log length), the takeover DISCARDS the in-flight stroke, REMOVES the session's nodes (remove_last, no fork) and restores the baseline snapshot, and the duplicate press is deduped platform-free (`TouchGesture::bare_press_seen`); verified by an A/B browser run — identical gestures with/without a prior tap give pixel-identical screenshots |
 | Extra: the takeover rides the RAW touch stream — the second finger's own landing frame (owner's second report 2026-11-26) | done — full gate green; +5 tests | the gesture-gated takeover/suppression misfired on the owner's phone (fingers land in DIFFERENT frames; egui's gesture may seed late or never): `TouchGesture` now folds the raw `Event::Touch` ids itself (`camera.rs::fold_touch_ids`, reconciled against `any_touches()`), fires the takeover on the raw 1→2 transition (`TouchGestureFrame::second_finger`), and poisons the session until the raw set empties — `multi_touch()` is ONLY the pan/zoom delta source; V86 amended (the staggered + no-gesture legs) |
@@ -85,7 +86,52 @@ Rust; the native gate is the lane per AGENTS.md's wasm-check economy).
   open HUMAN checks live in DEBTS-verification.md, open functional debts in
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
-## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-02, a ninth time: the oldest live entry — the 2026-11-26 revert round — moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-02, a tenth time: the oldest live entry — the 2026-11-26 raw-touch round — moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+
+### 2026-12-02 — `Fix:` the duplicate press pass no longer cancels the select gesture — rect/lasso/move selection works on the phone (owner's fifth report)
+
+- **What:** the owner's phone report: rectangle and lasso selection did
+  not work on web on a smartphone — no marquee, no lasso path, no
+  selection ever appeared. Root cause, the same family one layer up
+  from the fourth pass: the Select handler still received
+  `dispatch_suppressed` as its `panning` parameter, and its first act
+  on a suppressed pass is `cancel_select_gesture()` — so every tap's
+  touchstart pass (the emulated press, marked `press_duplicate`)
+  killed the region/move gesture the browser's real `pointerdown`
+  pass had legitimately started one pass earlier, before the gesture
+  could track a single move; the release had nothing to apply. The
+  Wand worked throughout (it applies AT PRESS — pass one), which hid
+  the breakage from the click-tool legs of the earlier fixes. The fix
+  completes the fourth pass's split for the Select tool:
+  `draw_canvas` passes `panning` (the REAL Space/middle pan and the
+  touch session — a pending region drag is dropped, a lifted move is
+  restored, exactly as before) and `dispatch_suppressed` separately;
+  `handle_select_input` gates only its gesture-less press dispatch on
+  the suppression (the Wand stays once-per-tap — the Fill rule),
+  while the in-flight MoveDrag/RectDrag/LassoDrag arms run
+  unsuppressed (they only track and commit). The two-finger takeover
+  still cancels the select gesture — the poisoned session IS a real
+  `panning`.
+- **Files:** `src/app.rs` (the draw_canvas call site + the comment),
+  `src/app/selection.rs` (the two-flag signature, the pan-gate
+  comment, the suppression gate at the press routing),
+  `src/app/camera/tests/touch_takeover_web.rs` (+5 staggered-pipeline
+  tests: rect, lasso, move, the wand-once guard, the two-finger
+  selects-nothing guard), `SPEC.md` (§3.4 fifth pass),
+  `docs/agents/egui-quirks.md` (the fifth-pass quirk),
+  `DEBTS-verification.md` (V87 born), `PROGRESS.md`, `TIMING.md`.
+- **Verified:** RED-before-fix proven — the three drag tests were written
+  FIRST and run on the still-unfixed tree, failing at exactly the
+  "the duplicate press pass must not cancel …" asserts; then the fix
+  landed and the FULL gate `bash scripts/verify.sh` ran ALL GREEN — rules.sh HARD-green, fmt clean, clippy `-D warnings` ×
+  default/mcp/fill-bench, `cargo test --profile gates` 420 green
+  (+5 of this round) / `--features mcp` 420 green. No WASM check —
+  platform-neutral Rust (no `web/`, no cfg paths, no trunk config).
+- **Owner-checks:** V87 born (the phone retest legs: the rect marquee,
+  the lasso sweep, the selection move drag, the wand-once, the
+  two-finger selects-nothing). Open: V87, V86, V85, V84 (the 4 newest
+  of 7 open).
+- **Commit title:** `Fix: the select tool gets the duplicate-press split — rect/lasso/move drags work on the phone`
 
 ### 2026-12-02 — `Fix:` the duplicate press pass no longer resets the stroke — pencil/brush draw again on the phone (owner's fourth report)
 
@@ -185,49 +231,5 @@ Rust; the native gate is the lane per AGENTS.md's wasm-check economy).
 - **Commit title:** `Fix: the touch takeover removes its nodes instead of forking, and the web tap's double press is deduped`
 
 
-### 2026-11-26 — `Fix:` the touch takeover rides the RAW touch stream — the second finger's own landing frame (owner's second report)
-
-- **What:** the owner's phone retest of the takeover delivery: "Стало хуже —
-  нужно учитывать, что
-  пользователь не может в один и
-  тот же кадр нажать сразу 2 пальца —
-  один палец и второй касаются
-  экрана в разное время" — the
-  takeover and the session suppression were GATED on `multi_touch()`,
-  whose engagement is backend-seeding business: on the phone (fingers in
-  different frames, the gesture seeding late or never) the takeover
-  misfired. The trigger now rides the RAW Touch stream: `TouchGesture`
-  folds the live touch ids itself (`camera.rs::fold_touch_ids` — Start
-  adds, End/Cancel removes; reconciled against `any_touches()` so a lost
-  end cannot wedge the session), fires the takeover on the raw 1→2 id
-  transition (`TouchGestureFrame::second_finger` — whichever frame the
-  second finger lands in; a simultaneous landing births AND takes over in
-  one pass), and POISONS the session until the raw set empties — the
-  leftover finger paints nothing even with no gesture; `multi_touch()`
-  stays ONLY the pan/zoom delta source (deltas + the zoom anchor
-  unchanged). The orphaned `tests/touch_pan.rs` (dead since the
-  TouchPan→TouchGesture rename — never declared as a module) is removed.
-  New quirk in `docs/agents/egui-quirks.md` (the seeding dependence).
-- **Files:** `src/app/camera.rs` (+ its `tests/`: `touch_gesture.rs`
-  rewritten to the new machine, NEW no-gesture regressions,
-  `touch_gesture_pass.rs` on `session_live`), `src/app.rs`,
-  `src/app/input.rs`, `SPEC.md` (§3.4), `docs/agents/egui-quirks.md`,
-  both `DEBTS-*.md` (V86/V84 amended, F20's web-slice text),
-  `PROGRESS.md`, `TIMING.md`; removed `src/app/camera/tests/touch_pan.rs`.
-- **Verified:** FULL gate `bash scripts/verify.sh` ALL GREEN — rules.sh
-  HARD-green, fmt clean, clippy `-D warnings` × default/mcp/fill-bench,
-  `cargo test --profile gates` 403 green / `--features mcp` 403 green
-  (+1 ignored each; +4 tests of this round: the no-gesture takeover
-  regression — RED on the gesture-gated implementation, proven by
-  checkout, then green — the machine's staggered/simultaneous/cancel/
-  reconcile set, and the fold's unit test). PLUS the real-browser pass:
-  the web build re-driven by CDP trusted touch (the full pointer-event
-  cascade incl. the sync `pointerdown` logic frames) — staggered pinch,
-  marks revert, zoom+pan apply, and the plain one-finger draw still
-  paints; pixel-diff oracles. No WASM lane needed (platform-neutral Rust).
-- **Owner-checks:** V86 amended (the staggered + the
-  gesture-never-engages legs — the phone retest). Open: V86, V85, V84,
-  V81 (the 4 newest of 8 open).
-- **Commit title:** `Fix: the touch takeover rides the raw touch stream, not the gesture (staggered second fingers revert too)`
 
 

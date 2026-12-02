@@ -27,13 +27,12 @@
 | 2026-11-26 | the detached gates warm-up COLD (the takeover-revert round's recycled sandbox: rustup reinstalled, the pinned 1.99.1 toolchain re-fetched, then clippy + `cargo test --no-run` over the whole dep graph — the lane it heats made verify.sh a 29 s run right after) | **≈ 4 min** (started ~08:47, the log's finish line 08:51:43) | observed from the background log ≈ |
 
 ## Hot
+| 2026-12-02 | `bash scripts/verify.sh` (the select-split round's full gate — the warm-up-heated gates lane: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 420 tests, the biggest test lane 9.6 s) | **27 s** | verify.sh per-stage print |
 | 2026-11-26 | the round's verify gate + browser re-verifications (see PROGRESS) — after the fixes: `cargo test --profile gates touch_` 0.28–0.76 s per filter | **sub-second** | cargo prints |
 | 2026-11-26 | `bash scripts/verify.sh` (the takeover-revert round's full gate — the warm-up-heated gates lane: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 403 tests, 8.4 s the biggest test lane) | **29 s** | verify.sh per-stage print |
 | 2026-11-24 | `cargo test --profile gates --features mcp` run DIRECTLY in the agent shell — HANGS on the shell's open pipe stdin (killed at 320 s and at 100 s caps); with `< /dev/null` the same run finishes in ~50 s wall (the compile was cached by verify.sh, 377 tests in 7.5 s). verify.sh itself never hangs — run direct mcp-lane tests with stdin closed | **320 s + 100 s killed; ~50 s OK** | the tool-call wall clock ≈ |
 | 2026-11-24 | `visual_driver.py ./target/debug/russet` against the WRONG build (no `--features mcp`) — the driver speaks MCP over piped stdin, a plain binary never handshakes: hung until the 240 s cap killed it (the mcp build ran the same probe in 3 s; SANDBOX.md now says the binary must be mcp-enabled) | **4m 0s (killed)** | `time`d exactly |
-| 2026-11-23 | `bash scripts/gui_settings_check.sh` (the settings round's storage probe — six headless sessions dominated by the two 30-s autosave waits and the launches; the gates binary) | **≈ 5 min** | the tool-call wall clock ≈ |
-| 2026-11-23 | `bash scripts/verify.sh` (the persistence round's full gate — the gates lane rebuilt with the NEW eframe `persistence` feature: eframe/egui/egui-winit/serde + ron recompiled, then the whole gate) | **2m 28s** | `time`d exactly |
-| 2026-11-23 | `cargo check --target wasm32-unknown-unknown` (after the same feature change; wasm target had to be re-added to the fresh sandbox's toolchain first — the env-less `rustup target add` needs `RUSTUP_TOOLCHAIN=1.99.1` when no default toolchain exists) | **37 s** | `time`d exactly |
+
 ## Reading the numbers
 
 - The done-gate (`verify.sh`) after an ACTUAL code change recompiles the

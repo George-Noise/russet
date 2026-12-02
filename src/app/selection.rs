@@ -119,13 +119,21 @@ impl App {
 
     /// Press/drag/release handling of the Select tool (the dispatch lives
     /// in `draw_canvas`, the same pattern as the freehand and preview
-    /// handlers).
+    /// handlers). The two camera flags arrive SPLIT (owner report
+    /// 2026-12-02, fifth pass): `panning` is the REAL pan (the
+    /// Space/middle drag; the multi-touch session) — it takes the pointer
+    /// and cancels the pending gesture — while `dispatch_suppressed` adds
+    /// the web tap's duplicate press, which only suppresses THIS pass's
+    /// own new dispatch (the Wand's instant flood; a fresh gesture start)
+    /// and must never cancel the in-flight gesture the bare press pass
+    /// started one pass earlier.
     pub(super) fn handle_select_input(
         &mut self,
         ui: &egui::Ui,
         rect: Rect,
         response: &egui::Response,
         panning: bool,
+        dispatch_suppressed: bool,
     ) {
         let (cursor, primary_pressed, any_released, pointer_moves) = ui.input(|i| {
             (
@@ -157,8 +165,15 @@ impl App {
             }
             return;
         }
-        // A Space/middle-button pan takes the pointer: a region drag is
-        // dropped (nothing was touched), a move restores the lift.
+        // A REAL pan takes the pointer (the Space/middle-button drag; the
+        // multi-touch touch session): a region drag is dropped (nothing
+        // was touched), a move restores the lift. The web tap's DUPLICATE
+        // press is NOT a pan — cancelling here killed the gesture the
+        // bare press pass had started one pass earlier (owner report
+        // 2026-12-02: rect/lasso/move could never begin on a phone, the
+        // same family as the fourth pass's stroke reset); it only
+        // suppresses this pass's own NEW dispatch, gated at the press
+        // routing below — the same split the freehand stroke got.
         if panning {
             self.cancel_select_gesture();
             return;
@@ -227,6 +242,14 @@ impl App {
 
         // No pending gesture: a press routes to a move or a region drag.
         if !primary_pressed || !response.hovered() {
+            return;
+        }
+        // The web tap's duplicate press never dispatches a NEW action: the
+        // Wand would re-apply (the Fill double-fire rule), and the in-
+        // flight gesture arms above already returned — this gate only
+        // answers gesture-less press passes (a gesture the bare press
+        // pass started can no longer be reached here).
+        if dispatch_suppressed {
             return;
         }
         let Some(p) = pos else {

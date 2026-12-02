@@ -16,7 +16,10 @@
 //! the exact staggered stream through `draw_canvas`.
 
 use super::super::App;
-use crate::tools::Tool;
+use crate::app::selection::SelectGesture;
+use crate::history_tree::ActionKind;
+use crate::selection::{IRect, Region};
+use crate::tools::{SelectMode, Tool};
 use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, TouchPhase, Vec2};
 
 /// One Touch event in the eframe-web shape (device 0, the only device the
@@ -625,5 +628,570 @@ fn the_fill_of_the_first_press_pass_is_removed_too() {
         app.layers.active().pixmap().pixel(probe_x, probe_y),
         untouched,
         "the flood is gone — nothing survives the gesture attempt"
+    );
+}
+
+/// The rect region's tight pixel bounds for two drag corners (the same
+/// floor(min)..ceil(max) rule [`crate::selection`] paints).
+fn rect_bounds(a: Pos2, b: Pos2) -> IRect {
+    let (min_x, max_x) = (a.x.min(b.x), a.x.max(b.x));
+    let (min_y, max_y) = (a.y.min(b.y), a.y.max(b.y));
+    IRect {
+        x: min_x.floor() as i64,
+        y: min_y.floor() as i64,
+        w: (max_x.ceil() - min_x.floor()) as u32,
+        h: (max_y.ceil() - min_y.floor()) as u32,
+    }
+}
+
+/// Fills a rect of the app's active layer with opaque black (the direct
+/// pixel write the raster helpers would produce — the move-drag tests'
+/// lift needs real pixels under the selection).
+fn fill_layer_rect(app: &mut App, rect: IRect) {
+    let black = tiny_skia::PremultipliedColorU8::from_rgba(0, 0, 0, 255)
+        .expect("opaque black is a valid premultiplied color");
+    let layer = app.layers.active_mut().pixmap_mut();
+    let stride = layer.width() as usize;
+    for y in rect.y..rect.y + rect.h as i64 {
+        for x in rect.x..rect.x + rect.w as i64 {
+            layer.pixels_mut()[y as usize * stride + x as usize] = black;
+        }
+    }
+}
+
+/// The pointerup pass of a real tap lift (the browser's own pointerup —
+/// the emulated touchend release rides `release_at`).
+fn pointer_up(pos: Pos2) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn a_lone_finger_rect_select_drag_survives_the_duplicate_press_pass() {
+    // The owner's fifth report 2026-12-02: on a phone, the RECTANGLE
+    // selection drew no marquee and never produced a selection. The same
+    // family as the pencil bug: the tap's touchstart pass is a press
+    // DUPLICATE, and the Select handler answered it with
+    // `cancel_select_gesture` — killing the region drag the browser's
+    // real pointerdown pass had legitimately started one pass earlier
+    // (the marquee never followed, the release committed nothing; the
+    // wand still worked because it applies at press, not on a drag).
+    let mut app = App::new_headless();
+    app.tools.tool = Tool::Select;
+    let ctx = egui::Context::default();
+    let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
+    let baseline_log = app.action_log.items().len();
+    let canvas_rect = app.canvas_rect(panel_rect);
+    let a = app.canvas_pos(canvas_rect, Pos2::new(100.0, 100.0));
+    let b = app.canvas_pos(canvas_rect, Pos2::new(180.0, 160.0));
+
+    canvas_pass(&ctx, vec![], &mut app, panel_rect);
+    canvas_pass(&ctx, vec![], &mut app, panel_rect);
+
+    // The browser's REAL pointerdown: the region drag starts — its own
+    // pass, before any touch evidence exists.
+    canvas_pass(
+        &ctx,
+        vec![press_at(Pos2::new(100.0, 100.0))],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::RectDrag { .. }),
+        "the bare press pass started the rect drag"
+    );
+
+    // The touchstart pass: the emulated press is a duplicate — the drag
+    // must SURVIVE it (pre-fix it was cancelled HERE, so the marquee
+    // never followed the finger and no selection ever appeared).
+    canvas_pass(
+        &ctx,
+        vec![
+            press_at(Pos2::new(100.0, 100.0)),
+            touch(1, TouchPhase::Start, Pos2::new(100.0, 100.0)),
+        ],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::RectDrag { .. }),
+        "the duplicate press pass must not cancel the region drag"
+    );
+
+    // The finger drags to the opposite corner; the marquee follows.
+    canvas_pass(
+        &ctx,
+        vec![
+            egui::Event::PointerMoved(Pos2::new(180.0, 160.0)),
+            touch(1, TouchPhase::Move, Pos2::new(180.0, 160.0)),
+        ],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(
+            app.select_gesture,
+            SelectGesture::RectDrag { current, .. } if current == b
+        ),
+        "the drag follows the finger"
+    );
+
+    // The lift: the pointerup pass applies the region, the touchend pass
+    // (the emulated release) must not re-apply or deselect.
+    canvas_pass(
+        &ctx,
+        vec![pointer_up(Pos2::new(180.0, 160.0))],
+        &mut app,
+        panel_rect,
+    );
+    canvas_pass(
+        &ctx,
+        {
+            let mut events = release_at(Pos2::new(180.0, 160.0));
+            events.push(touch(1, TouchPhase::End, Pos2::new(180.0, 160.0)));
+            events
+        },
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::None),
+        "the release ended the gesture"
+    );
+    assert_eq!(
+        app.selection.bounds(),
+        Some(rect_bounds(a, b)),
+        "the dragged rect became the selection"
+    );
+    assert_eq!(
+        app.action_log.items().len() - baseline_log,
+        1,
+        "exactly ONE Selection-replaced row per tap"
+    );
+}
+
+#[test]
+fn a_lone_finger_lasso_select_drag_survives_the_duplicate_press_pass() {
+    // The fifth report's other broken mode: the LASSO selection on a
+    // phone died the same death — the duplicate press pass cancelled the
+    // freeform drag before it could collect a single point. The path
+    // must survive, grow with the finger and apply on release.
+    let mut app = App::new_headless();
+    app.tools.tool = Tool::Select;
+    app.tools.select_mode = SelectMode::Lasso;
+    let ctx = egui::Context::default();
+    let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
+    let baseline_log = app.action_log.items().len();
+
+    canvas_pass(&ctx, vec![], &mut app, panel_rect);
+    canvas_pass(&ctx, vec![], &mut app, panel_rect);
+
+    // The bare press pass starts the lasso.
+    canvas_pass(
+        &ctx,
+        vec![press_at(Pos2::new(60.0, 80.0))],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::LassoDrag { .. }),
+        "the bare press pass started the lasso drag"
+    );
+
+    // The duplicate press pass must not cancel it.
+    canvas_pass(
+        &ctx,
+        vec![
+            press_at(Pos2::new(60.0, 80.0)),
+            touch(1, TouchPhase::Start, Pos2::new(60.0, 80.0)),
+        ],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::LassoDrag { .. }),
+        "the duplicate press pass must not cancel the lasso drag"
+    );
+
+    // The finger sweeps a triangle; every frame's move feeds the path.
+    let corners = [
+        Pos2::new(160.0, 90.0),
+        Pos2::new(150.0, 190.0),
+        Pos2::new(70.0, 170.0),
+    ];
+    for corner in corners {
+        canvas_pass(
+            &ctx,
+            vec![
+                egui::Event::PointerMoved(corner),
+                touch(1, TouchPhase::Move, corner),
+            ],
+            &mut app,
+            panel_rect,
+        );
+    }
+    assert!(
+        matches!(
+            app.select_gesture,
+            SelectGesture::LassoDrag { ref points, .. } if points.len() >= 4
+        ),
+        "the path collected the drag points"
+    );
+
+    // The release closes the polygon and applies it; the emulated release
+    // of the touchend must not deselect afterwards.
+    canvas_pass(&ctx, vec![pointer_up(corners[2])], &mut app, panel_rect);
+    canvas_pass(
+        &ctx,
+        {
+            let mut events = release_at(corners[2]);
+            events.push(touch(1, TouchPhase::End, corners[2]));
+            events
+        },
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::None),
+        "the release ended the gesture"
+    );
+    assert!(
+        app.selection.bounds().is_some(),
+        "the closed lasso became a selection"
+    );
+    assert_eq!(
+        app.action_log.items().len() - baseline_log,
+        1,
+        "exactly ONE Selection-replaced row per tap"
+    );
+}
+
+#[test]
+fn a_lone_finger_move_select_drag_survives_the_duplicate_press_pass() {
+    // The move drag rides the SAME cancel line: a press INSIDE the
+    // selection lifts the pixels on the bare press pass, and the
+    // duplicate press pass used to restore them mid-gesture (the move
+    // died before it could follow the finger). The lift must survive the
+    // duplicate, follow the drag and commit ONE move node.
+    let mut app = App::new_headless();
+    app.tools.tool = Tool::Select;
+    let ctx = egui::Context::default();
+    let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
+    let baseline_nodes = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let baseline_log = app.action_log.items().len();
+    let canvas_rect = app.canvas_rect(panel_rect);
+    let press = app.canvas_pos(canvas_rect, Pos2::new(100.0, 100.0));
+    let to = app.canvas_pos(canvas_rect, Pos2::new(130.0, 120.0));
+    let square = IRect {
+        x: press.x.floor() as i64 - 10,
+        y: press.y.floor() as i64 - 10,
+        w: 20,
+        h: 20,
+    };
+    fill_layer_rect(&mut app, square);
+    app.selection.replace(
+        Some(Region::Rect {
+            a: Pos2::new(square.x as f32, square.y as f32),
+            b: Pos2::new(
+                (square.x + square.w as i64) as f32,
+                (square.y + square.h as i64) as f32,
+            ),
+        }),
+        app.canvas.width,
+        app.canvas.height,
+    );
+    let offset = (
+        (to.x - press.x).round() as i64,
+        (to.y - press.y).round() as i64,
+    );
+
+    canvas_pass(&ctx, vec![], &mut app, panel_rect);
+    canvas_pass(&ctx, vec![], &mut app, panel_rect);
+
+    // The bare press pass inside the selection lifts the pixels.
+    canvas_pass(
+        &ctx,
+        vec![press_at(Pos2::new(100.0, 100.0))],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::MoveDrag { .. }),
+        "the bare press pass started the move drag"
+    );
+    let lifted = app
+        .layers
+        .active()
+        .pixmap()
+        .pixel((square.x + 5) as u32, (square.y + 5) as u32)
+        .expect("in-canvas pixel")
+        .alpha();
+    assert_eq!(lifted, 0, "the lift erased the selected pixels");
+
+    // The duplicate press pass must not restore the lift.
+    canvas_pass(
+        &ctx,
+        vec![
+            press_at(Pos2::new(100.0, 100.0)),
+            touch(1, TouchPhase::Start, Pos2::new(100.0, 100.0)),
+        ],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::MoveDrag { .. }),
+        "the duplicate press pass must not cancel the move drag"
+    );
+
+    // The finger drags; the floating pixels follow as the overlay offset.
+    canvas_pass(
+        &ctx,
+        vec![
+            egui::Event::PointerMoved(Pos2::new(130.0, 120.0)),
+            touch(1, TouchPhase::Move, Pos2::new(130.0, 120.0)),
+        ],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(
+            app.select_gesture,
+            SelectGesture::MoveDrag { offset: o, .. } if o == offset
+        ),
+        "the drag carries the integer offset"
+    );
+
+    // The release stamps the pixels and records ONE move node; the
+    // emulated touchend release must not re-commit.
+    canvas_pass(
+        &ctx,
+        vec![pointer_up(Pos2::new(130.0, 120.0))],
+        &mut app,
+        panel_rect,
+    );
+    canvas_pass(
+        &ctx,
+        {
+            let mut events = release_at(Pos2::new(130.0, 120.0));
+            events.push(touch(1, TouchPhase::End, Pos2::new(130.0, 120.0)));
+            events
+        },
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::None),
+        "the release ended the gesture"
+    );
+    let head = app.layers.head().expect("a recorded head");
+    assert_eq!(
+        app.layers.node(head).map(|node| node.kind),
+        Some(ActionKind::Move),
+        "ONE move node for the gesture"
+    );
+    assert_eq!(
+        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        baseline_nodes + 1,
+        "exactly one node was added"
+    );
+    assert_eq!(
+        app.action_log.items().len() - baseline_log,
+        1,
+        "exactly ONE Selection-moved row"
+    );
+    let landed = app
+        .layers
+        .active()
+        .pixmap()
+        .pixel(
+            (square.x + offset.0 + 5) as u32,
+            (square.y + offset.1 + 5) as u32,
+        )
+        .expect("in-canvas pixel")
+        .alpha();
+    assert_eq!(landed, 255, "the pixels landed at the drag offset");
+}
+
+#[test]
+fn a_lone_tap_wands_once() {
+    // The Wand applies AT PRESS (no drag): the bare press pass floods,
+    // and the duplicate press pass must not re-apply — the same
+    // stateless-click rule the Fill tool dedupes (a second flood would
+    // push a second Selection-replaced row per tap).
+    let mut app = App::new_headless();
+    app.tools.tool = Tool::Select;
+    app.tools.select_mode = SelectMode::Wand;
+    let ctx = egui::Context::default();
+    let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
+    let baseline_log = app.action_log.items().len();
+
+    canvas_pass(&ctx, vec![], &mut app, panel_rect);
+    canvas_pass(&ctx, vec![], &mut app, panel_rect);
+
+    canvas_pass(
+        &ctx,
+        vec![press_at(Pos2::new(100.0, 100.0))],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        app.selection.bounds().is_some(),
+        "the bare press pass wanded the clicked band"
+    );
+    assert_eq!(
+        app.action_log.items().len() - baseline_log,
+        1,
+        "ONE wand row"
+    );
+
+    // The duplicate press pass: no second flood, no second row.
+    canvas_pass(
+        &ctx,
+        vec![
+            press_at(Pos2::new(100.0, 100.0)),
+            touch(1, TouchPhase::Start, Pos2::new(100.0, 100.0)),
+        ],
+        &mut app,
+        panel_rect,
+    );
+    assert_eq!(
+        app.action_log.items().len() - baseline_log,
+        1,
+        "the duplicate press must not re-wand"
+    );
+
+    // The lift passes change nothing further.
+    canvas_pass(
+        &ctx,
+        vec![pointer_up(Pos2::new(100.0, 100.0))],
+        &mut app,
+        panel_rect,
+    );
+    canvas_pass(
+        &ctx,
+        {
+            let mut events = release_at(Pos2::new(100.0, 100.0));
+            events.push(touch(1, TouchPhase::End, Pos2::new(100.0, 100.0)));
+            events
+        },
+        &mut app,
+        panel_rect,
+    );
+    assert_eq!(
+        app.action_log.items().len() - baseline_log,
+        1,
+        "exactly ONE wand row per tap"
+    );
+}
+
+#[test]
+fn a_two_finger_takeover_selects_nothing() {
+    // The pan/zoom attempt under the Select tool: the region drag the
+    // lone finger started dies at the second finger's landing (the touch
+    // session is "panning" from that frame), and NOTHING gets selected —
+    // no marquee commit on the leftover finger's release, no Tool Log
+    // row. The cancel on a REAL pan/session is the behavior the duplicate
+    // press must NOT lose.
+    let mut app = App::new_headless();
+    app.tools.tool = Tool::Select;
+    let ctx = egui::Context::default();
+    let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
+    let baseline_log = app.action_log.items().len();
+
+    canvas_pass(&ctx, vec![], &mut app, panel_rect);
+    canvas_pass(&ctx, vec![], &mut app, panel_rect);
+
+    // Finger 1's bare press starts the rect drag.
+    canvas_pass(
+        &ctx,
+        vec![press_at(Pos2::new(100.0, 100.0))],
+        &mut app,
+        panel_rect,
+    );
+    assert!(matches!(app.select_gesture, SelectGesture::RectDrag { .. }));
+
+    // The touchstart pass: the duplicate press must not cancel (the drag
+    // is still a lone-finger drag at this point).
+    canvas_pass(
+        &ctx,
+        vec![
+            press_at(Pos2::new(100.0, 100.0)),
+            touch(1, TouchPhase::Start, Pos2::new(100.0, 100.0)),
+        ],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::RectDrag { .. }),
+        "the lone-finger drag survives the duplicate press"
+    );
+
+    // Finger 2's pointerdown pass, then its touchstart: the takeover
+    // fires and the session turns "panning" — the select gesture is
+    // cancelled from THIS frame.
+    canvas_pass(
+        &ctx,
+        vec![press_at(Pos2::new(200.0, 200.0))],
+        &mut app,
+        panel_rect,
+    );
+    canvas_pass(
+        &ctx,
+        vec![
+            press_at(Pos2::new(100.0, 100.0)),
+            touch(2, TouchPhase::Start, Pos2::new(200.0, 200.0)),
+        ],
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        matches!(app.select_gesture, SelectGesture::None),
+        "the takeover cancelled the region gesture"
+    );
+
+    // The gesture frames select nothing; the leftover finger's release
+    // commits nothing.
+    canvas_pass(
+        &ctx,
+        vec![
+            egui::Event::PointerMoved(Pos2::new(180.0, 160.0)),
+            touch(1, TouchPhase::Move, Pos2::new(180.0, 160.0)),
+            touch(2, TouchPhase::Move, Pos2::new(210.0, 210.0)),
+        ],
+        &mut app,
+        panel_rect,
+    );
+    canvas_pass(
+        &ctx,
+        {
+            let mut events = release_at(Pos2::new(210.0, 210.0));
+            events.push(touch(2, TouchPhase::End, Pos2::new(210.0, 210.0)));
+            events
+        },
+        &mut app,
+        panel_rect,
+    );
+    canvas_pass(
+        &ctx,
+        {
+            let mut events = release_at(Pos2::new(180.0, 160.0));
+            events.push(touch(1, TouchPhase::End, Pos2::new(180.0, 160.0)));
+            events
+        },
+        &mut app,
+        panel_rect,
+    );
+    assert!(
+        app.selection.bounds().is_none(),
+        "a pan/zoom attempt leaves NO selection"
+    );
+    assert_eq!(
+        app.action_log.items().len(),
+        baseline_log,
+        "no Tool Log row for the gesture attempt"
     );
 }
