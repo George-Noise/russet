@@ -361,40 +361,28 @@ pub(in crate::app::tool_icons) fn rasterize_tool_icon(
     Some(pm)
 }
 
-/// The Fill tool's icon (owner request 2026-12-02, FOURTH classic pass): the
-/// owner accepted the third pass's big centered closed can and its thin
-/// pour, but rejected two things. The DROP: the third pass had fused it
-/// with the jet ("the drop's top IS the jet's end chord") — "you ruined the
-/// drop; it must be like the previous iteration, only bigger; leave the
-/// stream up to the drop as is, and a collision doesn't matter — draw the
-/// drop LAST and it covers the stream's flaws". The HANDLE: "made wrongly —
-/// I wrote that it must not reach the can's top; it is also too short — it
-/// must be a touch longer than the can's radius (half the top/bottom edge's
-/// length) — and it must be drawn over everything, because it attaches to
-/// the VISIBLE part of the can's wall". This pass: the pour is UNTOUCHED
-/// (the root chord just inside the left lip, the same two left-bowed quads,
-/// the ~0.9-wide fall ending at y 15.7 — the standing right-to-left rule,
-/// the crest painting over the rim and the lip's corner the way paint
-/// hugging a lip does). The drop is the SECOND-pass standalone teardrop
-/// back at the doubled size: its own pointed top hangs from the jet's end
-/// (the tip tucks 0.35 up INTO the jet's bottom chord — the same flat
-/// paint, and the drop is FILLED AFTER the jet, so it covers the jet's
-/// bottom), each side runs through two quads — vertical departure at the
-/// tip, vertical arrival at the shoulder, the ctrls joined through their
-/// midpoint so the two tangents align, no kink (the standing "not angular
-/// up close" rule) — into the full circular belly arc; the belly's bottom
-/// (20.7) stays ABOVE the can's lowest corner (b1 y 20.98 — the owner's
-/// fourth-pass rule). The bail handle is ONE ink strip drawn LAST — over
-/// the facets, the rim, the jet and the drop (it attaches to the visible
-/// wall, so nothing may paint over its root): the root sits ON the wall
-/// 2.0 units down the axis from the mouth's midpoint — NOT reaching the
-/// can's top edge (the round root ends ~1.4 units short of the rim's ink,
-/// on the facets) — and rises 6.2 units, a touch longer than the can's
-/// radius (5.8), at 10 degrees off vertical toward the right (the
-/// held-while-pouring pose), crossing the rim line on the way and stopping
-/// ~1.9 units short of the icon's top edge (the little gap; nothing
-/// clipped). The palette keeps the set's colors: the metal facets, the
-/// pipette's liquid blue, the shared ink outline. NO mouth disc, NO puddle.
+/// The Fill tool's icon (owner request 2026-12-02, FIFTH pass): the classic
+/// tilted paint bucket, now on a SQUARE can, with a liquid-blue label band,
+/// a longer bail handle and a standalone classic water drop. This tree
+/// ships CANDIDATE 1 of 3 (the wide wrap band + the straight 10-degree
+/// handle + the balanced drop) until the owner picks the look; candidates
+/// 2 and 3 (the double rings + the arced bail; the half label panel on the
+/// light facet + the vertical handle + the slim drop) exist as ready
+/// swap-ins from the same round.
+///
+/// The owner's fifth-pass requirements, all four honored here: the can is
+/// a SQUARE — the fourth pass's 13.8 x 11.6 rectangle rebuilt with the
+/// side equal to the rectangle's SMALLER side (the mouth edge, 2 x 5.8),
+/// so the axis half shrinks 6.9 -> 5.8 and the mouth half-width stays
+/// 5.8; a label STRIPE rides the barrel in the drop's color (LIQUID, the
+/// pipette's blue); the bail handle is LONGER (6.2 -> 7.5, 1.3x the can's
+/// radius) with its root pushed a bit further from the lid (2.0 -> 2.6
+/// down the axis); and the fourth pass's jet + drop are DELETED — a new
+/// CLASSIC water drop hangs from where the stream used to start, 1.5x the
+/// old drop in both dimensions (belly radius 2.8 -> 4.2, tip-to-belly 2.55
+/// -> 3.83), FILLED LAST over everything — the owner dropped the collision
+/// concern outright, so the belly simply covers the lip's corner and part
+/// of the dark facet.
 fn draw_fill(pm: &mut Pixmap, ts: Transform) {
     const LIQUID: Color32 = Color32::from_rgb(95, 168, 220); // the pipette's blue
     // The can's dark ink — the outline color the fill icon already carried
@@ -407,17 +395,15 @@ fn draw_fill(pm: &mut Pixmap, ts: Transform) {
     let d = (k, k);
     let p = (k, -k);
     let add = |pt: (f32, f32), v: (f32, f32), s: f32| (pt.0 + v.0 * s, pt.1 + v.1 * s);
-    // The rectangle symmetric about the icon's exact center: the mouth and
-    // base centers sit HALF the axis length on either side of (12, 12). The
-    // size is capped by the pour's channel: the ribbon funnels past the LEFT
-    // lip, so the lip's corner must keep a couple of units of clear space to
-    // the icon's left edge for the stream and the drop.
-    let half_len = 6.9; // the axis length, mouth center -> base center: 13.8
-    let a = 5.8; // the cylinder's radius = the mouth edge's half-width
+    // THE SQUARE, symmetric about the icon's exact center: the corners land
+    // at (3.80, 12), (12, 3.80), (20.20, 12), (12, 20.20) — each side is
+    // 11.6 logical units.
+    let half_len = 5.8;
+    let a = 5.8;
     let c = (12.0, 12.0);
-    let m = add(c, d, -half_len); // mouth center — also the handle's root
+    let m = add(c, d, -half_len); // mouth center
     let base = add(c, d, half_len); // base center
-    let m1 = add(m, p, -a); // the LEFT lip (the mouth edge's low end)
+    let m1 = add(m, p, -a); // the LEFT lip
     let m2 = add(m, p, a); // the right lip
     let b1 = add(m1, d, 2.0 * half_len);
     let b2 = add(m2, d, 2.0 * half_len);
@@ -426,61 +412,68 @@ fn draw_fill(pm: &mut Pixmap, ts: Transform) {
     // one — the pencil's facet pattern, lit from above).
     fill(pm, ts, &[m, m2, b2, base], Color32::from_rgb(168, 178, 188));
     fill(pm, ts, &[m1, m, base, b1], Color32::from_rgb(134, 144, 154));
-    // The CLOSED silhouette: all four edges stroked alike — the lid reads
-    // exactly like the base (the owner's "no open lid, no ellipse" rule);
-    // there is no mouth disc and no paint surface anywhere.
+
+    // The LABEL BAND (candidate 1's stripe): one wide liquid-blue strip
+    // wrapping the barrel — a chord pair perpendicular to the axis, full
+    // width between the two silhouette edges, in the base half (t 7.5 to
+    // 9.7 of the 11.6 side) so the hanging drop keeps clear of it (the
+    // band's left end sits 4.7 units from the drop's center; the belly's
+    // radius is 4.2). Drawn over the facets, under the silhouette stroke —
+    // the ink rim bounds the band's ends cleanly.
+    let band = [
+        add(m1, d, 7.5),
+        add(m2, d, 7.5),
+        add(m2, d, 9.7),
+        add(m1, d, 9.7),
+    ];
+    fill(pm, ts, &band, LIQUID);
+
+    // The CLOSED silhouette: all four edges stroked alike (the lid reads
+    // exactly like the base — the standing "no open lid, no ellipse" rule);
+    // no mouth disc, no paint surface.
     stroke(pm, ts, &[m1, m2, b2, b1], true, INK, OUTLINE_W);
 
-    // The pour: the paint crests the mouth edge just inside the LEFT lip —
-    // the root chord runs along the edge line (blue over the rim ink, the
-    // first pass's convention; it also eclipses the lip's corner and the
-    // flank's first stretch the way paint hugging a lip does) — then the
-    // jet falls nearly straight down beside the flank into the drop. The
-    // two boundaries are the same gentle left-bowed quad translated
-    // horizontally, so the jet keeps a near-constant ~0.9 width (no neck).
-    // ~1.5x thinner than the second pass: the chord 2.15 -> 1.4, the
-    // fall's width 1.5 -> 0.9.
-    let r_in = add(m1, p, 1.95); // the root's up-edge end (right boundary)
-    let r_out = add(m1, p, 0.55); // the root's down-edge end (left boundary)
-    let end_r = (3.95, 15.7); // the fall's right edge at the drop's top
-    let end_l = (3.05, 15.7); // the fall's left edge
-    let mut stream = quad_pts(r_in, (3.85, 12.8), end_r, 14);
-    // end_l goes in EXPLICITLY: the left quad's last SAMPLE sits ~0.4 above
-    // its endpoint (the parametrization bunches up near t=1), and without
-    // the endpoint the closing chord would run diagonally from end_r to
-    // that sample, shearing the jet's bottom-left corner off.
-    stream.push(end_l);
-    let left_edge = quad_pts(r_out, (2.95, 12.8), end_l, 14);
-    stream.extend(left_edge[1..left_edge.len() - 1].iter().rev().copied());
-    fill(pm, ts, &stream, LIQUID);
+    // The bail handle: ONE ink strip drawn over the facets and the rim
+    // (it attaches to the VISIBLE wall, so nothing may paint over its
+    // root). The root sits ON the wall 2.6 units down the axis from the
+    // mouth's midpoint — further from the lid than the fourth pass's 2.0 —
+    // and the strip rises 7.5 units, 1.3x the can's radius (5.8; the
+    // owner's "longer" fifth-pass ask), at 10 degrees off vertical toward
+    // the right (the held-while-pouring pose), crossing the rim line on
+    // the way and stopping ~2.3 units short of the icon's top edge
+    // (nothing clipped).
+    let lean = 10.0f32.to_radians();
+    let handle_len = 7.5;
+    let root = add(m, d, 2.6);
+    let handle_top = (
+        root.0 + handle_len * lean.sin(),
+        root.1 - handle_len * lean.cos(),
+    );
+    stroke(pm, ts, &[root, handle_top], false, INK, 1.15);
 
-    // The drop: the SECOND-pass standalone teardrop back (the owner's
-    // fourth-pass verdict: "you ruined the drop — it must be like the
-    // previous iteration, only bigger; leave the stream as is, a collision
-    // doesn't matter — draw the drop LAST and it covers the stream's
-    // flaws"). Its own pointed top hangs from the jet's end: the tip tucks
-    // 0.35 UP INTO the jet's bottom chord (the same flat paint, and the
-    // drop is filled AFTER the jet, so the overlap paints the seam out and
-    // the drop covers the jet's bottom), then each side runs through two
+    // THE DROP: a standalone CLASSIC water drop — pointed top, round
+    // circular belly — hanging from where the fourth pass's stream used to
+    // start: the pour chord just inside the left lip. The tip sits at the
+    // chord's midpoint (4.68, 11.12) tucked 0.3 past the rim line, so no
+    // hairline gap shows against the rim ink. Each side runs through two
     // quads — vertical departure at the tip (the ctrl straight below it),
     // vertical arrival at the shoulder (the ctrl straight above it), the
-    // two ctrls joined through their midpoint so the tangents align, no
+    // ctrls joined through their midpoint so the two tangents align, no
     // kink (the standing "not angular up close" rule) — into the full
-    // circular belly arc. The belly's bottom (20.7) stays ABOVE the can's
-    // lowest corner (b1 y 20.98 — the owner's fourth-pass rule). The
-    // belly's bottom arc: 180° -> 0° through 90°, left shoulder -> bottom
-    // -> right shoulder. (Explicit sin/cos: f32::sin_cos returns
-    // (sin, cos), and a swapped pair here runs the arc through the belly's
-    // TOP, folding the polygon into a hollow.)
-    let belly_c = (3.5, 17.9);
-    let belly_r = 2.8;
+    // circular belly arc (180° -> 0° through 90°: explicit sin/cos, a
+    // swapped pair runs the arc through the belly's TOP and folds the
+    // polygon into a hollow). The belly's bottom (19.36) stays ABOVE the
+    // can's lowest corner (b1 y 20.20 — the standing rule). Filled LAST:
+    // over the facets, the rim, the band and the handle.
+    let tip = add(add(m1, p, 1.25), d, 0.3);
+    let belly_r = 4.2;
+    let belly_c = (tip.0, tip.1 + 3.83);
     let shoulder_l = (belly_c.0 - belly_r, belly_c.1);
     let shoulder_r = (belly_c.0 + belly_r, belly_c.1);
-    let tip = ((end_l.0 + end_r.0) / 2.0, end_l.1 - 0.35);
-    let ctrl_top = (tip.0, tip.1 + 1.3); // vertical departure at the tip
+    let ctrl_top = (tip.0, tip.1 + 1.95); // vertical departure at the tip
     // vertical arrival at the shoulders: the ctrls straight above them
-    let ctrl_sh_l = (shoulder_l.0, belly_c.1 - 0.7);
-    let ctrl_sh_r = (shoulder_r.0, belly_c.1 - 0.7);
+    let ctrl_sh_l = (shoulder_l.0, belly_c.1 - 1.05);
+    let ctrl_sh_r = (shoulder_r.0, belly_c.1 - 1.05);
     // the mids sit MIDWAY between the paired ctrls, so each side's two
     // quads share one tangent there
     let mid_l = (
@@ -500,7 +493,7 @@ fn draw_fill(pm: &mut Pixmap, ts: Transform) {
     );
     for i in 1..=20 {
         let th = std::f32::consts::PI * (1.0 - i as f32 / 20.0);
-        let (sn, cs) = (th.sin(), th.cos());
+        let (sn, cs) = th.sin_cos();
         drop.push((belly_c.0 + belly_r * cs, belly_c.1 + belly_r * sn));
     }
     // the right side traversed upward: shoulder_r -> mid_r -> tip (the
@@ -510,25 +503,4 @@ fn draw_fill(pm: &mut Pixmap, ts: Transform) {
     let right_upper = quad_pts(mid_r, ctrl_top, tip, 10);
     drop.extend(right_upper[1..].iter().copied());
     fill(pm, ts, &drop, LIQUID);
-
-    // The bail handle: ONE ink strip drawn LAST — over the facets, the
-    // rim, the jet and the drop (the owner's fourth-pass z-order rule: it
-    // attaches to the VISIBLE part of the can's wall, so nothing may
-    // paint over its root). The root sits ON the wall 2.0 units down the
-    // axis from the mouth's midpoint — NOT reaching the can's top edge
-    // (the fourth-pass rule; the round root ends ~1.4 units short of the
-    // rim's ink, on the facets). It rises 6.2 units — a touch longer than
-    // the can's radius (the mouth edge's half-width 5.8, the owner's
-    // definition) — at 10 degrees off vertical toward the right, the
-    // held-while-pouring pose, crossing the rim line on the way and
-    // stopping ~1.9 units short of the icon's top edge (the little gap;
-    // nothing clipped).
-    let lean = 10.0f32.to_radians();
-    let handle_len = 6.2;
-    let root = add(m, d, 2.0);
-    let handle_top = (
-        root.0 + handle_len * lean.sin(),
-        root.1 - handle_len * lean.cos(),
-    );
-    stroke(pm, ts, &[root, handle_top], false, INK, 1.15);
 }

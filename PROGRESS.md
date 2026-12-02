@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the fill icon's fifth pass — the square can, the label band, the longer handle, the classic drop; 3 candidates for the pick (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place (96 px probes) | the four requests: the can a SQUARE on the rectangle's smaller side (11.6; corners (3.80,12)/(12,3.80)/(20.20,12)/(12,20.20)); a liquid label band on the barrel; the handle LONGER (7.5 = 1.3x the radius) rooted further from the lid (2.6 down the axis); the stream deleted together with the old drop, a CLASSIC water drop instead — hanging from the stream's start (the lip's pour chord), 1.5x bigger (belly 4.2), drawn over everything. Dev ran on the ignored icons_dump test only (the owner's this-round speed authorization), the full gate once at the end. Candidate 1 in the tree (wide band t 7.5-9.7 + straight 10-deg handle + balanced drop); candidates 2 (double rings + arc bail + plump drop) and 3 (half label panel on the light facet + vertical handle + slim drop) parked as ready swap-ins; V88 amended (the fifth-pass look + the pick) |
 | Extra: the fill icon's fourth pass — the standalone teardrop back, the wall-rooted bail handle (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place (96 px probes) | the owner's verdict on the third pass: the fused jet+drop RUINED the drop ("like the previous iteration, only bigger; the stream stays as is; draw the drop LAST — it covers the stream's flaws") and the handle was wrong ("not reaching the can's top; a touch longer than the radius = half the top/bottom edge's length; drawn over everything — it attaches to the VISIBLE wall"). The redraw: the pour untouched; the second-pass standalone teardrop back at the doubled belly (2.8) — the pointed top hanging from the jet's end (the tip tucked 0.35 into the jet's end chord), two tangent-joined quad tapers a side, the full circular belly arc — filled AFTER the jet; the drop's bottom (20.7) ABOVE the can's lowest corner (b1 y 20.98 — the new rule); the bail strip re-rooted ON the wall (2.0 down the axis, a ~1.4 facet gap to the rim's ink), 5.1 -> 6.2 (radius 5.8 + 0.4), 10 degrees up-and-right, drawn LAST over facets/rim/jet/drop; V88 amended (the fourth-pass look) |
 | Extra: the fill icon becomes the classic tilted paint-bucket pour (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place | the upright pail + the four-corner diamond drop replaced by the classic old-Microsoft-Paint / Paint.NET composition: the pail TILTED 45 degrees (a rotated rectangle, mouth toward the lower left, a floating bail handle over the base side), the paint pouring from the lip toward the LOWER LEFT — the owner's right-to-left rule — into a flat unoutlined puddle; the angular drop gone entirely (the owner left the droplet's fate open — a rounded-teardrop variant is a prepared one-edit swap); the stream and puddle are flat paint, the palette keeps the set's colors; new `ellipse_pts` point-grid primitive; V88 born (the owner judges the look) |
 | Extra: the Select tool gets the duplicate-press split — rect/lasso/move drags work on the phone (owner's fifth report 2026-12-02) | done — full gate green; +5 tests, RED-before-fix proven | the fourth pass taught the FREEHAND handlers the `panning`/`dispatch_suppressed` split, but the Select handler still received `dispatch_suppressed` as its `panning` and answered the web tap's duplicate press with `cancel_select_gesture` — every tap's touchstart pass killed the region/move gesture the real `pointerdown` pass had started one pass earlier: no marquee, no lasso path, no move ever began on a phone (the Wand worked because it applies at press, not on a drag). `handle_select_input` now takes BOTH flags: `panning` (the real Space/middle pan and the touch session — cancels, as before) vs `dispatch_suppressed` (gates only THIS pass's new dispatch at the press routing — the Wand stays once-per-tap, the Fill rule); the in-flight gesture arms run unsuppressed. The two-finger takeover still cancels the select gesture. V87 born (the phone retest legs) |
@@ -63,6 +64,47 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-02, a fourteenth time: the oldest live entry — the 2026-12-02 select duplicate-press round — moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+
+### 2026-12-02 — `Fix:` the fill icon's fifth pass — the square can, the label band, the longer handle, the classic drop (owner request; 3 candidates)
+
+- **What:** the owner's fifth-pass requests (translated from his chat
+  Russian): the bucket becomes a SQUARE — the side taken from the
+  rectangle's SMALLER side (the 11.6 mouth edge; the axis half
+  6.9 -> 5.8, the corners now (3.80,12)/(12,3.80)/(20.20,12)/(12,20.20));
+  a label STRIPE on the can in the drop's color; the bail handle LONGER
+  and its root a bit further from the lid; the current drop deleted
+  TOGETHER WITH THE STREAM, replaced by a CLASSIC water drop hanging from
+  where the stream started (the pour chord at the left lip, the tip
+  tucked 0.3 past the rim), 1.5x the old size (belly 2.8 -> 4.2, neck
+  2.55 -> 3.83), drawn over everything (no collision concern). Dev
+  pipeline shortcut (owner authorization, THIS round only): the
+  iterations ran on the ignored `icons_dump` raster test alone; the full
+  gate once at the end. THREE candidates rendered for the owner's pick;
+  this tree ships CANDIDATE 1 (the wide wrap band t 7.5-9.7 + the
+  straight 10-degree handle 7.5 long rooted 2.6 down + the balanced
+  drop); candidates 2 (double rings + arced bail + plumper drop) and 3
+  (the half label panel on the light facet + the vertical handle + the
+  slimmer drop) are parked as ready swap-ins in the agent workspace.
+- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
+  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
+  place: the square-corner probes, the band-on-both-facets and
+  band-bounded-by-the-rim probes, the longer-handle root/span/top-gap
+  probes, the drop neck/belly/over-the-flank z-order probes, the
+  gone-stream emptiness probes; 96 px), `DEBTS-verification.md` (V88
+  amended to the fifth pass), `TIMING.md`, `PROGRESS.md`.
+- **Verified:** the three candidates iterated on REAL raster dumps (the
+  ignored `icons_dump` test, 256 px + 24 px per candidate; the geometry
+  pre-computed numerically — the square corners, the band/drop clearance
+  4.7 vs r 4.2, every belly bottom above b1 y 20.20). FULL gate
+  `bash scripts/verify.sh` ALL GREEN (92 s): rules.sh HARD-green, fmt
+  clean, clippy `-D warnings` (default + mcp + fill-bench), 420 tests
+  green (± `--features mcp`). No wasm check — pure drawing code, no
+  web-facing path.
+- **Owner-checks:** V88 amended (the icon's look, native or web — now
+  judging the FIFTH pass: the square can + the band + the longer handle
+  + the classic drop; plus the PICK among candidates 1/2/3). Open: V88,
+  V87, V86, V85 (the 4 newest of 8 open).
+- **Commit title:** `Fix: the fill icon's square can, label band, longer handle and classic drop`
 
 ### 2026-12-02 — `Fix:` the fill icon's fourth pass — the standalone teardrop back, the bail handle re-rooted on the wall (owner request)
 
