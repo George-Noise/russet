@@ -52,8 +52,8 @@ mod draw;
 mod primitives;
 
 use primitives::{
-    OUTLINE_W, arc_pts, dash_polyline, fill, icon_transform, nudged_icon_transform, quad_pts,
-    stroke,
+    OUTLINE_W, arc_pts, cubic_pts, dash_polyline, fill, icon_transform, nudged_icon_transform,
+    quad_pts, stroke,
 };
 
 use self::draw::{

@@ -1,5 +1,84 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-02 — `Fix:` the fill icon's third pass — the closed lid, the bail handle, the bigger can, the doubled drop (owner request)
+
+- **What:** the owner's verdict on the second pass ("significantly better,
+  but…", translated): the open lid must NOT be visible — no ellipse, the
+  lid stroked like the bottom; the stream ~1.5x thinner; the drop 2x
+  bigger; the can EVEN bigger (the corners almost touching the icon's
+  edges, nothing clipped); plus a bail handle — a strip from the
+  top-center rising up and a touch right at 5-15 degrees, its tip short
+  of the very top (the little gap), the held-while-pouring pose. The
+  redraw: the mouth disc and the paint surface GONE — all four edges
+  stroked alike, a closed rotated rectangle
+  (axis 10.0 -> 13.8, mouth 9.4 -> 11.6, corners symmetric about (12,12));
+  the ink bail strip rises 5.1 at 10 degrees off vertical from the top
+  edge's midpoint; the pour thins (chord 2.15 -> 1.4, fall 1.5 -> 0.9),
+  crests the mouth edge just inside the LEFT lip (over the rim, the lip's
+  corner and the flank's first stretch) and flows SEAMLESSLY into the
+  doubled teardrop (belly 1.4 -> 2.8) — the drop's top IS the jet's end
+  chord, overlapping the jet's bottom by 0.25 to kill the AA seam. Two
+  winding-rule traps (the `f32::sin_cos` order; a crossed dive boundary)
+  fixed and documented in the code.
+- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
+  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
+  place: the closed-lid, handle-strip and top-gap probes, the new
+  corner/crest/jet/drop boxes, the emptiness probes; 96 px — the 0.9-unit
+  jet's AA core never reaches the pure palette color at 48 px),
+  `DEBTS-verification.md` (V88 amended), `PROGRESS.md`.
+- **Verified:** the design iterated on REAL raster dumps (six rounds:
+  256/24/16 px, light and dark, zoom crops; the junction pixel-probed
+  continuous). FULL gate `bash scripts/verify.sh` ALL GREEN (26 s, hot) —
+  rules.sh HARD-green, fmt clean, clippy `-D warnings` (default + mcp +
+  fill-bench), 420 tests green (± `--features mcp`). No wasm check — pure
+  drawing code, no web-facing path.
+- **Owner-checks:** V88 amended (the icon's look, native or web — now
+  judging the THIRD pass: the closed lid, the bail handle, the bigger can,
+  the doubled drop). Open: V88, V87, V86, V85 (the 4 newest of 8 open).
+- **Commit title:** `Fix: the fill icon's closed lid, bail handle, bigger can and doubled drop`
+
+### 2026-12-02 — `Fix:` the fill icon's can grows, centers, and pours only a little — the hole on top, the rounded drop back (owner's second pass)
+
+- **What:** the owner rejected the first pour redraw: "the paint can is too
+  small, it looks like it was flipped over and ALL its paint pours out; on
+  the classic icons the hole in the paint bucket is ON TOP and only a
+  LITTLE pours out — that little can be the rounded drop you mentioned;
+  and the can must sit EXACTLY at the icon's center" (translated). The
+  redraw: the can's rectangle now spans axis 10.0, radius 4.7, its four
+  corners symmetric about (12, 12) (the old corners sat up-right of
+  center); the can LEANS LEFT — the mouth (ONE dark disc, rim ring + hole
+  merged, the liquid surface visible inside, full to the brim) sits on its
+  top-left; the pour is a THIN ribbon cresting the LEFT lip (the root
+  chord starts ON the paint surface, crosses the rim 0.55 past the lip —
+  the crest paints over the rim) and falls past the left flank into the
+  well-rounded teardrop (quad tapers + a full belly arc — no straight
+  facets, the standing "not angular up close" rule); the puddle and the
+  first pass's base-side bail handle are GONE (the handle read as a ring
+  punched into the base; the classic can carries none). The puddle's
+  `ellipse_pts` primitive is removed (dead — the tilted mouth uses a local
+  tilt-ellipse grid); the facets/ink/liquid palette is unchanged.
+- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
+  `src/app/tool_icons/primitives.rs` (-`ellipse_pts` + its doc line),
+  `src/app/tool_icons.rs` (the use line), `src/app/tool_icons/tests/drawings.rs`
+  (the fill test rewritten in place: the four center-symmetric corner
+  probes, the mouth/surface boxes, the crest/ribbon/drop boxes, the
+  no-puddle and no-lower-right-paint emptiness probes),
+  `DEBTS-verification.md` (V88 amended), `PROGRESS.md`.
+- **Verified:** the design iterated on REAL raster dumps (five rounds,
+  256 px design view + the real 24 px button + the 16 px tree row, light
+  and dark button backgrounds, zoom crops of the mouth and the pour), the
+  mouth rays pixel-probed to confirm the rim disc's coverage. FULL gate
+  `bash scripts/verify.sh` ALL GREEN (27 s, hot) — rules.sh HARD-green,
+  fmt clean, clippy `-D warnings` (default + mcp + fill-bench),
+  `cargo test --profile gates` 420 green / `--features mcp` green (the
+  fill test rewritten in place, the count unchanged). No wasm check —
+  pure drawing code, no web-facing path.
+- **Owner-checks:** V88 amended (the icon's look: the Tools window's Fill
+  button and the History Tree's fill rows, native or web — now judging the
+  SECOND pass: the big centered can, the hole on top, the little pour with
+  the rounded drop). Open: V88, V87, V86, V85 (the 4 newest of 8 open).
+- **Commit title:** `Fix: the fill icon's can grows, centers, and pours only a little (hole on top, rounded drop)`
+
 ### 2026-12-02 — `Fix:` the duplicate press pass no longer cancels the select gesture — rect/lasso/move selection works on the phone (owner's fifth report)
 
 - **What:** the owner's phone report: rectangle and lasso selection did

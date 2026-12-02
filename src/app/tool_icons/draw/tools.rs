@@ -8,7 +8,7 @@
 //! pipeline's primitives (imported from [`super`] and its re-exports).
 
 use super::super::{
-    OUTLINE_W, arc_pts, fill, icon_transform, nudged_icon_transform, quad_pts, stroke,
+    OUTLINE_W, arc_pts, cubic_pts, fill, icon_transform, nudged_icon_transform, quad_pts, stroke,
 };
 use super::{EMBLEM_RECT, PENCIL_NUDGE, TOOL_ANGLE, draw_line, draw_select_rect, emblem_circle};
 use crate::tools::Tool;
@@ -361,43 +361,62 @@ pub(in crate::app::tool_icons) fn rasterize_tool_icon(
     Some(pm)
 }
 
-/// The Fill tool's icon (owner request 2026-12-02, FIFTH pass): the classic
-/// tilted paint bucket, now on a SQUARE can, with a liquid-blue label band,
-/// a longer bail handle and a standalone classic water drop. This tree
-/// ships CANDIDATE 1 of 3 (the wide wrap band + the straight 10-degree
-/// handle + the balanced drop) until the owner picks the look; candidates
-/// 2 and 3 (the double rings + the arced bail; the half label panel on the
-/// light facet + the vertical handle + the slim drop) exist as ready
-/// swap-ins from the same round.
-///
-/// The owner's fifth-pass requirements, all four honored here: the can is
-/// a SQUARE — the fourth pass's 13.8 x 11.6 rectangle rebuilt with the
-/// side equal to the rectangle's SMALLER side (the mouth edge, 2 x 5.8),
-/// so the axis half shrinks 6.9 -> 5.8 and the mouth half-width stays
-/// 5.8; a label STRIPE rides the barrel in the drop's color (LIQUID, the
-/// pipette's blue); the bail handle is LONGER (6.2 -> 7.5, 1.3x the can's
-/// radius) with its root pushed a bit further from the lid (2.0 -> 2.6
-/// down the axis); and the fourth pass's jet + drop are DELETED — a new
-/// CLASSIC water drop hangs from where the stream used to start, 1.5x the
-/// old drop in both dimensions (belly radius 2.8 -> 4.2, tip-to-belly 2.55
-/// -> 3.83), FILLED LAST over everything — the owner dropped the collision
-/// concern outright, so the belly simply covers the lip's corner and part
-/// of the dark facet.
+/// The Fill tool's icon (owner request 2026-12-02, SIXTH pass, on top of
+/// the fifth's candidate 1): the same square can with the liquid label
+/// band and the bail handle, now tilted a further 12 deg CLOCKWISE with
+/// the handle carried along rigidly, the band slightly wider and CENTERED
+/// on the barrel, and the drop drawn FROM SCRATCH — the fifth pass's drop
+/// read as a ball with a bump (its tip sat INSIDE the belly circle, 3.83
+/// below a 4.2 radius), so this pass builds a real classic teardrop
+/// instead: one concave cubic per flank leaving the tip near-vertical and
+/// arriving TANGENT to the round belly, tip clear of the circle. This tree
+/// ships CANDIDATE 1 of 3 (the textbook drop; height 8.0 = the old drop's,
+/// the one requested similarity); candidates 2 (the plumper emoji drop at
+/// a +10 deg tilt) and 3 (the straight tangent-flank drop at +15 deg) are
+/// parked as ready swap-ins in the agent workspace (the same round's
+/// `fill_round6_candidates_2_3.rs`).
+const FILL_LIQUID: Color32 = Color32::from_rgb(95, 168, 220); // the pipette's blue
+
 fn draw_fill(pm: &mut Pixmap, ts: Transform) {
-    const LIQUID: Color32 = Color32::from_rgb(95, 168, 220); // the pipette's blue
+    let tip = draw_fill_can(pm, ts, 12.0, 22.0);
+    draw_drop_textbook(pm, ts, tip);
+}
+
+/// The sixth-pass can shared by all three candidates: the fifth pass's
+/// SQUARE (side 11.6; axis half = mouth half-width = 5.8) rotated CLOCKWISE
+/// a further `tilt_deg` (the fifth pass leaned the axis 45 deg off
+/// horizontal; 45 + tilt now — the owner's "+10..+15 deg" turn), the bail
+/// handle carried along RIGIDLY (same 7.5 length = 1.3x the can's radius,
+/// same root 2.6 down the axis; `handle_lean_deg` = the fifth pass's 10 deg
+/// plus the same tilt), and the label band slightly wider (2.2 -> 2.9) and
+/// CENTERED on the barrel (t 4.35..7.25 about the axis midpoint 5.8; the
+/// drop may lap over the band's left end — the owner dropped the collision
+/// concern in the fifth pass and the drop paints LAST). Everything else is
+/// the fifth pass's candidate 1 verbatim: the two metal facets, the closed
+/// four-edge ink silhouette (no open lid, no ellipse), the 1.15-wide handle
+/// strip over the facets and the rim. Returns the drop's hang point: the
+/// pour chord's midpoint 1.25 along the lip from the left corner, tucked
+/// 0.3 past the rim line (no hairline gap against the ink).
+fn draw_fill_can(
+    pm: &mut Pixmap,
+    ts: Transform,
+    tilt_deg: f32,
+    handle_lean_deg: f32,
+) -> (f32, f32) {
     // The can's dark ink — the outline color the fill icon already carried
     // (one dark rim in both themes, the set's rule); the handle rides it too.
     const INK: Color32 = Color32::from_rgb(52, 58, 64);
-    // cos 45° = sin 45° = 1/sqrt(2): the tilt's unit components. `d` walks
-    // the axis mouth -> base (down-right: the can leans LEFT, the mouth on
-    // top), `p` runs the mouth edge, left lip -> right lip.
-    let k = std::f32::consts::FRAC_1_SQRT_2;
-    let d = (k, k);
-    let p = (k, -k);
+    // The axis (`d`, mouth -> base) at 45 + tilt deg off horizontal — the
+    // owner's clockwise turn; `p` runs the mouth edge, left lip -> right lip.
+    let phi = (45.0 + tilt_deg).to_radians();
+    let d = (phi.cos(), phi.sin());
+    let p = (
+        (phi - std::f32::consts::FRAC_PI_2).cos(),
+        (phi - std::f32::consts::FRAC_PI_2).sin(),
+    );
     let add = |pt: (f32, f32), v: (f32, f32), s: f32| (pt.0 + v.0 * s, pt.1 + v.1 * s);
-    // THE SQUARE, symmetric about the icon's exact center: the corners land
-    // at (3.80, 12), (12, 3.80), (20.20, 12), (12, 20.20) — each side is
-    // 11.6 logical units.
+    // THE SQUARE, symmetric about the icon's exact center (the fifth pass's
+    // proportions, rigidly re-angled): side 11.6 on both axes.
     let half_len = 5.8;
     let a = 5.8;
     let c = (12.0, 12.0);
@@ -413,20 +432,18 @@ fn draw_fill(pm: &mut Pixmap, ts: Transform) {
     fill(pm, ts, &[m, m2, b2, base], Color32::from_rgb(168, 178, 188));
     fill(pm, ts, &[m1, m, base, b1], Color32::from_rgb(134, 144, 154));
 
-    // The LABEL BAND (candidate 1's stripe): one wide liquid-blue strip
-    // wrapping the barrel — a chord pair perpendicular to the axis, full
-    // width between the two silhouette edges, in the base half (t 7.5 to
-    // 9.7 of the 11.6 side) so the hanging drop keeps clear of it (the
-    // band's left end sits 4.7 units from the drop's center; the belly's
-    // radius is 4.2). Drawn over the facets, under the silhouette stroke —
-    // the ink rim bounds the band's ends cleanly.
+    // THE LABEL BAND (the sixth pass: slightly wider AND centered): one
+    // liquid-blue strip wrapping the barrel about the axis midpoint — a
+    // chord pair perpendicular to the axis, full width between the two
+    // silhouette edges. Drawn over the facets, under the silhouette stroke
+    // — the ink rim bounds the band's ends cleanly.
     let band = [
-        add(m1, d, 7.5),
-        add(m2, d, 7.5),
-        add(m2, d, 9.7),
-        add(m1, d, 9.7),
+        add(m1, d, 4.35),
+        add(m2, d, 4.35),
+        add(m2, d, 7.25),
+        add(m1, d, 7.25),
     ];
-    fill(pm, ts, &band, LIQUID);
+    fill(pm, ts, &band, FILL_LIQUID);
 
     // The CLOSED silhouette: all four edges stroked alike (the lid reads
     // exactly like the base — the standing "no open lid, no ellipse" rule);
@@ -435,14 +452,8 @@ fn draw_fill(pm: &mut Pixmap, ts: Transform) {
 
     // The bail handle: ONE ink strip drawn over the facets and the rim
     // (it attaches to the VISIBLE wall, so nothing may paint over its
-    // root). The root sits ON the wall 2.6 units down the axis from the
-    // mouth's midpoint — further from the lid than the fourth pass's 2.0 —
-    // and the strip rises 7.5 units, 1.3x the can's radius (5.8; the
-    // owner's "longer" fifth-pass ask), at 10 degrees off vertical toward
-    // the right (the held-while-pouring pose), crossing the rim line on
-    // the way and stopping ~2.3 units short of the icon's top edge
-    // (nothing clipped).
-    let lean = 10.0f32.to_radians();
+    // root) — Variant 1's handle carried along with the can's turn.
+    let lean = handle_lean_deg.to_radians();
     let handle_len = 7.5;
     let root = add(m, d, 2.6);
     let handle_top = (
@@ -451,56 +462,48 @@ fn draw_fill(pm: &mut Pixmap, ts: Transform) {
     );
     stroke(pm, ts, &[root, handle_top], false, INK, 1.15);
 
-    // THE DROP: a standalone CLASSIC water drop — pointed top, round
-    // circular belly — hanging from where the fourth pass's stream used to
-    // start: the pour chord just inside the left lip. The tip sits at the
-    // chord's midpoint (4.68, 11.12) tucked 0.3 past the rim line, so no
-    // hairline gap shows against the rim ink. Each side runs through two
-    // quads — vertical departure at the tip (the ctrl straight below it),
-    // vertical arrival at the shoulder (the ctrl straight above it), the
-    // ctrls joined through their midpoint so the two tangents align, no
-    // kink (the standing "not angular up close" rule) — into the full
-    // circular belly arc (180° -> 0° through 90°: explicit sin/cos, a
-    // swapped pair runs the arc through the belly's TOP and folds the
-    // polygon into a hollow). The belly's bottom (19.36) stays ABOVE the
-    // can's lowest corner (b1 y 20.20 — the standing rule). Filled LAST:
-    // over the facets, the rim, the band and the handle.
-    let tip = add(add(m1, p, 1.25), d, 0.3);
-    let belly_r = 4.2;
-    let belly_c = (tip.0, tip.1 + 3.83);
-    let shoulder_l = (belly_c.0 - belly_r, belly_c.1);
-    let shoulder_r = (belly_c.0 + belly_r, belly_c.1);
-    let ctrl_top = (tip.0, tip.1 + 1.95); // vertical departure at the tip
-    // vertical arrival at the shoulders: the ctrls straight above them
-    let ctrl_sh_l = (shoulder_l.0, belly_c.1 - 1.05);
-    let ctrl_sh_r = (shoulder_r.0, belly_c.1 - 1.05);
-    // the mids sit MIDWAY between the paired ctrls, so each side's two
-    // quads share one tangent there
-    let mid_l = (
-        (ctrl_top.0 + ctrl_sh_l.0) / 2.0,
-        (ctrl_top.1 + ctrl_sh_l.1) / 2.0,
+    // The drop's hang point: the pour chord's midpoint just inside the left
+    // lip, tucked 0.3 past the rim (where the fourth pass's stream used to
+    // start — the fifth pass kept the anchor, so does the sixth).
+    add(add(m1, p, 1.25), d, 0.3)
+}
+
+/// CANDIDATE 1's drop — the TEXTBOOK classic teardrop, drawn from scratch
+/// (the fifth pass's drop is deleted outright): total height 8.0 (the old
+/// drop's height — the one requested similarity), a round 2.9-radius belly
+/// centered 5.1 under the tip, and one gently concave cubic per flank that
+/// leaves the tip near-vertical and arrives TANGENT to the belly at the
+/// shoulders (+-30 deg above the midline; the flank's second control sits
+/// on the circle's tangent there, so the join is smooth — no shoulder kink,
+/// the fifth pass's flaw, and the waist stays FULL — the neck may not pinch
+/// into a balloon-on-a-string). Filled LAST, over the facets, the rim, the
+/// band and the handle; the tip tucks into the rim ink.
+fn draw_drop_textbook(pm: &mut Pixmap, ts: Transform, tip: (f32, f32)) {
+    let r = 2.9;
+    let cy = 5.1; // belly center below the tip; the bottom lands 8.0 below
+    let deg = 30.0_f32; // shoulder angle above the belly's midline
+    let (sn, cs) = deg.to_radians().sin_cos();
+    let sh = (r * cs, cy - r * sn); // right shoulder, drop-local (tip = 0,0)
+    // The belly circle's tangent at the shoulder (unit, pointing down-along)
+    let tang = (sn, cs);
+    // Near-vertical departure at the tip; arrival along the tangent
+    let c1 = (0.30, 1.30);
+    let c2 = (sh.0 - tang.0 * 0.90, sh.1 - tang.1 * 0.90);
+    let off = |q: (f32, f32)| (tip.0 + q.0, tip.1 + q.1);
+    let right = cubic_pts(tip, off(c1), off(c2), off(sh), 16);
+    let left = cubic_pts(
+        tip,
+        off((-c1.0, c1.1)),
+        off((-c2.0, c2.1)),
+        off((-sh.0, sh.1)),
+        16,
     );
-    let mid_r = (
-        (ctrl_top.0 + ctrl_sh_r.0) / 2.0,
-        (ctrl_top.1 + ctrl_sh_r.1) / 2.0,
-    );
-    let mut drop = vec![tip];
-    drop.extend(quad_pts(tip, ctrl_top, mid_l, 10).into_iter().skip(1));
+    let mut drop = right;
     drop.extend(
-        quad_pts(mid_l, ctrl_sh_l, shoulder_l, 10)
+        arc_pts(tip.0, tip.1 + cy, r, -deg, 180.0 + deg, 24)
             .into_iter()
             .skip(1),
     );
-    for i in 1..=20 {
-        let th = std::f32::consts::PI * (1.0 - i as f32 / 20.0);
-        let (sn, cs) = th.sin_cos();
-        drop.push((belly_c.0 + belly_r * cs, belly_c.1 + belly_r * sn));
-    }
-    // the right side traversed upward: shoulder_r -> mid_r -> tip (the
-    // mirrored quads; the loop closes at the tip it started from)
-    let right_lower = quad_pts(mid_r, ctrl_sh_r, shoulder_r, 10);
-    drop.extend(right_lower[1..right_lower.len() - 1].iter().rev().copied());
-    let right_upper = quad_pts(mid_r, ctrl_top, tip, 10);
-    drop.extend(right_upper[1..].iter().copied());
-    fill(pm, ts, &drop, LIQUID);
+    drop.extend(left[1..left.len() - 1].iter().rev().copied());
+    fill(pm, ts, &drop, FILL_LIQUID);
 }

@@ -1,8 +1,8 @@
 //! The icon DRAWINGS behind the Tools window's buttons and the panels'
 //! buttons (owner request 2026-11-18). Every icon is closed polygons +
 //! round-cap strokes through the parent's SHARED PRIMITIVES ([`super`]'s
-//! `fill`/`stroke`/`arc_pts`/`quad_pts`/`icon_transform`/`OUTLINE_W`),
-//! laid out in the logical 24×24 space. The pipeline and the color policy
+//! `fill`/`stroke`/`arc_pts`/`quad_pts`/`cubic_pts`/`icon_transform`/
+//! `OUTLINE_W`), laid out in the logical 24×24 space. The pipeline and the color policy
 //! live in the parent module ([`super`]): the atlas, the cursor conversion
 //! and the texture upload; the monochrome icons take the fixed
 //! [`super::TOOL_INK`] passed in as the `text` argument, the colored ones

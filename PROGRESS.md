@@ -11,7 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
-| Extra: the fill icon's fifth pass — the square can, the label band, the longer handle, the classic drop; 3 candidates for the pick (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place (96 px probes) | the four requests: the can a SQUARE on the rectangle's smaller side (11.6; corners (3.80,12)/(12,3.80)/(20.20,12)/(12,20.20)); a liquid label band on the barrel; the handle LONGER (7.5 = 1.3x the radius) rooted further from the lid (2.6 down the axis); the stream deleted together with the old drop, a CLASSIC water drop instead — hanging from the stream's start (the lip's pour chord), 1.5x bigger (belly 4.2), drawn over everything. Dev ran on the ignored icons_dump test only (the owner's this-round speed authorization), the full gate once at the end. Candidate 1 in the tree (wide band t 7.5-9.7 + straight 10-deg handle + balanced drop); candidates 2 (double rings + arc bail + plump drop) and 3 (half label panel on the light facet + vertical handle + slim drop) parked as ready swap-ins; V88 amended (the fifth-pass look + the pick) |
+| Extra: the fill icon's sixth pass — the clockwise re-tilt, the centered band, the drop from scratch; 3 candidates for the pick (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place (96 px probes) | on top of fifth-pass candidate 1 (the owner's pick): the can+handle rotated CLOCKWISE a further +12 deg (the axis 57 deg off horizontal, the handle lean 22 deg — candidate 1's values); the band 2.2 -> 2.9 and CENTERED (t 4.35..7.25 about the axis midpoint 5.8); the fifth pass's drop deleted (its tip sat INSIDE the belly circle — a ball with a bump) and a classic teardrop drawn FROM SCRATCH, 8.0 tall (the old drop's height), the tip CLEAR of the 2.9 belly — one gently concave cubic per flank arriving tangent at the +-30 deg shoulders, via the new `cubic_pts` primitive. Candidates: 1 textbook (+12) ships, 2 plump (+10) and 3 tangent (+15) parked as ready swap-ins in the agent workspace; V88 amended |
 | Extra: the fill icon's fourth pass — the standalone teardrop back, the wall-rooted bail handle (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place (96 px probes) | the owner's verdict on the third pass: the fused jet+drop RUINED the drop ("like the previous iteration, only bigger; the stream stays as is; draw the drop LAST — it covers the stream's flaws") and the handle was wrong ("not reaching the can's top; a touch longer than the radius = half the top/bottom edge's length; drawn over everything — it attaches to the VISIBLE wall"). The redraw: the pour untouched; the second-pass standalone teardrop back at the doubled belly (2.8) — the pointed top hanging from the jet's end (the tip tucked 0.35 into the jet's end chord), two tangent-joined quad tapers a side, the full circular belly arc — filled AFTER the jet; the drop's bottom (20.7) ABOVE the can's lowest corner (b1 y 20.98 — the new rule); the bail strip re-rooted ON the wall (2.0 down the axis, a ~1.4 facet gap to the rim's ink), 5.1 -> 6.2 (radius 5.8 + 0.4), 10 degrees up-and-right, drawn LAST over facets/rim/jet/drop; V88 amended (the fourth-pass look) |
 | Extra: the fill icon becomes the classic tilted paint-bucket pour (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place | the upright pail + the four-corner diamond drop replaced by the classic old-Microsoft-Paint / Paint.NET composition: the pail TILTED 45 degrees (a rotated rectangle, mouth toward the lower left, a floating bail handle over the base side), the paint pouring from the lip toward the LOWER LEFT — the owner's right-to-left rule — into a flat unoutlined puddle; the angular drop gone entirely (the owner left the droplet's fate open — a rounded-teardrop variant is a prepared one-edit swap); the stream and puddle are flat paint, the palette keeps the set's colors; new `ellipse_pts` point-grid primitive; V88 born (the owner judges the look) |
 | Extra: the Select tool gets the duplicate-press split — rect/lasso/move drags work on the phone (owner's fifth report 2026-12-02) | done — full gate green; +5 tests, RED-before-fix proven | the fourth pass taught the FREEHAND handlers the `panning`/`dispatch_suppressed` split, but the Select handler still received `dispatch_suppressed` as its `panning` and answered the web tap's duplicate press with `cancel_select_gesture` — every tap's touchstart pass killed the region/move gesture the real `pointerdown` pass had started one pass earlier: no marquee, no lasso path, no move ever began on a phone (the Wand worked because it applies at press, not on a drag). `handle_select_input` now takes BOTH flags: `panning` (the real Space/middle pan and the touch session — cancels, as before) vs `dispatch_suppressed` (gates only THIS pass's new dispatch at the press routing — the Wand stays once-per-tap, the Fill rule); the in-flight gesture arms run unsuppressed. The two-finger takeover still cancels the select gesture. V87 born (the phone retest legs) |
@@ -63,8 +63,61 @@
   open HUMAN checks live in DEBTS-verification.md, open functional debts in
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
-## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-02, a fourteenth time: the oldest live entry — the 2026-12-02 select duplicate-press round — moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-02, a fifteenth time: the two oldest live entries — the fill icon's third and second passes — moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
 
+### 2026-12-02 — `Fix:` the fill icon's sixth pass — the clockwise re-tilt, the centered band, the drop from scratch (owner request; 3 candidates)
+
+- **What:** the owner picked fifth-pass candidate 1 and asked for three
+  more variants on top of it (translated from his chat Russian): the
+  drop STILL does not read as a drop — deleted outright, a new one drawn
+  FROM SCRATCH; the label stripe slightly WIDER and CENTERED on the
+  bucket; the handle taken from Variant 1 unchanged, carried along; the
+  whole can tilted a further +10..+15 deg CLOCKWISE, the handle riding
+  along with it. The fifth pass's flaw found and fixed: the old drop's
+  tip sat INSIDE the belly circle (3.83 below a 4.2 radius) — a ball
+  with a bump. The new geometry, all pre-computed numerically: the
+  can+handle rotated rigidly (candidate 1 at +12 deg — the axis 57 deg
+  off horizontal, the handle lean 10 -> 22 deg off vertical); the band
+  2.2 -> 2.9 wide, centered on the barrel (t 4.35..7.25 about the axis
+  midpoint 5.8); three from-scratch teardrops, all 8.0 tall (the old
+  drop's height, the one requested similarity), tips CLEAR of the belly:
+  1 — the TEXTBOOK drop (2.9 belly, one gently concave cubic per flank
+  arriving TANGENT to the circle at +-30 deg shoulders; needs the new
+  `cubic_pts` primitive — one cubic leaves the tip near-vertical and
+  arrives tangent where the fifth pass's two quads kinked); 2 — the
+  PLUMP emoji drop (3.1 belly, +-32 deg shoulders, +10 deg tilt); 3 —
+  the TANGENT streamline (straight flanks tangent to a 2.85 belly, +15
+  deg tilt). Dev pipeline shortcut (owner authorization, this round
+  too): the iterations ran on the ignored `icons_dump` raster test
+  alone, the full gate once at the end. CANDIDATE 1 ships in the tree;
+  candidates 2 and 3 are parked as ready swap-ins in the agent
+  workspace (`fill_round6_candidates_2_3.rs`); the reply's PNG sheet
+  carries all three.
+- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` split into
+  the shared `draw_fill_can` + `draw_drop_textbook`),
+  `src/app/tool_icons/primitives.rs` (+ `cubic_pts`, re-exported through
+  `src/app/tool_icons.rs`; the `draw.rs` doc lists it),
+  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
+  place: the rotated-corner probes, the centered-band chord probes, the
+  rigidly-rotated handle probes, the drop-from-scratch neck/belly/
+  over-the-flank probes, the old-oversized-belly-gone probe),
+  `DEBTS-verification.md` (V88 amended to the sixth pass),
+  `PROGRESS.md`.
+- **Verified:** a Python twin computed every hardcoded point (the
+  rotated corners, the band chords, the handle top gap, each candidate's
+  drop box — every belly bottom above b1 y ~20.0), and the three
+  candidates iterated on REAL raster dumps (the ignored `icons_dump`
+  test, 256 px + 24 px per candidate; an outline overlay over the first
+  render exposed the pinch flaw of the initial take). FULL gate
+  `bash scripts/verify.sh` ALL GREEN (26 s, hot): rules.sh HARD-green,
+  fmt clean, clippy `-D warnings` (default + mcp + fill-bench), 420
+  tests green (+ `--features mcp`). No wasm check — pure drawing code,
+  no web-facing path.
+- **Owner-checks:** V88 amended (the icon's look, native or web — now
+  judging the SIXTH pass: the clockwise tilt, the centered band, the
+  drop from scratch; plus the PICK among candidates 1/2/3). Open: V88,
+  V87, V86, V85 (the 4 newest of 8 open).
+- **Commit title:** `Fix: the fill icon's sixth pass — clockwise re-tilt, centered band, drop from scratch`
 ### 2026-12-02 — `Fix:` the fill icon's fifth pass — the square can, the label band, the longer handle, the classic drop (owner request; 3 candidates)
 
 - **What:** the owner's fifth-pass requests (translated from his chat
@@ -141,82 +194,3 @@
   longer handle over everything). Open: V88, V87, V86, V85 (the 4 newest
   of 8 open).
 - **Commit title:** `Fix: the fill icon's standalone teardrop and the wall-rooted bail handle`
-
-### 2026-12-02 — `Fix:` the fill icon's third pass — the closed lid, the bail handle, the bigger can, the doubled drop (owner request)
-
-- **What:** the owner's verdict on the second pass ("significantly better,
-  but…", translated): the open lid must NOT be visible — no ellipse, the
-  lid stroked like the bottom; the stream ~1.5x thinner; the drop 2x
-  bigger; the can EVEN bigger (the corners almost touching the icon's
-  edges, nothing clipped); plus a bail handle — a strip from the
-  top-center rising up and a touch right at 5-15 degrees, its tip short
-  of the very top (the little gap), the held-while-pouring pose. The
-  redraw: the mouth disc and the paint surface GONE — all four edges
-  stroked alike, a closed rotated rectangle
-  (axis 10.0 -> 13.8, mouth 9.4 -> 11.6, corners symmetric about (12,12));
-  the ink bail strip rises 5.1 at 10 degrees off vertical from the top
-  edge's midpoint; the pour thins (chord 2.15 -> 1.4, fall 1.5 -> 0.9),
-  crests the mouth edge just inside the LEFT lip (over the rim, the lip's
-  corner and the flank's first stretch) and flows SEAMLESSLY into the
-  doubled teardrop (belly 1.4 -> 2.8) — the drop's top IS the jet's end
-  chord, overlapping the jet's bottom by 0.25 to kill the AA seam. Two
-  winding-rule traps (the `f32::sin_cos` order; a crossed dive boundary)
-  fixed and documented in the code.
-- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
-  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
-  place: the closed-lid, handle-strip and top-gap probes, the new
-  corner/crest/jet/drop boxes, the emptiness probes; 96 px — the 0.9-unit
-  jet's AA core never reaches the pure palette color at 48 px),
-  `DEBTS-verification.md` (V88 amended), `PROGRESS.md`.
-- **Verified:** the design iterated on REAL raster dumps (six rounds:
-  256/24/16 px, light and dark, zoom crops; the junction pixel-probed
-  continuous). FULL gate `bash scripts/verify.sh` ALL GREEN (26 s, hot) —
-  rules.sh HARD-green, fmt clean, clippy `-D warnings` (default + mcp +
-  fill-bench), 420 tests green (± `--features mcp`). No wasm check — pure
-  drawing code, no web-facing path.
-- **Owner-checks:** V88 amended (the icon's look, native or web — now
-  judging the THIRD pass: the closed lid, the bail handle, the bigger can,
-  the doubled drop). Open: V88, V87, V86, V85 (the 4 newest of 8 open).
-- **Commit title:** `Fix: the fill icon's closed lid, bail handle, bigger can and doubled drop`
-
-### 2026-12-02 — `Fix:` the fill icon's can grows, centers, and pours only a little — the hole on top, the rounded drop back (owner's second pass)
-
-- **What:** the owner rejected the first pour redraw: "the paint can is too
-  small, it looks like it was flipped over and ALL its paint pours out; on
-  the classic icons the hole in the paint bucket is ON TOP and only a
-  LITTLE pours out — that little can be the rounded drop you mentioned;
-  and the can must sit EXACTLY at the icon's center" (translated). The
-  redraw: the can's rectangle now spans axis 10.0, radius 4.7, its four
-  corners symmetric about (12, 12) (the old corners sat up-right of
-  center); the can LEANS LEFT — the mouth (ONE dark disc, rim ring + hole
-  merged, the liquid surface visible inside, full to the brim) sits on its
-  top-left; the pour is a THIN ribbon cresting the LEFT lip (the root
-  chord starts ON the paint surface, crosses the rim 0.55 past the lip —
-  the crest paints over the rim) and falls past the left flank into the
-  well-rounded teardrop (quad tapers + a full belly arc — no straight
-  facets, the standing "not angular up close" rule); the puddle and the
-  first pass's base-side bail handle are GONE (the handle read as a ring
-  punched into the base; the classic can carries none). The puddle's
-  `ellipse_pts` primitive is removed (dead — the tilted mouth uses a local
-  tilt-ellipse grid); the facets/ink/liquid palette is unchanged.
-- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
-  `src/app/tool_icons/primitives.rs` (-`ellipse_pts` + its doc line),
-  `src/app/tool_icons.rs` (the use line), `src/app/tool_icons/tests/drawings.rs`
-  (the fill test rewritten in place: the four center-symmetric corner
-  probes, the mouth/surface boxes, the crest/ribbon/drop boxes, the
-  no-puddle and no-lower-right-paint emptiness probes),
-  `DEBTS-verification.md` (V88 amended), `PROGRESS.md`.
-- **Verified:** the design iterated on REAL raster dumps (five rounds,
-  256 px design view + the real 24 px button + the 16 px tree row, light
-  and dark button backgrounds, zoom crops of the mouth and the pour), the
-  mouth rays pixel-probed to confirm the rim disc's coverage. FULL gate
-  `bash scripts/verify.sh` ALL GREEN (27 s, hot) — rules.sh HARD-green,
-  fmt clean, clippy `-D warnings` (default + mcp + fill-bench),
-  `cargo test --profile gates` 420 green / `--features mcp` green (the
-  fill test rewritten in place, the count unchanged). No wasm check —
-  pure drawing code, no web-facing path.
-- **Owner-checks:** V88 amended (the icon's look: the Tools window's Fill
-  button and the History Tree's fill rows, native or web — now judging the
-  SECOND pass: the big centered can, the hole on top, the little pour with
-  the rounded drop). Open: V88, V87, V86, V85 (the 4 newest of 8 open).
-- **Commit title:** `Fix: the fill icon's can grows, centers, and pours only a little (hole on top, rounded drop)`

@@ -208,6 +208,35 @@ pub(super) fn quad_pts(
         .collect()
 }
 
+/// Points along a CUBIC Bézier (`p0` → `p1`, shaped by `c1`/`c2`) — one
+/// cubic per flank is what draws the fill icon's classic drop (a cubic can
+/// leave the tip near-vertical AND arrive tangent to the belly circle in
+/// one smooth run, which two quads per flank could not without a kink).
+pub(super) fn cubic_pts(
+    p0: (f32, f32),
+    c1: (f32, f32),
+    c2: (f32, f32),
+    p1: (f32, f32),
+    steps: usize,
+) -> Vec<(f32, f32)> {
+    (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32;
+            let u = 1.0 - t;
+            (
+                u * u * u * p0.0
+                    + 3.0 * u * u * t * c1.0
+                    + 3.0 * u * t * t * c2.0
+                    + t * t * t * p1.0,
+                u * u * u * p0.1
+                    + 3.0 * u * u * t * c1.1
+                    + 3.0 * u * t * t * c2.1
+                    + t * t * t * p1.1,
+            )
+        })
+        .collect()
+}
+
 /// The colored icons' outline width around the tool's silhouette (owner
 /// request 2026-11-18: "a bit thicker" — 0.9 vanished at 1.5rem). V3 (owner,
 /// after the V36 pass): the rim is the SAME dark color in BOTH themes — the
