@@ -3976,3 +3976,48 @@ the `PROGRESS.md` verification stamp. Newest first, same format as the live log.
   fixed and re-tested. NO wasm check (no web-facing code touched).
 - **Owner-checks:** none born. Open: V83, V82, V81, V80 (the 4 newest of 11 open).
 - **Commit title:** `Gate the --warm warm-up on the toolchain; give visual_driver.py an MCP startup probe; probe the windowfocus path in sandbox_check`
+
+### 2026-11-26 — `Fix:` the touch-gesture takeover REVERTS the session's tool marks — owner bug report
+
+- **What:** the owner's phone report: "при попытке воспользоваться на
+  смартфоне в вебе зумом или паном выбранный инструмент всё равно
+  используется" — every zoom/pan attempt left tool marks. Root cause
+  (verified against the installed eframe 0.37.0 source): eframe-web
+  pushes an EMULATED primary pointer press on EVERY touchstart (the
+  first touch drives the pointer), and egui's multi-touch gesture starts
+  only on the frame AFTER the second finger lands (`touch_state.rs`
+  seeds from the PREVIOUS pass's interact pos) — so finger 1 always
+  painted through the ordinary tool path before the suppression
+  engaged, and the 2026-11-25 convention ("commit the in-flight stroke,
+  pixels stay") kept the marks. The takeover now leaves NOTHING:
+  `input.rs::touch_takeover` runs on the gesture's first frame — commit
+  any in-flight stroke as its node QUIET (the revert restores pixels
+  through node snapshots only; no phantom Tool Log row), undo the active
+  layer's history back to the touch session's baseline (the head latched
+  on the session's BIRTH pass — `camera.rs::TouchGesture` gained
+  `had_touches`/`first_touch`; a simultaneous landing births and begins
+  in ONE pass, the latch running first), cancel the pending
+  Line/Shape/Text/Select states, all guarded by the new
+  `LayerTree::head_descends_from` (a user undo mid-session would put the
+  head on the ancestor side — no wrong-direction undoing). One finger
+  still paints; the session suppression until the last finger lifts is
+  unchanged. New quirk in `docs/agents/egui-quirks.md` (the emulated
+  press + the late gesture start).
+- **Files:** `src/app/camera.rs` (+ tests: `touch_gesture.rs`, NEW
+  `tests/touch_takeover.rs`, `touch_gesture_pass.rs`), `src/app.rs`,
+  `src/app/input.rs`, `src/history_tree.rs` (+ tests), `src/layers.rs`,
+  `SPEC.md` (§3.4), `docs/agents/egui-quirks.md`, both `DEBTS-*.md`
+  (V86 born, V84 amended; F20's web-slice text), `PROGRESS.md`,
+  `TIMING.md`.
+- **Verified:** FULL gate `bash scripts/verify.sh` ALL GREEN, 29 s hot
+  (the recycled-sandbox cold warm-up ~4 min) — rules.sh HARD-green, fmt
+  clean, clippy `-D warnings` × default/mcp/fill-bench, `cargo test
+  --profile gates` 403 green / `--features mcp` 403 green (+1 ignored
+  each; +5 tests of this round: the machine's birth-flag pair, the
+  REAL-pass pencil-dot and fill REVERT regressions seeded in the exact
+  eframe-web shape, the ancestry guard). No WASM check — the change is
+  platform-neutral Rust (no `web/`, no cfg paths, no trunk config).
+- **Owner-checks:** V86 born (the phone revert pass); V84 amended (the
+  takeover sentence changed). Open: V86, V85, V84, V81 (the 4 newest of
+  8 open).
+- **Commit title:** `Fix: the multi-touch takeover reverts the session's tool marks (a zoom/pan attempt paints nothing)`

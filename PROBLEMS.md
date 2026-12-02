@@ -1,3 +1,33 @@
+### 2026-12-02 — the phantom-dot round: a pipeline test asserted the end state and missed the mid-pipeline reset its own comment described
+
+- What happened: the third pass's fix (the web tap's duplicate press
+  dedupe) folded `press_duplicate` into `draw_canvas`'s `panning` flag —
+  whose freehand branch RESETS an in-flight stroke. Every tap's
+  touchstart pass therefore killed the stroke the real pointerdown pass
+  had started one pass earlier: pencil/brush on the phone drew only the
+  press dot (the owner's "phantom dot and circle"), the line never
+  followed, no node ever committed; a later shape tool's node baked the
+  phantom pixels in, and undo+redo wiped them.
+- How it showed up: the round's own staggered-pipeline test even carries
+  the comment "the emulated press is a duplicate — no double dot, the
+  stroke just continues" — while the code reset it two lines below, and
+  the test asserted only the END state (after the takeover reverts
+  everything anyway), so the mid-pipeline contradiction passed green.
+  Expected vs actual: "the stroke just continues" vs "the stroke is
+  reset on that very pass".
+- Cost: a fourth owner round-trip on the same bug family (his fourth
+  phone report), plus a sandbox rebuild (~10 min of toolchain + gate
+  time on a recycled sandbox). The fix itself was small (split `panning`
+  from `dispatch_suppressed` in draw_canvas).
+- What could improve: when a pass-shape quirk fix is pinned by a
+  pipeline test, assert the INTERMEDIATE state the fix claims (here:
+  `is_stroking` right after the duplicate-press pass), not only the
+  final revert; a claimed behavior in a test comment deserves its own
+  assert. Done this round — the two-finger test now asserts the stroke
+  survives the duplicate pass, and two new full-draw tests pin the
+  pencil and brush paths end to end (RED was proven on the pre-fix
+  code before going green).
+
 ### 2026-11-26 — A bare `cargo test --features mcp` outside verify.sh hung 10 min in the recycled sandbox
 
 - What happened: after the tests-green checkpoint I ran `cargo test --profile gates --features mcp` as a BARE command (to compare the mcp suite count against the previous round's 392) and the tool call hit its 10-minute cap — killed. Expected: the suite runs green in ~10 s (the previous round's log); actual: a silent hang.

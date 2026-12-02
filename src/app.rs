@@ -881,23 +881,37 @@ impl App {
         // engage — a zoom/pan attempt leaves no tool marks and NO history
         // node). The session stays "panning" until the last finger
         // lifts, so the leftover finger paints nothing — even when the
-        // gesture never engages — and a duplicate press (the web tap's
-        // second, emulated one) never re-fires a stateless click tool.
+        // gesture never engages.
         let touch = self.handle_touch_gesture(ui, panel_rect);
         if touch.second_finger {
             self.touch_takeover();
         }
-        let panning = self.handle_pan(ui, &response) || touch.session || touch.press_duplicate;
+        // The session poison and a real pan hijack reset the freehand
+        // stroke; the web tap's DUPLICATE press (the touchstart's emulated
+        // press after the browser's own pointerdown pass) must only
+        // suppress the DISPATCH of a new action on its own pass — the
+        // freehand stroke the bare press pass started SURVIVES it (owner
+        // report 2026-11-26, fourth pass: folding the duplicate into
+        // `panning` reset the stroke every tap's second pass, orphaning
+        // the already-painted press dot as a phantom mark no node ever
+        // recorded — the line never followed and the release committed
+        // nothing; pencil and brush could not draw at all on a phone).
+        // The non-freehand tools keep the suppression: a stateless click
+        // tool (Fill) would fire twice per tap otherwise.
+        let panning = self.handle_pan(ui, &response) || touch.session;
+        let dispatch_suppressed = panning || touch.press_duplicate;
         let rect = self.canvas_rect(panel_rect);
         match self.tools.tool {
             Tool::Pencil | Tool::Brush | Tool::Eraser => {
                 self.handle_stroke(ui, rect, &response, panning);
             }
-            Tool::Eyedropper => self.handle_pick(ui, rect, &response, panning),
-            Tool::Fill => self.handle_fill_input(ui, rect, &response, panning),
-            Tool::Line | Tool::Shape => self.handle_preview_input(ui, rect, &response, panning),
-            Tool::Text => self.handle_text_input(ui, rect, &response, panning),
-            Tool::Select => self.handle_select_input(ui, rect, &response, panning),
+            Tool::Eyedropper => self.handle_pick(ui, rect, &response, dispatch_suppressed),
+            Tool::Fill => self.handle_fill_input(ui, rect, &response, dispatch_suppressed),
+            Tool::Line | Tool::Shape => {
+                self.handle_preview_input(ui, rect, &response, dispatch_suppressed)
+            }
+            Tool::Text => self.handle_text_input(ui, rect, &response, dispatch_suppressed),
+            Tool::Select => self.handle_select_input(ui, rect, &response, dispatch_suppressed),
         }
 
         let painter = ui.painter_at(panel_rect);

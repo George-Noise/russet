@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the duplicate press no longer resets the stroke — pencil/brush draw on the phone (owner's fourth report 2026-12-02) | done — full gate green; +2 tests, RED-before-fix proven | the third pass's `press_duplicate` dedupe folded into `panning`, whose freehand gate RESETS the in-flight stroke: on the staggered web pipeline every tap's touchstart pass killed the stroke the real `pointerdown` pass had started one pass earlier — the press dot stayed painted on the layer with NO node (the phantom dot/circle; a later shape tool's node baked it in, undo+redo wiped it). `draw_canvas` now splits `panning` (the session poison + a real pan — resets) from `dispatch_suppressed` (`+ press_duplicate` — skips only that pass's dispatch; Fill/Eyedropper still fire once per tap); the bare press pass's stroke survives, follows the drag, commits one node. The two-finger takeover is unchanged. The dead `camera/tests/touch_pan.rs` finally removed. V86 carries the phone-retest legs |
 | Extra: the takeover leaves NO node at all — the web tap's double press deduped (owner's third report 2026-11-26) | done — full gate green; +10 tests, A/B browser proof | the REAL eframe-web pipeline staggers a tap (the browser's pointerdown runs an app pass BEFORE any touch exists, then the touchstart's emulated press follows — see the new egui-quirks entry): a stateless Fill fired on BOTH presses and the baseline sat one pass too late to cover the first press's node — so the baseline is now a ROLLING pre-tap latch (layer + head + log length), the takeover DISCARDS the in-flight stroke, REMOVES the session's nodes (remove_last, no fork) and restores the baseline snapshot, and the duplicate press is deduped platform-free (`TouchGesture::bare_press_seen`); verified by an A/B browser run — identical gestures with/without a prior tap give pixel-identical screenshots |
 | Extra: the takeover rides the RAW touch stream — the second finger's own landing frame (owner's second report 2026-11-26) | done — full gate green; +5 tests | the gesture-gated takeover/suppression misfired on the owner's phone (fingers land in DIFFERENT frames; egui's gesture may seed late or never): `TouchGesture` now folds the raw `Event::Touch` ids itself (`camera.rs::fold_touch_ids`, reconciled against `any_touches()`), fires the takeover on the raw 1→2 transition (`TouchGestureFrame::second_finger`), and poisons the session until the raw set empties — `multi_touch()` is ONLY the pan/zoom delta source; V86 amended (the staggered + no-gesture legs) |
 | Extra: the touch-gesture TAKEOVER revert — a zoom/pan attempt leaves NO tool marks (owner bug report 2026-11-26) | done — full gate green; +5 tests | eframe-web emulates a primary POINTER press on EVERY touchstart (`eframe/src/web/events.rs::install_touchstart`) and egui's multi-touch gesture only engages on the frame AFTER the second finger lands, so the first finger of every attempt painted (a dot, a short stroke, a fill) — the takeover at the gesture's first frame now REVERTS it all: an in-flight stroke is committed as its node FIRST (pixels become a real node — the revert restores through snapshots only), then the active layer's history is undone back to the baseline latched on the touch session's BIRTH pass (`app.rs::touch_baseline`, `camera.rs::TouchGestureFrame::first_touch` — the 0→any-touches transition; a simultaneous landing births AND begins in one pass, the latch runs first), the pending Line/Shape/Text/Select states are cancelled, the Tool Log stays QUIET (the net effect: nothing happened); the reverted nodes stay as ordinary tree forks (redoable), and the revert only runs while the head still descends from the baseline (`history_tree.rs::LayerTree::head_descends_from` — a user undo mid-session moves the head to the ancestor side, the wrong direction); V86 born, V84 amended |
@@ -84,7 +85,50 @@ Rust; the native gate is the lane per AGENTS.md's wasm-check economy).
   open HUMAN checks live in DEBTS-verification.md, open functional debts in
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
-## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-11-26, an eighth time: the oldest live entry — the 2026-11-26 pinch-zoom/phone-latch/BMP round — moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-02, a ninth time: the oldest live entry — the 2026-11-26 revert round — moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+
+### 2026-12-02 — `Fix:` the duplicate press pass no longer resets the stroke — pencil/brush draw again on the phone (owner's fourth report)
+
+- **What:** the owner's phone report: pencil/brush on web drew only a
+  PHANTOM dot/circle at the touch start — the line never followed, no
+  node was created; a LATER shape tool's node baked the phantoms in,
+  and undo+redo (nothing else applied) wiped them. Root cause: the
+  third pass's dedupe folded `press_duplicate` into `draw_canvas`'s
+  `panning`, whose freehand gate RESETS an in-flight stroke — and the
+  staggered web pipeline makes every tap TWO press passes: the real
+  `pointerdown` pass (the legitimate dispatch — the stroke starts and
+  paints its press dot) and the touchstart's emulated press pass
+  (marked `press_duplicate`) — so the stroke died ONE PASS after it
+  began, orphaning the already-painted dot on the layer with no node
+  (no second finger → no takeover → no restore). The fix splits the
+  concerns in `draw_canvas`: `panning = handle_pan || touch.session`
+  (resets the stroke — the poison and a real pan) vs
+  `dispatch_suppressed = panning || touch.press_duplicate` (skips only
+  the pass's own dispatch — Fill/Eyedropper still fire once per tap).
+  The bare press pass's stroke now survives the duplicate pass, follows
+  the drag, commits ONE node (a lone pencil TAP = its 1-px dot node,
+  desktop parity); the two-finger takeover and the poisoned-session
+  suppression are unchanged. Also removed the dead
+  `camera/tests/touch_pan.rs` (declared removed in the 2026-11-26
+  raw-touch round, yet still tracked in the owner's tree).
+- **Files:** `src/app.rs` (the draw_canvas split),
+  `src/app/camera/tests/touch_takeover_web.rs` (+2 staggered-pipeline
+  tests, the two-finger test gains the survival assert), `SPEC.md`
+  (§3.4 fourth pass), `docs/agents/egui-quirks.md` (the new quirk + a
+  stale touch_pan.rs pointer), `DEBTS-verification.md` (V86 amended),
+  `PROGRESS.md`, `TIMING.md`; removed `src/app/camera/tests/touch_pan.rs`.
+- **Verified:** RED-before-fix proven — the three duplicate-pass tests
+  fail on the pre-fix `app.rs` (checkout, run, re-apply); then FULL
+  gate `bash scripts/verify.sh` ALL GREEN 88 s cold — rules.sh
+  HARD-green, fmt clean, clippy `-D warnings` × default/mcp/fill-bench,
+  `cargo test --profile gates` 415 green (+2 of this round) /
+  `--features mcp` 415 green. No WASM check — platform-neutral Rust
+  (no `web/`, no cfg paths, no trunk config).
+- **Owner-checks:** V86 amended (the fourth-pass legs: the pencil/brush
+  lone-finger draw, the no-phantom shape — the phone retest). Open:
+  V86, V85, V84, V81 (the 4 newest of 8 open).
+- **Commit title:** `Fix: the web tap's duplicate press no longer resets the stroke — pencil/brush draw on the phone`
+
 
 ### 2026-11-26 — `Fix:` the takeover leaves NO node at all — the web tap's double press deduped (owner's third report)
 
@@ -187,48 +231,3 @@ Rust; the native gate is the lane per AGENTS.md's wasm-check economy).
 - **Commit title:** `Fix: the touch takeover rides the raw touch stream, not the gesture (staggered second fingers revert too)`
 
 
-
-### 2026-11-26 — `Fix:` the touch-gesture takeover REVERTS the session's tool marks — owner bug report
-
-- **What:** the owner's phone report: "при попытке воспользоваться на
-  смартфоне в вебе зумом или паном выбранный инструмент всё равно
-  используется" — every zoom/pan attempt left tool marks. Root cause
-  (verified against the installed eframe 0.37.0 source): eframe-web
-  pushes an EMULATED primary pointer press on EVERY touchstart (the
-  first touch drives the pointer), and egui's multi-touch gesture starts
-  only on the frame AFTER the second finger lands (`touch_state.rs`
-  seeds from the PREVIOUS pass's interact pos) — so finger 1 always
-  painted through the ordinary tool path before the suppression
-  engaged, and the 2026-11-25 convention ("commit the in-flight stroke,
-  pixels stay") kept the marks. The takeover now leaves NOTHING:
-  `input.rs::touch_takeover` runs on the gesture's first frame — commit
-  any in-flight stroke as its node QUIET (the revert restores pixels
-  through node snapshots only; no phantom Tool Log row), undo the active
-  layer's history back to the touch session's baseline (the head latched
-  on the session's BIRTH pass — `camera.rs::TouchGesture` gained
-  `had_touches`/`first_touch`; a simultaneous landing births and begins
-  in ONE pass, the latch running first), cancel the pending
-  Line/Shape/Text/Select states, all guarded by the new
-  `LayerTree::head_descends_from` (a user undo mid-session would put the
-  head on the ancestor side — no wrong-direction undoing). One finger
-  still paints; the session suppression until the last finger lifts is
-  unchanged. New quirk in `docs/agents/egui-quirks.md` (the emulated
-  press + the late gesture start).
-- **Files:** `src/app/camera.rs` (+ tests: `touch_gesture.rs`, NEW
-  `tests/touch_takeover.rs`, `touch_gesture_pass.rs`), `src/app.rs`,
-  `src/app/input.rs`, `src/history_tree.rs` (+ tests), `src/layers.rs`,
-  `SPEC.md` (§3.4), `docs/agents/egui-quirks.md`, both `DEBTS-*.md`
-  (V86 born, V84 amended; F20's web-slice text), `PROGRESS.md`,
-  `TIMING.md`.
-- **Verified:** FULL gate `bash scripts/verify.sh` ALL GREEN, 29 s hot
-  (the recycled-sandbox cold warm-up ~4 min) — rules.sh HARD-green, fmt
-  clean, clippy `-D warnings` × default/mcp/fill-bench, `cargo test
-  --profile gates` 403 green / `--features mcp` 403 green (+1 ignored
-  each; +5 tests of this round: the machine's birth-flag pair, the
-  REAL-pass pencil-dot and fill REVERT regressions seeded in the exact
-  eframe-web shape, the ancestry guard). No WASM check — the change is
-  platform-neutral Rust (no `web/`, no cfg paths, no trunk config).
-- **Owner-checks:** V86 born (the phone revert pass); V84 amended (the
-  takeover sentence changed). Open: V86, V85, V84, V81 (the 4 newest of
-  8 open).
-- **Commit title:** `Fix: the multi-touch takeover reverts the session's tool marks (a zoom/pan attempt paints nothing)`
