@@ -11,17 +11,11 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the fill icon's fourth pass — the standalone teardrop back, the wall-rooted bail handle (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place (96 px probes) | the owner's verdict on the third pass: the fused jet+drop RUINED the drop ("like the previous iteration, only bigger; the stream stays as is; draw the drop LAST — it covers the stream's flaws") and the handle was wrong ("not reaching the can's top; a touch longer than the radius = half the top/bottom edge's length; drawn over everything — it attaches to the VISIBLE wall"). The redraw: the pour untouched; the second-pass standalone teardrop back at the doubled belly (2.8) — the pointed top hanging from the jet's end (the tip tucked 0.35 into the jet's end chord), two tangent-joined quad tapers a side, the full circular belly arc — filled AFTER the jet; the drop's bottom (20.7) ABOVE the can's lowest corner (b1 y 20.98 — the new rule); the bail strip re-rooted ON the wall (2.0 down the axis, a ~1.4 facet gap to the rim's ink), 5.1 -> 6.2 (radius 5.8 + 0.4), 10 degrees up-and-right, drawn LAST over facets/rim/jet/drop; V88 amended (the fourth-pass look) |
+| Extra: the fill icon becomes the classic tilted paint-bucket pour (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place | the upright pail + the four-corner diamond drop replaced by the classic old-Microsoft-Paint / Paint.NET composition: the pail TILTED 45 degrees (a rotated rectangle, mouth toward the lower left, a floating bail handle over the base side), the paint pouring from the lip toward the LOWER LEFT — the owner's right-to-left rule — into a flat unoutlined puddle; the angular drop gone entirely (the owner left the droplet's fate open — a rounded-teardrop variant is a prepared one-edit swap); the stream and puddle are flat paint, the palette keeps the set's colors; new `ellipse_pts` point-grid primitive; V88 born (the owner judges the look) |
 | Extra: the Select tool gets the duplicate-press split — rect/lasso/move drags work on the phone (owner's fifth report 2026-12-02) | done — full gate green; +5 tests, RED-before-fix proven | the fourth pass taught the FREEHAND handlers the `panning`/`dispatch_suppressed` split, but the Select handler still received `dispatch_suppressed` as its `panning` and answered the web tap's duplicate press with `cancel_select_gesture` — every tap's touchstart pass killed the region/move gesture the real `pointerdown` pass had started one pass earlier: no marquee, no lasso path, no move ever began on a phone (the Wand worked because it applies at press, not on a drag). `handle_select_input` now takes BOTH flags: `panning` (the real Space/middle pan and the touch session — cancels, as before) vs `dispatch_suppressed` (gates only THIS pass's new dispatch at the press routing — the Wand stays once-per-tap, the Fill rule); the in-flight gesture arms run unsuppressed. The two-finger takeover still cancels the select gesture. V87 born (the phone retest legs) |
 | Extra: the duplicate press no longer resets the stroke — pencil/brush draw on the phone (owner's fourth report 2026-12-02) | done — full gate green; +2 tests, RED-before-fix proven | the third pass's `press_duplicate` dedupe folded into `panning`, whose freehand gate RESETS the in-flight stroke: on the staggered web pipeline every tap's touchstart pass killed the stroke the real `pointerdown` pass had started one pass earlier — the press dot stayed painted on the layer with NO node (the phantom dot/circle; a later shape tool's node baked it in, undo+redo wiped it). `draw_canvas` now splits `panning` (the session poison + a real pan — resets) from `dispatch_suppressed` (`+ press_duplicate` — skips only that pass's dispatch; Fill/Eyedropper still fire once per tap); the bare press pass's stroke survives, follows the drag, commits one node. The two-finger takeover is unchanged. The dead `camera/tests/touch_pan.rs` finally removed. V86 carries the phone-retest legs |
-| Extra: the takeover leaves NO node at all — the web tap's double press deduped (owner's third report 2026-11-26) | done — full gate green; +10 tests, A/B browser proof | the REAL eframe-web pipeline staggers a tap (the browser's pointerdown runs an app pass BEFORE any touch exists, then the touchstart's emulated press follows — see the new egui-quirks entry): a stateless Fill fired on BOTH presses and the baseline sat one pass too late to cover the first press's node — so the baseline is now a ROLLING pre-tap latch (layer + head + log length), the takeover DISCARDS the in-flight stroke, REMOVES the session's nodes (remove_last, no fork) and restores the baseline snapshot, and the duplicate press is deduped platform-free (`TouchGesture::bare_press_seen`); verified by an A/B browser run — identical gestures with/without a prior tap give pixel-identical screenshots |
 | Extra: the takeover rides the RAW touch stream — the second finger's own landing frame (owner's second report 2026-11-26) | done — full gate green; +5 tests | the gesture-gated takeover/suppression misfired on the owner's phone (fingers land in DIFFERENT frames; egui's gesture may seed late or never): `TouchGesture` now folds the raw `Event::Touch` ids itself (`camera.rs::fold_touch_ids`, reconciled against `any_touches()`), fires the takeover on the raw 1→2 transition (`TouchGestureFrame::second_finger`), and poisons the session until the raw set empties — `multi_touch()` is ONLY the pan/zoom delta source; V86 amended (the staggered + no-gesture legs) |
-| Extra: the touch-gesture TAKEOVER revert — a zoom/pan attempt leaves NO tool marks (owner bug report 2026-11-26) | done — full gate green; +5 tests | eframe-web emulates a primary POINTER press on EVERY touchstart (`eframe/src/web/events.rs::install_touchstart`) and egui's multi-touch gesture only engages on the frame AFTER the second finger lands, so the first finger of every attempt painted (a dot, a short stroke, a fill) — the takeover at the gesture's first frame now REVERTS it all: an in-flight stroke is committed as its node FIRST (pixels become a real node — the revert restores through snapshots only), then the active layer's history is undone back to the baseline latched on the touch session's BIRTH pass (`app.rs::touch_baseline`, `camera.rs::TouchGestureFrame::first_touch` — the 0→any-touches transition; a simultaneous landing births AND begins in one pass, the latch runs first), the pending Line/Shape/Text/Select states are cancelled, the Tool Log stays QUIET (the net effect: nothing happened); the reverted nodes stay as ordinary tree forks (redoable), and the revert only runs while the head still descends from the baseline (`history_tree.rs::LayerTree::head_descends_from` — a user undo mid-session moves the head to the ancestor side, the wrong direction); V86 born, V84 amended |
-| Extra: the web multitouch pan + the smartphone compact rules (the F20 web slice, owner 2026-11-25) + the RESTORED mouse drag-pan (the delta line lost in the 2026-11-13 split) | done — full gate green + the wasm check + the visual driver; +9 tests | two-plus fingers pan by the average movement (`camera.rs::TouchPan` via egui `multi_touch().translation_delta`; a second finger landing mid-stroke commits the stroke as its node first — `input.rs::commit_stroke_gesture`; the session stays pan-only until the last finger lifts); a phone-width WEB viewport (600 pt, `main.rs::is_smartphone_viewport`, cfg-only in main.rs per the Repo-facts rule) gets the compact rules — every floating window's first-open gap FLUSH 0 (`placement.rs::first_open_gap`/`layers_first_open_lift`, all five call sites: Tools/Palette/Layers/Tree+clones) and the Tool Log window + its View item hidden (the log keeps recording); `handle_pan` regains `self.pan += response.drag_delta()` — the middle/Space+LMB drag pans moved NOTHING since e8eb5d1 (2026-11-13); two new egui quirks recorded (the headless drag recipe: TWO warm-up passes, a movable area's root steals the press; the multi-touch seeding needs a prior pointer pos) |
-| Extra: AGENTS.md compacted to the rulebook budget — every rule kept, the narratives moved to their canonical homes (docs round, owner-approved skeleton) | done — comment-only .rs edits → rules.sh + cargo check green | 323 lines/64.8 KB → 182 lines/32 KB; owner-request narratives, verbatim quotes and date-stamped backstories stripped — dates kept ONLY where the date is the rule's identity (the scenarios/tests.rs lock, the history_tree.rs split deferral, the app.rs guard exemption); the per-module Repo-facts facts verified already at home in the module doc comments (app.rs's map, input.rs, selection.rs, tool_icons.rs, tree_window/paint.rs, fill_bench.rs, placement.rs, flake.nix — gap-checked fact by fact) + three comment-only gap patches (input.rs's doc gained the global Esc/Ctrl+A/fill-click facts, selection.rs's tolerance_from_percent gained the ONE-slider fact, windows.rs's doc names the select_panel child); the egui 0.37 quirks section moved VERBATIM (26 bullets byte-identical, diff-checked) to the new docs/agents/egui-quirks.md + the new Reading-routes row; the warm-target retirement, the CI description and the delivery mechanics each deduplicated to ONE canonical statement; the new "Maintenance" section states the ~150–200-line budget mirroring the log-entry budget |
-| Extra: the session-start tooling stops lying — the --warm toolchain gate + the honest verdict, the driver's MCP startup probe, the windowfocus row (owner-picked PROBLEMS.md script fixes 1+2+5) | done — full gate green + live branch tests | the three PROBLEMS.md-documented lies fixed in the two dev scripts: `sandbox_check.sh --warm` gates the detached warm-up on cargo/rustup ("[NO] warm-up SKIPPED…" instead of a doomed job whose log claimed "finished (exit 0)" — the lie reproduced live at this session's start) and its verdict captures each rc before any $(date) resets $? ("finished (clippy 0, test 0)" / "warm-up FAILED (…) — verify.sh is NOT hot"); `visual_driver.py` gained a startup MCP probe (one initialize handshake, 5 s deadline, a loud DRIVER PROBE line + exit 3 on no-reply/EOF/bad path — the old silent exit 0 or hang-to-cap is dead; stdout line-buffered; the usage line documents the --features mcp requirement and the exit codes; mcp_smoke.py untouched); the GUI lane gained the windowfocus row (with a display `xdotool help` must list the subcommand, without one a [--] reminder, a loader-broken binary its own trap-13 [NO]) |
-| Extra: the English-only language whitelist promoted into AGENTS.md + the docs-only gate skip reconfirmed (owner 2026-11-25) | done — docs only | the whitelist rule that lived in the PROGRESS.md stamp (and fell out of it once) is now a durable AGENTS.md "Language" section — the repo/project whitelist has exactly ONE language, English (docs, code comments, scripts, log/debt entries, commit titles, app strings); the 2026-11-20 docs-only gate skip reconfirmed in Commands with the owner's 2026-11-25 wording: documentation-only work does NOT require building or testing; this round ran NO cargo command (owner: "no tests and no builds for now") — rules.sh green, the delivery byte-compares green; the Log compacted in the same edit (the two oldest entries moved verbatim to PROGRESS-archive.md, the heading carries the note) |
-| Extra: the language whitelist restored in the stamp + the non-English text translated to English repo-wide (owner 2026-11-24) | done — full gate green, zero non-English left (script-checked) | the whitelist line the 2026-11-18 rewording placed in the stamp had fallen out during later stamp updates — restored verbatim at the top of the stamp; every Russian owner quote across the docs, the src doc comments and the probe scripts' comments is English now (the «» → "…" attribution style kept), the whole `benchmarks/RESEARCH-fill-optimization.md` document translated; kept ON PURPOSE: `Bézier` (the standard English math term) and the `grüße.png` Unicode test fixture in `save_dialog/tests.rs` (it exercises non-ASCII byte handling — translating it would break the test); the µ/α/math symbols are symbols, not language; comment-only edits inside .rs (every changed line a comment line, diff-verified); zero Cyrillic + zero non-English letters repo-wide, script-checked |
-| Extra: Ctrl+A / Ctrl+S leave no panning tail — the WASD combo latch (owner 2026-11-24) | done — gates green, the regressions fail-first | the owner's bug report: Ctrl+S / Ctrl+A with Ctrl RELEASED first (the letter still held) panned — the 2026-11-20 modifier suppression keys on the CURRENT modifier state, so the hold's tail panned again; the owner asked for a ≥100 ms debounce. The fix is the camera's combo latch `PanKeyLatch` (`app/camera.rs`, state on `App` next to `pan`): a letter whose PRESS event arrives under an accelerator (Ctrl/⌘/Alt — the suppression's own set) is pan-dead for that physical press until the letter's own RELEASE — the suppression lives the whole remaining hold (strictly stronger than any time debounce; no point where the pan "escapes"), a fresh bare press pans instantly; generic over W/A/S/D and Ctrl/⌘/Alt (Ctrl+Shift+S and Ctrl+W/D covered the same way); Shift alone never latches (the 2026-11-20 rule). The latch scans the frame's RAW events (`i.raw.events` — nothing consumes them: the hotkeys' `consume_key` clears `i.events` only, egui 0.37 `count_and_consume_key`, verified against the installed 0.37.0 source), every `Event::Key` carries its own modifier stamp (no cross-frame tracking), the update runs before the `egui_wants_keyboard_input` gate so releases are never missed, repeats change nothing. +6 tests (NEW `app/camera/tests/latch.rs` — 4 pure + 2 integration through REAL `run_pass` frames in the app's order; `camera/tests.rs` split by topic per the 300-line guard); V83 born |
 | M0 Scaffold | done | |
 | M1 Canvas + zoom/pan | done | pan: wheel / Shift+wheel / middle / Space+LMB / WASD (physical keys) |
 | M2 Dirty-region texture updates | done | |
@@ -32,12 +26,6 @@
 | M7 Resize Canvas + New | done | |
 | M8 Web (WASM) | built + headless Firefox check (2026-11-09) | wasm32 check/clippy green; `trunk build --release` OK (wasm 5.0 MB + 77 KB JS; page `web/index.html` + `Trunk.toml`); `trunk serve` + Firefox: UI renders, canvas draws, WebGL2 — a headless smoke test, not a human pass. Owner must click through drawing/zoom/pan/Open/Save with a real mouse |
 | M9 Acceptance + release | pending (owner) | §7 checklist is manual, on the owner's Windows machine; `cargo build --release` is run by the owner |
-| Extra: Ctrl+A = Select All — the whole current layer in one selection (owner 2026-11-24) | done — gates + driver green | the GLOBAL hotkey (§3.9): one Rect region covering the WHOLE canvas replaces the selection (every layer is canvas-sized, so the full rect IS everything on the current layer — copy/cut/move read the ACTIVE layer through the mask); REPLACES, so a fresh Select All heals subtract holes; stands down while a canvas gesture is pending (the shared `canvas_gesture_active` — the side-button guard, now moved to app.rs for both consumers); a focused text field keeps its own Ctrl+A (the `egui_wants_keyboard_input` gate); the Edit menu gains the always-enabled "Select All (Ctrl+A)" after Paste (§3.1); Tool Log records "Select all"; +5 tests (2 in app/selection/tests.rs, 3 in app/input/tests.rs — the Key-event path, the plain-A negative and the pending-gesture stand-down) |
-| Extra: the docs-only gate exemption into AGENTS.md (owner 2026-11-20) | done — docs only | a `.md`-only diff runs `scripts/rules.sh` + the delivery byte-compares ONLY — no builds, no tests; the full gate stays for anything beyond `.md` (Rust, scripts, Cargo, flake, CI, web); comment-only `.rs` edits keep the `cargo check` quick loop |
-| Extra: the web save downloads directly — rfd's fallback window gone (owner 2026-11-20) | done — gates + wasm check + driver green | the web Save dialog's confirm no longer routes through `rfd::AsyncFileDialog::save_file()` (its wasm backend pops the "click here to download your file" Ok/Cancel window): `file_io.rs::web::download_image` encodes → Blob (the format's MIME type, new `SaveFormat::mime_type`) → object URL → one synthetic click on a detached `<a download>` with the composed name → the URL revoked on a 10 s grace timer; js-sys/wasm-bindgen ride wasm-bindgen-futures' public re-exports (zero manifest additions; the web-sys line gains 8 feature gates); rfd stays only on the Open path; V47 born |
-| Extra: the Save-dialog slider captions — the numbers explain themselves (owner 2026-11-20) | done — gates + wasm check + driver green | under EACH encoding knob a live caption names the CURRENT number's effect (the owner: the digits "were not obvious even to me"): PNG "<level> — stored raw / light packing / balanced packing / tight packing …" + the tail "The picture is identical at every level — the slider only trades file size against save speed."; JPEG "<quality> — near-perfect picture / high / medium / low quality …" + the tail "Lower = a smaller file, but the picture loses more detail."; pure bucket helpers exhaustively tested (every stop 0..=9 / 1..=100 names its own number), the two headless dialog render tests assert the captions; V49 born, closed verified in chat the same day |
-| Extra: the Save-dialog layout pass — preview above the name, the dropdown, the distance-separated encoding group (owner 2026-11-20) | done — gates + wasm check + driver + dialog screenshots green | the owner reviewed the V49 captions and reshaped the dialog: "Saving as" ABOVE the File name field (the result reads first), the Folder row (native) DIRECTLY under it — the "what + where" cluster; the Format radios → a `egui::ComboBox` dropdown ("PNG image" / "JPEG image" — the knob and the preview re-compose on the pick); the encoding group [Lossless ABOVE the knob + the captions] separated by a 12 pt `GROUP_GAP` (vs the 3 pt row gap) so related controls read as one block; +2 layout-order tests over the REAL dialog; no encoding change — pixels/bytes as V48 saved; V50 born |
-| Extra: the Save-dialog compression slider + the Lossless row (owner 2026-11-20) | done — gates + wasm check + driver green | the PNG row gains the "Compression" slider 0..=9 — the encoder's REAL stops (`CompressionType::Level`: 0 stores raw, 1..=9 the exact deflate effort; default 6 = flate2's balanced middle; file size + encode time trade, pixels NEVER, the round-trip test proves it) — and both formats gain the owner's "Lossless" row: a per-format LOCKED DISPLAY of the guarantee (PNG on — lossless by design; JPEG off — no lossless mode the pinned encoder could write nor browsers decode); JPEG keeps Quality; the dialog's choices ride a new `SaveOptions` through the native save AND the web download; V48 born |
 | Extra: the Shape panel's icon buttons (owner 2026-11-20) | done — gates + driver + GUI probes green | the owner reviewed the V50 Save-dialog layout ("far better now") and reshaped the Shape tool's settings panel: the word radio and the Fill/Outline checkboxes became Tools-window-style ICON buttons — the KIND row (gray square / circle previews; tooltips carry the old words) and the MODE row after a group gap (Fill = the current kind SOLID, Outline = HOLLOW — the toggles re-render for the kind switch); the shared `icon_button` now draws both windows' buttons; the toggle invariant extracted into pure `toggled_fill`/`toggled_outline`; +7 tests (5 icons + 2 panel) over the split topics; V50 closed verified in chat, V51 born |
 | Extra: the Shape panel's MODE radio over the tool's icon (owner 2026-11-20) | done — gates + driver + GUI probes green | the owner verified V51 and reshaped the MODE row: the two toggles (whose "both on" state hid behind a second click) became a THREE-way radio `ShapePaint` — Fill / Outline / the explicit Fill+Outline — whose three icons draw the Shape TOOL's emblem (solid / hollow / gray-under-the-rim), no longer the selected kind (the atlas key is pixels-per-point ALONE again); the old words stay as tooltips, the third reads "Fill + Outline"; wells/commit logic untouched (`rasterize_shape` always supported both); +4 net tests; V51 + V48 closed verified in chat, V52 born |
 | Extra: the Shape tool's outline placement radio (owner 2026-11-20) | done — gates + driver + GUI probes green | the second THREE-way radio `ShapeOutline` (Outside / Centered / Inside — the outline band shifted half a stroke width outward/on/inside the drag's boundary, the clamp for tiny shapes, the dirty rect reaching the full width beyond); the panel's THIRD group row of corner icons (square's corner + gray fill quadrant + click dot + the outline bands, kind-independent, tooltips carry the words); the preview matches all three modes; V52 closed verified in chat ("Excellent"), V53 born |
@@ -66,19 +54,7 @@
 | Extra: eframe `persistence` compiled in — saving deliberately NOTHING (owner 2026-11-23) | done — gates + wasm check + two headless storage probes green | the owner asked to enable the framework's persistence while saving as little as possible and to VERIFY what it writes: the feature is ON (Cargo.toml; the lock gains `ron`/`enumn`/`typeid` — three small pure-Rust crates), BOTH automatic channels OFF — `persist_window: false` (main.rs) and `App::persist_egui_memory() -> false` + an explicit empty `App::save` (app.rs, the future home of the first real persisted setting, e.g. the Mouse4/5 opt-in); the measured out-of-the-box content (what we just avoided): with the feature alone a 35-s headless session with a stroke wrote a 5 115-byte `app.ron` — the key `"window"` (OS-window geometry + scale factor) and the key `"egui"` (the WHOLE egui Memory: every floating-window position/pivot/z-order, collapse states, per-widget resize/scroll state, the theme preference, the input options); the shipped config: two 35-s sessions with strokes left the data dir EMPTY (only the startup-created folder remains — `~/.local/share/russet` / `%APPDATA%\Russet\data`, the feature's one unavoidable side effect); the restart probe shows the default layout unchanged; the web lane writes nothing to localStorage (the only writes are gated by the same two switches — eframe web source); +2 pinned tests (`app/tests.rs`: save_writes_nothing over a recording Storage, persist_egui_memory_is_off); docs: SPEC §1 persistence-policy paragraph, AGENTS.md quirk, mouse_side.rs doc; V74 born |
 | Extra: only the Mouse4/Mouse5 choice persists + the Settings window (owner 2026-11-23) | done — gates + driver + the NEW storage probe green | the owner's two orders: "only the Mouse4/Mouse5 choice should persist" and a Settings item in the top panel opening a settings window with the choices described, the ONE dropdown with three options (ask / use / don't use — the wording ours, the meaning his). The mode is now the THREE-way persisted `MouseSideMode` (Ask = the startup default, Always, Never): the modal's Yes/No settle it PERMANENTLY (Yes → Always, No → Never), the ✕ still decides nothing, the dropdown re-opens the question at any time and closes an open modal when leaving Ask; a settled choice lands in the Tool Log. The NEW menu-bar menu **Settings** (after Theme, before Help — Help stays LAST, §3.1) carries ONE item "Settings…" opening the Settings window (SPEC §3.14, the About-window pattern: centered, non-resizable, ✕ + Close close it) — the strong setting label, the ComboBox dropdown (Ask every session / Use for Undo / Redo / Don't use), the CURRENT choice's live description + "The choice is saved between sessions."; new child module `app/settings_window.rs`. The storage (§1 policy): `App::save` writes EXACTLY ONE key `settings/mouse_side_buttons` = the plain string "always"/"never" (no serde — eframe does not re-export it; the zero-dependency hand encoding); choosing Ask back REMOVES the key and only when present (eframe's `remove_string` dirties the file unconditionally, `set_string` only on a value change), so an undecided user keeps a byte-empty storage — NO app.ron at all; `persist_window`/`persist_egui_memory` stay OFF; a missing/corrupt value loads as Ask; eframe calls `save` on its 30-s autosave (which fires from a FRAME — an idle app never saves) and at exit. +15 tests (mouse_side 12→21 split by topic into tests/{machine,persistence,app_routing}.rs per the 300-line guard; NEW app/settings_window/tests.rs ×3 — render + hidden + the log-once; app/tests.rs 2→5 — the save-hook writes exactly the one key, the Ask reset removes it, the startup load applies it); the NEW probe `scripts/gui_settings_check.sh` PASS (A: Yes → the autosave + the exit save write exactly one key "always"; B: restart undoes without re-asking; C: No → "never"; D: both buttons inert on Never; E: an untouched AND an unanswered-killed session write NOTHING; F: the Settings window opens); the visual driver ALL SCENARIOS GREEN; docs: SPEC §1/§3.1/§3.9/§3.14, AGENTS.md (quirk + module map), Cargo.toml comment; V75 born, V73 amended |
 
-**Verification stamp:** English-only repo-wide — a language WHITELIST (English
-is simply the only written language here: comments, docs, commit titles), not a
-script blacklist. FULL gate re-verified 2026-11-26 (the no-node takeover +
-double-press dedupe round — platform-neutral Rust, the full gate): fmt clean,
-rules.sh HARD-green, clippy `-D warnings` green on --all-targets (default +
-mcp + fill-bench), `cargo test --profile gates` 413 green / with `--features
-mcp` 413 green (+1 ignored each; +10 tests of this round: the dedupe machine
-set, the REAL staggered-pipeline regressions — the single tap fills once, the
-gesture leaves no node, the pre-baseline fill is removed — and the removal-
-convention updates); PLUS the real-browser A/B pass (two identical gestures,
-with/without a prior tap — pixel-identical screenshots); no WASM lane
-needed beyond a debug `trunk build` smoke (the change is platform-neutral
-Rust; the native gate is the lane per AGENTS.md's wasm-check economy).
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 420 green (± `--features mcp`) — 2026-12-02, the fill icon's fourth pass.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -86,150 +62,119 @@ Rust; the native gate is the lane per AGENTS.md's wasm-check economy).
   open HUMAN checks live in DEBTS-verification.md, open functional debts in
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
-## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-02, a tenth time: the oldest live entry — the 2026-11-26 raw-touch round — moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-02, a fourteenth time: the oldest live entry — the 2026-12-02 select duplicate-press round — moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
 
-### 2026-12-02 — `Fix:` the duplicate press pass no longer cancels the select gesture — rect/lasso/move selection works on the phone (owner's fifth report)
+### 2026-12-02 — `Fix:` the fill icon's fourth pass — the standalone teardrop back, the bail handle re-rooted on the wall (owner request)
 
-- **What:** the owner's phone report: rectangle and lasso selection did
-  not work on web on a smartphone — no marquee, no lasso path, no
-  selection ever appeared. Root cause, the same family one layer up
-  from the fourth pass: the Select handler still received
-  `dispatch_suppressed` as its `panning` parameter, and its first act
-  on a suppressed pass is `cancel_select_gesture()` — so every tap's
-  touchstart pass (the emulated press, marked `press_duplicate`)
-  killed the region/move gesture the browser's real `pointerdown`
-  pass had legitimately started one pass earlier, before the gesture
-  could track a single move; the release had nothing to apply. The
-  Wand worked throughout (it applies AT PRESS — pass one), which hid
-  the breakage from the click-tool legs of the earlier fixes. The fix
-  completes the fourth pass's split for the Select tool:
-  `draw_canvas` passes `panning` (the REAL Space/middle pan and the
-  touch session — a pending region drag is dropped, a lifted move is
-  restored, exactly as before) and `dispatch_suppressed` separately;
-  `handle_select_input` gates only its gesture-less press dispatch on
-  the suppression (the Wand stays once-per-tap — the Fill rule),
-  while the in-flight MoveDrag/RectDrag/LassoDrag arms run
-  unsuppressed (they only track and commit). The two-finger takeover
-  still cancels the select gesture — the poisoned session IS a real
-  `panning`.
-- **Files:** `src/app.rs` (the draw_canvas call site + the comment),
-  `src/app/selection.rs` (the two-flag signature, the pan-gate
-  comment, the suppression gate at the press routing),
-  `src/app/camera/tests/touch_takeover_web.rs` (+5 staggered-pipeline
-  tests: rect, lasso, move, the wand-once guard, the two-finger
-  selects-nothing guard), `SPEC.md` (§3.4 fifth pass),
-  `docs/agents/egui-quirks.md` (the fifth-pass quirk),
-  `DEBTS-verification.md` (V87 born), `PROGRESS.md`, `TIMING.md`.
-- **Verified:** RED-before-fix proven — the three drag tests were written
-  FIRST and run on the still-unfixed tree, failing at exactly the
-  "the duplicate press pass must not cancel …" asserts; then the fix
-  landed and the FULL gate `bash scripts/verify.sh` ran ALL GREEN — rules.sh HARD-green, fmt clean, clippy `-D warnings` ×
-  default/mcp/fill-bench, `cargo test --profile gates` 420 green
-  (+5 of this round) / `--features mcp` 420 green. No WASM check —
-  platform-neutral Rust (no `web/`, no cfg paths, no trunk config).
-- **Owner-checks:** V87 born (the phone retest legs: the rect marquee,
-  the lasso sweep, the selection move drag, the wand-once, the
-  two-finger selects-nothing). Open: V87, V86, V85, V84 (the 4 newest
-  of 7 open).
-- **Commit title:** `Fix: the select tool gets the duplicate-press split — rect/lasso/move drags work on the phone`
+- **What:** the owner's verdict on the third pass ("not good enough yet"):
+  the drop was RUINED by fusing it with the jet — "like the previous
+  iteration, only bigger; leave the stream up to the drop as is; a
+  collision doesn't matter — draw the drop LAST and it covers the stream's
+  flaws" — and the handle was made wrong — "it must not reach the can's
+  top; it is too short — a touch longer than the can's radius (half the
+  top/bottom edge's length); and it must be drawn over everything, because
+  it attaches to the VISIBLE part of the wall". The redraw: the pour
+  UNTOUCHED; the second-pass standalone teardrop back (the pointed top
+  hanging from the jet's end, two tangent-joined quad tapers a side, the
+  full circular belly arc, belly 2.8), filled AFTER the jet, its tip
+  tucked 0.35 into the jet's end chord, its bottom (20.7) ABOVE the can's
+  lowest corner (b1 y 20.98 — the new rule); the bail strip's root moved
+  ONTO the wall (2.0 down the axis — a ~1.4 facet gap to the rim's ink),
+  5.1 -> 6.2 long (radius 5.8 + 0.4), still 10 degrees up-and-right, drawn
+  LAST over facets/rim/jet/drop. V88 amended (the fourth-pass look).
+- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
+  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
+  place: the drop/tip/belly/bottom-rule probes, the wall-root + the
+  strip-over-facets z-order probes, the top-gap box re-aimed; 96 px),
+  `DEBTS-verification.md` (V88 amended), `PROGRESS.md`.
+- **Verified:** iterated on REAL raster dumps (256/24/16 px, light+dark,
+  zoom crops of the handle root and the drop/corner clearance; the
+  geometry pre-checked numerically — the tangents, the gaps, the bottom
+  rule). FULL gate `bash scripts/verify.sh` ALL GREEN (25 s, hot):
+  rules.sh HARD-green, fmt clean, clippy `-D warnings` (default + mcp +
+  fill-bench), 420 tests green (± `--features mcp`). No wasm check —
+  pure drawing code, no web-facing path.
+- **Owner-checks:** V88 amended (the icon's look, native or web — now
+  judging the FOURTH pass: the standalone big teardrop, the wall-rooted
+  longer handle over everything). Open: V88, V87, V86, V85 (the 4 newest
+  of 8 open).
+- **Commit title:** `Fix: the fill icon's standalone teardrop and the wall-rooted bail handle`
 
-### 2026-12-02 — `Fix:` the duplicate press pass no longer resets the stroke — pencil/brush draw again on the phone (owner's fourth report)
+### 2026-12-02 — `Fix:` the fill icon's third pass — the closed lid, the bail handle, the bigger can, the doubled drop (owner request)
 
-- **What:** the owner's phone report: pencil/brush on web drew only a
-  PHANTOM dot/circle at the touch start — the line never followed, no
-  node was created; a LATER shape tool's node baked the phantoms in,
-  and undo+redo (nothing else applied) wiped them. Root cause: the
-  third pass's dedupe folded `press_duplicate` into `draw_canvas`'s
-  `panning`, whose freehand gate RESETS an in-flight stroke — and the
-  staggered web pipeline makes every tap TWO press passes: the real
-  `pointerdown` pass (the legitimate dispatch — the stroke starts and
-  paints its press dot) and the touchstart's emulated press pass
-  (marked `press_duplicate`) — so the stroke died ONE PASS after it
-  began, orphaning the already-painted dot on the layer with no node
-  (no second finger → no takeover → no restore). The fix splits the
-  concerns in `draw_canvas`: `panning = handle_pan || touch.session`
-  (resets the stroke — the poison and a real pan) vs
-  `dispatch_suppressed = panning || touch.press_duplicate` (skips only
-  the pass's own dispatch — Fill/Eyedropper still fire once per tap).
-  The bare press pass's stroke now survives the duplicate pass, follows
-  the drag, commits ONE node (a lone pencil TAP = its 1-px dot node,
-  desktop parity); the two-finger takeover and the poisoned-session
-  suppression are unchanged. Also removed the dead
-  `camera/tests/touch_pan.rs` (declared removed in the 2026-11-26
-  raw-touch round, yet still tracked in the owner's tree).
-- **Files:** `src/app.rs` (the draw_canvas split),
-  `src/app/camera/tests/touch_takeover_web.rs` (+2 staggered-pipeline
-  tests, the two-finger test gains the survival assert), `SPEC.md`
-  (§3.4 fourth pass), `docs/agents/egui-quirks.md` (the new quirk + a
-  stale touch_pan.rs pointer), `DEBTS-verification.md` (V86 amended),
-  `PROGRESS.md`, `TIMING.md`; removed `src/app/camera/tests/touch_pan.rs`.
-- **Verified:** RED-before-fix proven — the three duplicate-pass tests
-  fail on the pre-fix `app.rs` (checkout, run, re-apply); then FULL
-  gate `bash scripts/verify.sh` ALL GREEN 88 s cold — rules.sh
-  HARD-green, fmt clean, clippy `-D warnings` × default/mcp/fill-bench,
-  `cargo test --profile gates` 415 green (+2 of this round) /
-  `--features mcp` 415 green. No WASM check — platform-neutral Rust
-  (no `web/`, no cfg paths, no trunk config).
-- **Owner-checks:** V86 amended (the fourth-pass legs: the pencil/brush
-  lone-finger draw, the no-phantom shape — the phone retest). Open:
-  V86, V85, V84, V81 (the 4 newest of 8 open).
-- **Commit title:** `Fix: the web tap's duplicate press no longer resets the stroke — pencil/brush draw on the phone`
+- **What:** the owner's verdict on the second pass ("significantly better,
+  but…", translated): the open lid must NOT be visible — no ellipse, the
+  lid stroked like the bottom; the stream ~1.5x thinner; the drop 2x
+  bigger; the can EVEN bigger (the corners almost touching the icon's
+  edges, nothing clipped); plus a bail handle — a strip from the
+  top-center rising up and a touch right at 5-15 degrees, its tip short
+  of the very top (the little gap), the held-while-pouring pose. The
+  redraw: the mouth disc and the paint surface GONE — all four edges
+  stroked alike, a closed rotated rectangle
+  (axis 10.0 -> 13.8, mouth 9.4 -> 11.6, corners symmetric about (12,12));
+  the ink bail strip rises 5.1 at 10 degrees off vertical from the top
+  edge's midpoint; the pour thins (chord 2.15 -> 1.4, fall 1.5 -> 0.9),
+  crests the mouth edge just inside the LEFT lip (over the rim, the lip's
+  corner and the flank's first stretch) and flows SEAMLESSLY into the
+  doubled teardrop (belly 1.4 -> 2.8) — the drop's top IS the jet's end
+  chord, overlapping the jet's bottom by 0.25 to kill the AA seam. Two
+  winding-rule traps (the `f32::sin_cos` order; a crossed dive boundary)
+  fixed and documented in the code.
+- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
+  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
+  place: the closed-lid, handle-strip and top-gap probes, the new
+  corner/crest/jet/drop boxes, the emptiness probes; 96 px — the 0.9-unit
+  jet's AA core never reaches the pure palette color at 48 px),
+  `DEBTS-verification.md` (V88 amended), `PROGRESS.md`.
+- **Verified:** the design iterated on REAL raster dumps (six rounds:
+  256/24/16 px, light and dark, zoom crops; the junction pixel-probed
+  continuous). FULL gate `bash scripts/verify.sh` ALL GREEN (26 s, hot) —
+  rules.sh HARD-green, fmt clean, clippy `-D warnings` (default + mcp +
+  fill-bench), 420 tests green (± `--features mcp`). No wasm check — pure
+  drawing code, no web-facing path.
+- **Owner-checks:** V88 amended (the icon's look, native or web — now
+  judging the THIRD pass: the closed lid, the bail handle, the bigger can,
+  the doubled drop). Open: V88, V87, V86, V85 (the 4 newest of 8 open).
+- **Commit title:** `Fix: the fill icon's closed lid, bail handle, bigger can and doubled drop`
 
+### 2026-12-02 — `Fix:` the fill icon's can grows, centers, and pours only a little — the hole on top, the rounded drop back (owner's second pass)
 
-### 2026-11-26 — `Fix:` the takeover leaves NO node at all — the web tap's double press deduped (owner's third report)
-
-- **What:** the owner's phone retest of the second-pass delivery ("nothing
-  changed in my manual tests" — a node is still created even though undo
-  runs, no node should happen at all, and the fill applies TWICE on a
-  single finger's touch; translated from his Russian): the earlier rounds
-  tested the WRONG pass shape — the REAL eframe-web pipeline staggers a
-  tap (the browser's real `pointerdown` handler runs an app pass in its
-  own `runner.logic()` call BEFORE any Touch event exists, then the
-  touchstart's emulated press follows), so a stateless Fill fired on BOTH
-  presses and the baseline (latched on the touch birth pass) sat one pass
-  AFTER the fill's node — the revert could never cover it. Three fixes,
-  all platform-free: (1) the takeover baseline is a ROLLING pre-tap latch
-  (`App::touch_baseline`: layer + head + Tool Log length; latched at
-  every quiet pass and every fresh bare press, always BEFORE the press's
-  own dispatch); (2) the takeover DISCARDS the in-flight stroke (never
-  commits — the old commit-then-undo left a tree fork, the "new node"
-  itself), REMOVES the session's nodes back to the baseline
-  (`remove_last`, not undo — the tree returns to its exact pre-tap shape)
-  and restores the baseline snapshot, truncating the Tool Log
-  (`ActionLog::truncate_to`); (3) the per-tap duplicate press never
-  dispatches a tool (`TouchGesture::bare_press_seen` →
-  `TouchGestureFrame::press_duplicate` — a press while a touch is down,
-  after a bare press was seen; native winit's single-pass shape never
-  trips it). The pipeline quirk is new in `docs/agents/egui-quirks.md`;
-  `first_touch` (the old birth-pass latch's carrier) is gone with its
-  convention, and `commit_stroke_gesture` lost its QUIET parameter (the
-  takeover no longer commits).
-- **Files:** `src/app/camera.rs` (+ tests: `touch_gesture.rs` rewritten —
-  the dedupe machine set; NEW `tests/touch_takeover_web.rs` with the REAL
-  staggered pipeline — the single tap fills once, the gesture leaves no
-  node at all, the pre-baseline fill is removed; `touch_takeover.rs` and
-  `touch_gesture_pass.rs` updated to the removal convention;
-  `tests.rs` declares the new module), `src/app.rs`, `src/app/input.rs`,
-  `src/history.rs`, `SPEC.md` (§3.4), `docs/agents/egui-quirks.md`,
-  both `DEBTS-*.md` (V86 amended, F20), `PROGRESS.md`, `TIMING.md`.
-- **Verified:** FULL gate `bash scripts/verify.sh` ALL GREEN (96 s) —
-  rules.sh HARD-green, fmt clean, clippy `-D warnings` green (default +
-  mcp + fill-bench), `cargo test --profile gates` 413 green (+1 ignored;
-  +10 tests of this round) / `--features mcp` green on the same 413.
-  PLUS the REAL-browser pass (Chromium, CDP trusted touch, a
-  smartphone-sized context): the event order captured on-page —
-  `pointerdown` BEFORE `touchstart` per tap, finger 2's `pointerdown`
-  after finger 1's `touchstart` (the exact staggered shape the new tests
-  model); the pinch zoomed the APP's own view (visualViewport stayed at
-  scale 1 — no browser zoom took over); and two IDENTICAL gestures — one
-  with, one without a prior lone tap — produced pixel-identical
-  post-gesture screenshots: the takeover reverted every mark (the A/B
-  diff is 0 pixels).
-- **Owner-checks:** V86 amended (the third-pass legs: NO node at all, the
-  single fill per tap — the phone retest). Open: V86, V85, V84, V81
-  (the 4 newest of 8 open).
-- **Commit title:** `Fix: the touch takeover removes its nodes instead of forking, and the web tap's double press is deduped`
-
-
-
-
+- **What:** the owner rejected the first pour redraw: "the paint can is too
+  small, it looks like it was flipped over and ALL its paint pours out; on
+  the classic icons the hole in the paint bucket is ON TOP and only a
+  LITTLE pours out — that little can be the rounded drop you mentioned;
+  and the can must sit EXACTLY at the icon's center" (translated). The
+  redraw: the can's rectangle now spans axis 10.0, radius 4.7, its four
+  corners symmetric about (12, 12) (the old corners sat up-right of
+  center); the can LEANS LEFT — the mouth (ONE dark disc, rim ring + hole
+  merged, the liquid surface visible inside, full to the brim) sits on its
+  top-left; the pour is a THIN ribbon cresting the LEFT lip (the root
+  chord starts ON the paint surface, crosses the rim 0.55 past the lip —
+  the crest paints over the rim) and falls past the left flank into the
+  well-rounded teardrop (quad tapers + a full belly arc — no straight
+  facets, the standing "not angular up close" rule); the puddle and the
+  first pass's base-side bail handle are GONE (the handle read as a ring
+  punched into the base; the classic can carries none). The puddle's
+  `ellipse_pts` primitive is removed (dead — the tilted mouth uses a local
+  tilt-ellipse grid); the facets/ink/liquid palette is unchanged.
+- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
+  `src/app/tool_icons/primitives.rs` (-`ellipse_pts` + its doc line),
+  `src/app/tool_icons.rs` (the use line), `src/app/tool_icons/tests/drawings.rs`
+  (the fill test rewritten in place: the four center-symmetric corner
+  probes, the mouth/surface boxes, the crest/ribbon/drop boxes, the
+  no-puddle and no-lower-right-paint emptiness probes),
+  `DEBTS-verification.md` (V88 amended), `PROGRESS.md`.
+- **Verified:** the design iterated on REAL raster dumps (five rounds,
+  256 px design view + the real 24 px button + the 16 px tree row, light
+  and dark button backgrounds, zoom crops of the mouth and the pour), the
+  mouth rays pixel-probed to confirm the rim disc's coverage. FULL gate
+  `bash scripts/verify.sh` ALL GREEN (27 s, hot) — rules.sh HARD-green,
+  fmt clean, clippy `-D warnings` (default + mcp + fill-bench),
+  `cargo test --profile gates` 420 green / `--features mcp` green (the
+  fill test rewritten in place, the count unchanged). No wasm check —
+  pure drawing code, no web-facing path.
+- **Owner-checks:** V88 amended (the icon's look: the Tools window's Fill
+  button and the History Tree's fill rows, native or web — now judging the
+  SECOND pass: the big centered can, the hole on top, the little pour with
+  the rounded drop). Open: V88, V87, V86, V85 (the 4 newest of 8 open).
+- **Commit title:** `Fix: the fill icon's can grows, centers, and pours only a little (hole on top, rounded drop)`
