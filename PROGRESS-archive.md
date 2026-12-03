@@ -4418,3 +4418,58 @@ the `PROGRESS.md` verification stamp. Newest first, same format as the live log.
 | Extra: AGENTS.md compacted to the rulebook budget — every rule kept, the narratives moved to their canonical homes (docs round, owner-approved skeleton) | done — comment-only .rs edits → rules.sh + cargo check green | 323 lines/64.8 KB → 182 lines/32 KB; owner-request narratives, verbatim quotes and date-stamped backstories stripped — dates kept ONLY where the date is the rule's identity (the scenarios/tests.rs lock, the history_tree.rs split deferral, the app.rs guard exemption); the per-module Repo-facts facts verified already at home in the module doc comments (app.rs's map, input.rs, selection.rs, tool_icons.rs, tree_window/paint.rs, fill_bench.rs, placement.rs, flake.nix — gap-checked fact by fact) + three comment-only gap patches (input.rs's doc gained the global Esc/Ctrl+A/fill-click facts, selection.rs's tolerance_from_percent gained the ONE-slider fact, windows.rs's doc names the select_panel child); the egui 0.37 quirks section moved VERBATIM (26 bullets byte-identical, diff-checked) to the new docs/agents/egui-quirks.md + the new Reading-routes row; the warm-target retirement, the CI description and the delivery mechanics each deduplicated to ONE canonical statement; the new "Maintenance" section states the ~150–200-line budget mirroring the log-entry budget |
 | Extra: the session-start tooling stops lying — the --warm toolchain gate + the honest verdict, the driver's MCP startup probe, the windowfocus row (owner-picked PROBLEMS.md script fixes 1+2+5) | done — full gate green + live branch tests | the three PROBLEMS.md-documented lies fixed in the two dev scripts: `sandbox_check.sh --warm` gates the detached warm-up on cargo/rustup ("[NO] warm-up SKIPPED…" instead of a doomed job whose log claimed "finished (exit 0)" — the lie reproduced live at this session's start) and its verdict captures each rc before any $(date) resets $? ("finished (clippy 0, test 0)" / "warm-up FAILED (…) — verify.sh is NOT hot"); `visual_driver.py` gained a startup MCP probe (one initialize handshake, 5 s deadline, a loud DRIVER PROBE line + exit 3 on no-reply/EOF/bad path — the old silent exit 0 or hang-to-cap is dead; stdout line-buffered; the usage line documents the --features mcp requirement and the exit codes; mcp_smoke.py untouched); the GUI lane gained the windowfocus row (with a display `xdotool help` must list the subcommand, without one a [--] reminder, a loader-broken binary its own trap-13 [NO]) |
 | Extra: Ctrl+A / Ctrl+S leave no panning tail — the WASD combo latch (owner 2026-11-24) | done — gates green, the regressions fail-first | the owner's bug report: Ctrl+S / Ctrl+A with Ctrl RELEASED first (the letter still held) panned — the 2026-11-20 modifier suppression keys on the CURRENT modifier state, so the hold's tail panned again; the owner asked for a ≥100 ms debounce. The fix is the camera's combo latch `PanKeyLatch` (`app/camera.rs`, state on `App` next to `pan`): a letter whose PRESS event arrives under an accelerator (Ctrl/⌘/Alt — the suppression's own set) is pan-dead for that physical press until the letter's own RELEASE — the suppression lives the whole remaining hold (strictly stronger than any time debounce; no point where the pan "escapes"), a fresh bare press pans instantly; generic over W/A/S/D and Ctrl/⌘/Alt (Ctrl+Shift+S and Ctrl+W/D covered the same way); Shift alone never latches (the 2026-11-20 rule). The latch scans the frame's RAW events (`i.raw.events` — nothing consumes them: the hotkeys' `consume_key` clears `i.events` only, egui 0.37 `count_and_consume_key`, verified against the installed 0.37.0 source), every `Event::Key` carries its own modifier stamp (no cross-frame tracking), the update runs before the `egui_wants_keyboard_input` gate so releases are never missed, repeats change nothing. +6 tests (NEW `app/camera/tests/latch.rs` — 4 pure + 2 integration through REAL `run_pass` frames in the app's order; `camera/tests.rs` split by topic per the 300-line guard); V83 born |
+
+### 2026-12-02 — `Fix:` the fill icon's sixth pass — the clockwise re-tilt, the centered band, the drop from scratch (owner request; 3 candidates)
+
+- **What:** the owner picked fifth-pass candidate 1 and asked for three
+  more variants on top of it (translated from his chat Russian): the
+  drop STILL does not read as a drop — deleted outright, a new one drawn
+  FROM SCRATCH; the label stripe slightly WIDER and CENTERED on the
+  bucket; the handle taken from Variant 1 unchanged, carried along; the
+  whole can tilted a further +10..+15 deg CLOCKWISE, the handle riding
+  along with it. The fifth pass's flaw found and fixed: the old drop's
+  tip sat INSIDE the belly circle (3.83 below a 4.2 radius) — a ball
+  with a bump. The new geometry, all pre-computed numerically: the
+  can+handle rotated rigidly (candidate 1 at +12 deg — the axis 57 deg
+  off horizontal, the handle lean 10 -> 22 deg off vertical); the band
+  2.2 -> 2.9 wide, centered on the barrel (t 4.35..7.25 about the axis
+  midpoint 5.8); three from-scratch teardrops, all 8.0 tall (the old
+  drop's height, the one requested similarity), tips CLEAR of the belly:
+  1 — the TEXTBOOK drop (2.9 belly, one gently concave cubic per flank
+  arriving TANGENT to the circle at +-30 deg shoulders; needs the new
+  `cubic_pts` primitive — one cubic leaves the tip near-vertical and
+  arrives tangent where the fifth pass's two quads kinked); 2 — the
+  PLUMP emoji drop (3.1 belly, +-32 deg shoulders, +10 deg tilt); 3 —
+  the TANGENT streamline (straight flanks tangent to a 2.85 belly, +15
+  deg tilt). Dev pipeline shortcut (owner authorization, this round
+  too): the iterations ran on the ignored `icons_dump` raster test
+  alone, the full gate once at the end. CANDIDATE 1 ships in the tree;
+  candidates 2 and 3 are parked as ready swap-ins in the agent
+  workspace (`fill_round6_candidates_2_3.rs`); the reply's PNG sheet
+  carries all three.
+- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` split into
+  the shared `draw_fill_can` + `draw_drop_textbook`),
+  `src/app/tool_icons/primitives.rs` (+ `cubic_pts`, re-exported through
+  `src/app/tool_icons.rs`; the `draw.rs` doc lists it),
+  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
+  place: the rotated-corner probes, the centered-band chord probes, the
+  rigidly-rotated handle probes, the drop-from-scratch neck/belly/
+  over-the-flank probes, the old-oversized-belly-gone probe),
+  `DEBTS-verification.md` (V88 amended to the sixth pass),
+  `PROGRESS.md`.
+- **Verified:** a Python twin computed every hardcoded point (the
+  rotated corners, the band chords, the handle top gap, each candidate's
+  drop box — every belly bottom above b1 y ~20.0), and the three
+  candidates iterated on REAL raster dumps (the ignored `icons_dump`
+  test, 256 px + 24 px per candidate; an outline overlay over the first
+  render exposed the pinch flaw of the initial take). FULL gate
+  `bash scripts/verify.sh` ALL GREEN (26 s, hot): rules.sh HARD-green,
+  fmt clean, clippy `-D warnings` (default + mcp + fill-bench), 420
+  tests green (+ `--features mcp`). No wasm check — pure drawing code,
+  no web-facing path.
+- **Owner-checks:** V88 amended (the icon's look, native or web — now
+  judging the SIXTH pass: the clockwise tilt, the centered band, the
+  drop from scratch; plus the PICK among candidates 1/2/3). Open: V88,
+  V87, V86, V85 (the 4 newest of 8 open).
+- **Commit title:** `Fix: the fill icon's sixth pass — clockwise re-tilt, centered band, drop from scratch`
+

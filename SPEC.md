@@ -400,7 +400,15 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
   "between two icons … 0.0625rem"; `tree_window.rs::TREE_ICON_GAP` = 1 pt),
   rasterized in the same `ensure` pass and key as the button icons — a native small
   raster, NOT a downscaled 24 pt texture. New tools join the icon rows one at a
-  time — the set is PENCIL, BRUSH, ERASER (owner request 2026-11-21: "like pencil, let's have brush and eraser in the history tree too"; the next on the owner's word).
+  time — the set is PENCIL, BRUSH, ERASER (owner request 2026-11-21: "like pencil, let's have brush and eraser in the history tree too") plus, owner request
+  2026-12-03, the FILL, LINE and TEXT rows drawing their TOOLS' emblems and the
+  SHAPE rows drawing the DRAWN KIND's preview: a shape commit records its kind
+  (`ActionKind::Shape(ShapeKind)` — the payload, like the Tool Log's
+  "Rectangle"/"Ellipse" distinction), and the row draws the square or the circle
+  preview the Shape panel's kind buttons show, rasterized at the row size into
+  the tree atlas's two extra entries (`tool_icons.rs::TREE_SHAPE_ICONS`,
+  `tree_shape_texture_id`); the word stays the fallback (`paint.rs::row_icon`,
+  `RowIcon`).
   The chip: icon rows pull it in to 6 pt after the emblem ("so there is a bit less space between the icon and the color" — `paint.rs::ICON_CHIP_GAP`, word rows keep
   the 10 pt label gap), and the ERASER row paints none at all — it erases, it does
   not paint ("for some reason the eraser has a color in the history tree — that must not be");

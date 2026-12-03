@@ -20,18 +20,18 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-03 | this round's fresh clone: `cargo check` (native dev, whole dep graph — the dev lane had no target/; the gates lane warmed in the background separately) | **1m20s** | `time`d |
 | 2026-12-03 | the seventh-pass round's recycled sandbox: rustup + the pinned 1.99.1 toolchain + the wasm target installed in-session, `cargo check` (native dev, whole dep graph) | **1m22s** | `time`d |
 | 2026-12-02 | the fill-icon round's recycled sandbox: rustup + the pinned 1.99.1 toolchain installed in-session, `cargo check` (native dev, whole dep graph) | **1m34s** | `time`d |
 | 2026-12-02 | the round's first `cargo test --profile gates -- --ignored icons_dump` (the COLD gates-lane test build + the dump run) | **2m01s** | `time`d |
 | 2026-12-02 | the phantom-dot round's recycled sandbox: rustup + the pinned 1.99.1 toolchain + the wasm target reinstalled in-session (the first trunk install attempt was killed by a 10-min tool-call cap and the retry MUST pass the toolchain explicitly — `cargo +1.99.1 install trunk` — a background shell has no default toolchain), `cargo check` (native dev, whole dep graph) 1m 23s | **1m23s** | cargo's print |
-| 2026-12-02 | `bash scripts/verify.sh` (the phantom-dot round's full gate COLD after that check — rules + fmt + clippy ×3 lanes + both test lanes; 415 tests, the biggest test lane 9.1 s) | **88 s** | the wall clock `date +%s` |
 
 ## Hot
+| 2026-12-03 | `cargo build` (native dev lane, incremental after the round's checks — the GUI probe's binary) | **1m37s** | `time`d |
+| 2026-12-03 | `bash scripts/verify.sh` (this round's full gate — the warm-up-heated gates lane: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 424 tests, the biggest test lane 9.6 s) | **34 s** | verify.sh print |
 | 2026-12-03 | `bash scripts/verify.sh` (the seventh-pass round's full gate — the gates lane pre-heated by the round's icon-test builds: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 423 tests, the biggest test lane 9.7 s) | **92 s** | verify.sh print |
 | 2026-12-02 | `bash scripts/verify.sh` (the fill-icon round's full gate — the gates lane pre-heated by the round's icons_dump builds: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 420 tests, the biggest test lane 9.8 s) | **92 s** | verify.sh print |
 | 2026-12-02 | `bash scripts/verify.sh` (the select-split round's full gate — the warm-up-heated gates lane: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 420 tests, the biggest test lane 9.6 s) | **27 s** | verify.sh per-stage print |
-| 2026-11-26 | the round's verify gate + browser re-verifications (see PROGRESS) — after the fixes: `cargo test --profile gates touch_` 0.28–0.76 s per filter | **sub-second** | cargo prints |
-| 2026-11-26 | `bash scripts/verify.sh` (the takeover-revert round's full gate — the warm-up-heated gates lane: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 403 tests, 8.4 s the biggest test lane) | **29 s** | verify.sh per-stage print |
 
 ## Reading the numbers
 

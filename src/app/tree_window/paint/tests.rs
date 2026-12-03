@@ -1,11 +1,12 @@
 //! The row-label helpers of the graph painter (owner request 2026-11-21):
-//! every row drops the node id, and the pencil/brush/eraser rows swap
-//! their words for the tool's icons. Pure functions over [`TreeNode`] —
-//! no UI.
+//! every row drops the node id, and the icon rows swap their words for
+//! pictures — the tools' emblems, and the shape rows the drawn kind's
+//! square/circle preview (owner request 2026-12-03). Pure functions over
+//! [`TreeNode`] — no UI.
 
-use super::{row_icon, row_label, row_swatch};
+use super::{RowIcon, row_icon, row_label, row_swatch};
 use crate::history_tree::{ActionKind, CropInfo, ResizeAnchor, ResizeInfo, ResizeMode, TreeNode};
-use crate::tools::Tool;
+use crate::tools::{ShapeKind, Tool};
 use eframe::egui::Color32;
 
 /// A bare node of `kind`: no snapshot bytes (the helpers never touch them),
@@ -30,7 +31,7 @@ const ALL_KINDS: [ActionKind; 12] = [
     ActionKind::Brush,
     ActionKind::Eraser,
     ActionKind::Line,
-    ActionKind::Shape,
+    ActionKind::Shape(ShapeKind::Rectangle),
     ActionKind::Text,
     ActionKind::Resize,
     ActionKind::Crop,
@@ -80,21 +81,38 @@ fn resize_and_crop_rows_keep_their_summary() {
     assert_eq!(row_label(&crop), "crop 800×600→300×200 @(100,50)");
 }
 
+/// The kinds that draw an icon instead of the word: the owner's 2026-11-21
+/// trio (pencil, brush, eraser) plus the 2026-12-03 five (fill, line,
+/// text — their tools' emblems — and the shape rows, which draw the DRAWN
+/// kind's preview).
+const ICON_KINDS: [(ActionKind, RowIcon); 8] = [
+    (ActionKind::Pencil, RowIcon::Tool(Tool::Pencil)),
+    (ActionKind::Brush, RowIcon::Tool(Tool::Brush)),
+    (ActionKind::Eraser, RowIcon::Tool(Tool::Eraser)),
+    (ActionKind::Fill, RowIcon::Tool(Tool::Fill)),
+    (ActionKind::Line, RowIcon::Tool(Tool::Line)),
+    (ActionKind::Text, RowIcon::Tool(Tool::Text)),
+    (
+        ActionKind::Shape(ShapeKind::Rectangle),
+        RowIcon::Shape(ShapeKind::Rectangle),
+    ),
+    (
+        ActionKind::Shape(ShapeKind::Ellipse),
+        RowIcon::Shape(ShapeKind::Ellipse),
+    ),
+];
+
 #[test]
-fn pencil_brush_eraser_rows_draw_an_icon() {
+fn icon_rows_map_every_kind_to_its_picture() {
     // Owner request 2026-11-21: "for now we'll do it only for pencil", then
-    // the same-day follow-up "like pencil, let's have brush and eraser
-    // in the history tree too" — the three painting tools are icon rows, every
-    // other kind stays a word row (the next tool joins on the owner's
-    // word).
-    assert_eq!(row_icon(&node(ActionKind::Pencil)), Some(Tool::Pencil));
-    assert_eq!(row_icon(&node(ActionKind::Brush)), Some(Tool::Brush));
-    assert_eq!(row_icon(&node(ActionKind::Eraser)), Some(Tool::Eraser));
+    // the same-day follow-up "like pencil, let's have brush and eraser in
+    // the history tree too"; owner request 2026-12-03 adds the fill, the
+    // line, the text and the two shape kinds — the square and the circle.
+    for (kind, icon) in ICON_KINDS {
+        assert_eq!(row_icon(&node(kind)), Some(icon), "{kind:?} draws {icon:?}");
+    }
     for kind in ALL_KINDS {
-        if matches!(
-            kind,
-            ActionKind::Pencil | ActionKind::Brush | ActionKind::Eraser
-        ) {
+        if ICON_KINDS.iter().any(|(known, _)| *known == kind) {
             continue;
         }
         assert_eq!(row_icon(&node(kind)), None, "{kind:?} stays a word row");

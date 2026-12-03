@@ -308,7 +308,7 @@ fn single_color_nodes_carry_one_color_and_two_color_ones_both() {
     // `color2`.
     tree.record_action(
         3,
-        ActionKind::Shape,
+        ActionKind::Shape(crate::tools::ShapeKind::Rectangle),
         Color32::from_rgb(0xaa, 0x00, 0x00),
         Some(Color32::from_rgb(0x00, 0x00, 0xbb)),
         Vec::new(),

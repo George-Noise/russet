@@ -45,7 +45,7 @@ use eframe::egui::{self, Color32, Context, Id, TextureHandle, TextureId, Texture
 use std::sync::Arc;
 use tiny_skia::{Pixmap, Point, PremultipliedColorU8};
 
-use crate::tools::Tool;
+use crate::tools::{ShapeKind, Tool};
 
 mod draw;
 
@@ -211,6 +211,14 @@ pub(super) struct Atlas {
     /// at the row size — the tree draws a native [`TREE_ICON_PT`] quad, not a blurred
     /// downscale. The same retain-count reason as every set above.
     pub(super) tree_icons: Vec<TextureHandle>,
+    /// The tree atlas's SHAPE-KIND pair (owner request 2026-12-03): the
+    /// square and the circle a Shape row draws — the SAME kind-preview
+    /// drawings the Shape panel's kind buttons show (`ShapeIcon::Rectangle`
+    /// / `ShapeIcon::Ellipse`), rasterized at the row size like every
+    /// `tree_icons` entry, same order as [`TREE_SHAPE_ICONS`]. A Shape
+    /// node's payload (the drawn kind) picks between them; the same
+    /// retain-count reason as every set above.
+    pub(super) tree_shape_icons: [TextureHandle; 2],
     /// The pipette's cursor bitmap (STRAIGHT alpha) — set on the canvas
     /// while the Eyedropper is the active tool (owner request 2026-11-18).
     pub(super) pipette_cursor: Option<egui::CustomCursorImage>,
@@ -345,6 +353,33 @@ pub(super) fn ensure(atlas: &mut Option<Atlas>, ctx: &Context, debug_border: boo
             TextureOptions::LINEAR,
         ));
     }
+    // The tree atlas's shape-kind pair (owner request 2026-12-03): the
+    // square/circle previews the Shape panel's kind buttons draw, at the
+    // row size — the icons the fill/line/text rows take from `tree_icons`
+    // already ride the TOOLS pass above.
+    let mut tree_shape_icons = Vec::with_capacity(TREE_SHAPE_ICONS.len());
+    for kind in TREE_SHAPE_ICONS {
+        let preview = match kind {
+            ShapeKind::Rectangle => ShapeIcon::Rectangle,
+            ShapeKind::Ellipse => ShapeIcon::Ellipse,
+        };
+        let Some(mut pm) = rasterize_shape_icon(preview, tree_px, text) else {
+            return; // keep the previous atlas; retried next frame
+        };
+        if debug_border {
+            paint_debug_border(&mut pm);
+        }
+        let image = egui::ColorImage::from_rgba_premultiplied([tree_px, tree_px], pm.data());
+        tree_shape_icons.push(ctx.load_texture_cached(
+            format!("russet_tree_shape_icon_{kind:?}"),
+            Id::unique(format!("russet_tree_shape_icon_{kind:?}")),
+            image,
+            TextureOptions::LINEAR,
+        ));
+    }
+    let Ok(tree_shape_icons) = <[TextureHandle; 2]>::try_from(tree_shape_icons) else {
+        return;
+    };
     *atlas = Some(Atlas {
         key: ppp,
         handles,
@@ -352,6 +387,7 @@ pub(super) fn ensure(atlas: &mut Option<Atlas>, ctx: &Context, debug_border: boo
         line_icons,
         select_icons,
         tree_icons,
+        tree_shape_icons,
         pipette_cursor: Some(pipette_cursor),
     });
 }
@@ -432,6 +468,21 @@ pub(super) fn tree_texture_id(atlas: &Option<Atlas>, tool: Tool) -> Option<Textu
     atlas
         .as_ref()
         .and_then(|a| a.tree_icons.get(i))
+        .map(TextureHandle::id)
+}
+
+/// The canonical order of the tree atlas's SHAPE-KIND pair (owner request
+/// 2026-12-03) — `ensure` and [`tree_shape_texture_id`] iterate this array,
+/// so the two always agree.
+const TREE_SHAPE_ICONS: [ShapeKind; 2] = [ShapeKind::Rectangle, ShapeKind::Ellipse];
+
+/// A Shape row's square/circle TextureId — the tree atlas's kind-preview
+/// pair (owner request 2026-12-03), if it is ready.
+pub(super) fn tree_shape_texture_id(atlas: &Option<Atlas>, kind: ShapeKind) -> Option<TextureId> {
+    let i = TREE_SHAPE_ICONS.iter().position(|k| k == &kind)?;
+    atlas
+        .as_ref()
+        .and_then(|a| a.tree_shape_icons.get(i))
         .map(TextureHandle::id)
 }
 

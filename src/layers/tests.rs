@@ -71,7 +71,11 @@ fn a_two_color_gesture_stores_both_colors_on_its_node() {
     let mut stack = LayerStack::new(32, 32);
 
     let shape = stack
-        .record_action(ActionKind::Shape, Color32::RED, Some(Color32::BLUE))
+        .record_action(
+            ActionKind::Shape(crate::tools::ShapeKind::Rectangle),
+            Color32::RED,
+            Some(Color32::BLUE),
+        )
         .expect("encoded");
     let stroke = stack
         .record_action(ActionKind::Pencil, Color32::GREEN, None)

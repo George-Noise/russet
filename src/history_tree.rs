@@ -35,6 +35,8 @@ use std::collections::HashMap;
 
 use eframe::egui::Color32;
 
+use crate::tools::ShapeKind;
+
 mod layout;
 
 pub use layout::{BranchSpan, Row, TreeLayout};
@@ -58,8 +60,12 @@ pub enum ActionKind {
     Eraser,
     /// Straight-line drags and curve polylines (one tool, two gestures).
     Line,
-    /// Rectangle / ellipse commits.
-    Shape,
+    /// Rectangle / ellipse commits. The payload is the DRAWN kind (owner
+    /// request 2026-12-03): the tree row's icon reads it — a square emblem
+    /// for a rectangle commit, a circle one for an ellipse — the same
+    /// distinction the Tool Log's "Rectangle"/"Ellipse" entries already
+    /// carry.
+    Shape(ShapeKind),
     /// Text commits.
     Text,
     /// A Resize-dialog commit (owner request 2026-11-17): one node PER
@@ -98,7 +104,7 @@ impl ActionKind {
             ActionKind::Brush => "brush",
             ActionKind::Eraser => "eraser",
             ActionKind::Line => "line",
-            ActionKind::Shape => "shape",
+            ActionKind::Shape(_) => "shape",
             ActionKind::Text => "text",
             ActionKind::Resize => "resize",
             ActionKind::Crop => "crop",

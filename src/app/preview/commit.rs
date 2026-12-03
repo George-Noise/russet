@@ -81,7 +81,7 @@ impl App {
                     self.dirty = true;
                 }
                 let (color, color2) = shape_record_colors(outline, fill, self.tools.primary);
-                self.record_active_action(ActionKind::Shape, color, color2);
+                self.record_active_action(ActionKind::Shape(shape_kind), color, color2);
                 self.action_log.push(label);
             }
         }

@@ -7,11 +7,12 @@
 //! diagnostic.
 
 use super::super::{
-    LINE_ICONS, PIPETTE_TIP, SHAPE_ICONS, TOOL_ANGLE, TOOL_INK, TOOLS, TREE_ICON_PT, cursor_bitmap,
-    ensure, icon_transform, paint_debug_border, rasterize_line_icon, rasterize_shape_icon,
-    rasterize_tool_icon, tree_texture_id,
+    LINE_ICONS, PIPETTE_TIP, SHAPE_ICONS, TOOL_ANGLE, TOOL_INK, TOOLS, TREE_ICON_PT,
+    TREE_SHAPE_ICONS, cursor_bitmap, ensure, icon_transform, paint_debug_border,
+    rasterize_line_icon, rasterize_shape_icon, rasterize_tool_icon, tree_shape_texture_id,
+    tree_texture_id,
 };
-use crate::tools::Tool;
+use crate::tools::{ShapeKind, Tool};
 use eframe::egui::{Color32, Context, RawInput, TextureHandle, Theme, Visuals};
 
 #[test]
@@ -86,8 +87,8 @@ fn atlas_rebuilds_only_on_scale_change() {
     ensure(&mut atlas, &ctx, false);
     assert_eq!(
         pass(&ctx),
-        36,
-        "9 tool + 8 shape + 2 line + 7 select + 9 tree icons + egui's font atlas"
+        38,
+        "9 tool + 8 shape + 2 line + 7 select + 9 tree + 2 tree-shape icons + egui's font atlas"
     );
     let first = atlas.as_ref().expect("the first ensure builds the atlas");
     assert_eq!(first.key, 1.0);
@@ -107,7 +108,7 @@ fn atlas_rebuilds_only_on_scale_change() {
     ensure(&mut atlas, &ctx, false);
     assert_eq!(
         pass(&ctx),
-        35,
+        37,
         "rebuilt after the scale change (the font atlas only uploads once)"
     );
     let scaled = atlas.as_ref().expect("rebuilt after the scale change");
@@ -122,11 +123,11 @@ fn atlas_rebuilds_only_on_scale_change() {
     // the icons theme-independent (owner v4: one drawing reads well in both
     // themes; the old theme re-raster died with its reason). The pass still
     // uploads ONE texture: egui's font atlas follows the theme too. OUR
-    // thirty-five icons would make it 36 — the count stays the "did the
+    // thirty-seven icons would make it 38 — the count stays the "did the
     // atlas rebuild?" discriminator.
     ctx.set_theme(Theme::Light);
     ensure(&mut atlas, &ctx, false);
-    assert_eq!(pass(&ctx), 1, "only egui's font atlas, not our 35 icons");
+    assert_eq!(pass(&ctx), 1, "only egui's font atlas, not our 37 icons");
     assert_eq!(atlas.as_ref().expect("kept").key, 2.0);
 }
 
@@ -160,6 +161,49 @@ fn the_tree_atlas_rasterizes_one_row_icon_per_tool() {
     assert!(
         pm.pixels().iter().filter(|p| p.alpha() > 0).count() > 8,
         "the small pencil raster is not empty"
+    );
+}
+
+/// The tree atlas's shape-kind pair (owner request 2026-12-03): the
+/// square and the circle a Shape row draws — the kind previews at the ROW
+/// size, one texture per drawn kind, the lookup keyed on the same
+/// [`ShapeKind`] the node payload carries.
+#[test]
+fn the_tree_atlas_rasterizes_the_shape_kind_previews() {
+    let ctx = Context::default();
+    let mut atlas = None;
+    ensure(&mut atlas, &ctx, false);
+    let built = atlas.as_ref().expect("built");
+    for (i, kind) in TREE_SHAPE_ICONS.iter().enumerate() {
+        let id = tree_shape_texture_id(&atlas, *kind).expect("the small texture");
+        assert_eq!(id, built.tree_shape_icons[i].id(), "{kind:?}'s row icon");
+        assert_eq!(
+            built.tree_shape_icons[i].size(),
+            [TREE_ICON_PT as usize; 2],
+            "the row size at ppp 1, not the 24 pt button raster"
+        );
+    }
+    // The two kinds own DISTINCT textures (a rectangle row and an ellipse
+    // row must not share one picture).
+    let rect = tree_shape_texture_id(&atlas, ShapeKind::Rectangle).expect("the square");
+    let ellipse = tree_shape_texture_id(&atlas, ShapeKind::Ellipse).expect("the circle");
+    assert_ne!(rect, ellipse, "square and circle are different pictures");
+    // The gray preview fill survives the small raster (the shape preview
+    // is a FILLED drawing — a solid gray mass, not just a rim).
+    let pm = rasterize_shape_icon(
+        super::super::ShapeIcon::Rectangle,
+        TREE_ICON_PT as usize,
+        TOOL_INK,
+    )
+    .expect("px is in 1..=256");
+    let gray = pm
+        .pixels()
+        .iter()
+        .filter(|p| p.alpha() == 255 && p.red() == p.green() && p.green() == p.blue())
+        .count();
+    assert!(
+        gray > 60,
+        "the small square preview is not empty: {gray} gray px"
     );
 }
 
@@ -248,6 +292,7 @@ fn atlas_ids_are_one_per_tool() {
         .chain(atlas.shape_icons.iter())
         .chain(atlas.line_icons.iter())
         .chain(atlas.tree_icons.iter())
+        .chain(atlas.tree_shape_icons.iter())
         .map(TextureHandle::id)
         .collect();
     let n = ids.len();
@@ -256,8 +301,8 @@ fn atlas_ids_are_one_per_tool() {
     assert_eq!(ids.len(), n, "every icon owns its own texture");
     assert_eq!(
         n,
-        TOOLS.len() * 2 + SHAPE_ICONS.len() + LINE_ICONS.len(),
-        "one texture per tool + its row-size twin, per Shape-panel icon and per Line-panel icon"
+        TOOLS.len() * 2 + SHAPE_ICONS.len() + LINE_ICONS.len() + TREE_SHAPE_ICONS.len(),
+        "one texture per tool + its row-size twin, per Shape-panel icon, per Line-panel icon and per tree shape kind"
     );
 }
 

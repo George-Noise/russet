@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the history tree's icon rows gain the fill, the shapes (square/circle by the DRAWN kind), the line and the text (owner request 2026-12-03) | done — full gate green (424 tests); +2 tests (the row-icon mapping table, the tree shape-pair atlas test); the GUI probe extended and green | a shape commit now RECORDS its kind (`ActionKind::Shape(ShapeKind)` — the payload pattern, the Tool Log's Rectangle/Ellipse distinction already carried), so a shape row draws the DRAWN KIND's preview; the tree atlas grows exactly TWO textures — the Shape panel's kind-button drawings rasterized at `TREE_ICON_PT` in the same `ensure` pass (`TREE_SHAPE_ICONS` + `tree_shape_texture_id`); the fill/line/text rows take the tools' OWN emblems already in the atlas; `row_icon` returns the new `RowIcon` (Tool | Shape) and the word stays the fallback; V90/V89/V87/V86 closed as owner-verified in chat; V91 born |
 | Extra: the fill icon's SEVENTH pass — the two-tone label (the shadow half darker), the drop at the mouth's left corner, the handle 7.5 -> 8.25 (owner request 2026-12-03) | done — full gate green (423 tests); the 96 px fill probes re-derived; +2 geometry tests | the band's shadow half (over the dark facet) overpaints the new `FILL_LIQUID_SHADOW` 76/136/180 — the light blue scaled by the facets' own ~0.80 ratio — the seam riding the axis line m -> base exactly where the facets part, drawn OVER the full band so the seam's AA blends blue into blue (no facet hairline; gap-free split pinned by a new geometry test); the drop's hang point = the mouth's LEFT CORNER m1 — left 1.20 / lower 0.47 vs the old pour chord ("aim at the square's corner, at the outline's center" — the tip sits in the middle of the rim ink by construction), the belly's left edge now x 1.02 (the icon's left-margin guard re-pinned at 0.80); the bail handle 7.5 -> 8.25 = 1.42x the can's radius (the root 2.6 and the lean 20 deg unchanged; the top ink y ~1.05, still short of the icon's top); V90 born |
 | Extra: the fill icon's FINAL pass — the owner's pick applied (variant 2's +10 deg can, variant 1's drop), the band 1.5x thick, the parallelism pinned by a geometry test (owner request 2026-12-02) | done — full gate green (421 tests); the fill test rewritten in place (96 px probes); +1 geometry test | the owner judged the sixth round's sheet and picked variant 2, so `draw_fill` now calls `draw_fill_can(.., 10.0, 20.0)` — candidate 2's clockwise tilt (the axis 55 deg off horizontal, the handle lean 20 deg, carried rigidly) — keeping candidate 1's textbook drop unchanged; the band grows the requested 1.5x, 2.9 -> 4.35, still centered (t 3.625..7.975 about the axis midpoint 5.8) via the new pure `label_band` helper; the owner's skew suspicion RE-CHECKED: both band chords are the mouth edge translated along the axis, so the band is EXACTLY parallel to the lid and the base for any axis (cross-products pinned < 1e-4 by the NEW `draw/tools/tests.rs`), the 24 px wobble is rasterization AA; the parked sixth-pass candidates retire — no more clones, this is the final one; V88 resolved (the pick is made), V89 born |
 | Extra: the fill icon's sixth pass — the clockwise re-tilt, the centered band, the drop from scratch; 3 candidates for the pick (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place (96 px probes) | on top of fifth-pass candidate 1 (the owner's pick): the can+handle rotated CLOCKWISE a further +12 deg (the axis 57 deg off horizontal, the handle lean 22 deg — candidate 1's values); the band 2.2 -> 2.9 and CENTERED (t 4.35..7.25 about the axis midpoint 5.8); the fifth pass's drop deleted (its tip sat INSIDE the belly circle — a ball with a bump) and a classic teardrop drawn FROM SCRATCH, 8.0 tall (the old drop's height), the tip CLEAR of the 2.9 belly — one gently concave cubic per flank arriving tangent at the +-30 deg shoulders, via the new `cubic_pts` primitive. Candidates: 1 textbook (+12) ships, 2 plump (+10) and 3 tangent (+15) parked as ready swap-ins in the agent workspace; V88 amended |
@@ -65,7 +66,36 @@
   open HUMAN checks live in DEBTS-verification.md, open functional debts in
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
-## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-03, a seventeenth time: the fill icon's fifth-pass entry moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-03, an eighteenth time: the fill icon's sixth-pass entry moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+
+### 2026-12-03 — `Feat:` the history tree's icon rows gain the fill, the shapes, the line and the text (owner request)
+
+- **What:** the History Tree rows draw icons for the owner's five (on top of the 2026-11-21
+  pencil/brush/eraser set — nothing else in the tree touched): the FILL, LINE and TEXT rows
+  draw their TOOLS' emblems (already in the tree atlas), and each SHAPE row draws the DRAWN
+  KIND's preview — the gray square for a rectangle commit, the gray circle for an ellipse.
+  To tell the two apart a shape commit now RECORDS its kind: `ActionKind::Shape(ShapeKind)`
+  (the resize/crop payload pattern; the label and the MCP dump keep the "shape" word). The
+  tree atlas gains exactly two textures — the Shape panel's kind-button drawings
+  (`ShapeIcon::Rectangle`/`Ellipse`) rasterized at `TREE_ICON_PT` in the same `ensure` pass
+  (`TREE_SHAPE_ICONS`, `tree_shape_texture_id`); `row_icon` returns the new private
+  `RowIcon` (Tool | Shape kind), the word stays the fallback.
+- **Files:** `src/history_tree.rs`, `src/app/preview/commit.rs`, `src/app/tool_icons.rs`,
+  `src/app/tree_window/paint.rs`, the tests (`paint/tests.rs`, `tool_icons/tests/atlas.rs`,
+  `history_tree/tests.rs`, `layers/tests.rs`), `scripts/gui_tree_icon_check.sh` (the probe
+  grew the five gestures: fill click, line drag, shape rect drag, the panel blob-scan +
+  Ellipse kind click + ellipse drag, text type-and-Enter; + pixel windows for the liquid
+  blue, the gray-160 previews and the ink strokes), `SPEC.md` §3.6 row format,
+  `DEBTS-verification.md`, this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 34 s (fmt; clippy -D warnings;
+  424 tests green — was 423, +2 new -1 rewritten; `--features mcp` green). The GUI probe on
+  the same binary under Xvfb: `bash scripts/gui_tree_icon_check.sh target/debug/russet` —
+  PROBE PASS (rails/gold/pink as before; the new rows' fill_blue=19, gray160=100, ink64=326;
+  the tree screenshot inspected by eye: all ten rows draw the right picture).
+- **Owner-checks:** V91 born (the five rows' look — DEBTS-verification.md). In the SAME
+  edit: V90, V89, V87, V86 closed as owner-verified in chat ("Я проверил V87, V89, V90, V86").
+- **Commit title:** `Feat: the history tree's icon rows gain the fill, the shapes, the line and the text`
+
 
 ### 2026-12-03 — `Fix:` the fill icon's seventh pass — the two-tone label, the corner drop, the longer handle (owner request)
 
@@ -130,56 +160,3 @@
   (the pick is made).
 - **Commit title:** `Fix: the fill icon's final pass — variant 2's can, variant 1's drop, the 1.5x band, the parallelism pinned`
 
-### 2026-12-02 — `Fix:` the fill icon's sixth pass — the clockwise re-tilt, the centered band, the drop from scratch (owner request; 3 candidates)
-
-- **What:** the owner picked fifth-pass candidate 1 and asked for three
-  more variants on top of it (translated from his chat Russian): the
-  drop STILL does not read as a drop — deleted outright, a new one drawn
-  FROM SCRATCH; the label stripe slightly WIDER and CENTERED on the
-  bucket; the handle taken from Variant 1 unchanged, carried along; the
-  whole can tilted a further +10..+15 deg CLOCKWISE, the handle riding
-  along with it. The fifth pass's flaw found and fixed: the old drop's
-  tip sat INSIDE the belly circle (3.83 below a 4.2 radius) — a ball
-  with a bump. The new geometry, all pre-computed numerically: the
-  can+handle rotated rigidly (candidate 1 at +12 deg — the axis 57 deg
-  off horizontal, the handle lean 10 -> 22 deg off vertical); the band
-  2.2 -> 2.9 wide, centered on the barrel (t 4.35..7.25 about the axis
-  midpoint 5.8); three from-scratch teardrops, all 8.0 tall (the old
-  drop's height, the one requested similarity), tips CLEAR of the belly:
-  1 — the TEXTBOOK drop (2.9 belly, one gently concave cubic per flank
-  arriving TANGENT to the circle at +-30 deg shoulders; needs the new
-  `cubic_pts` primitive — one cubic leaves the tip near-vertical and
-  arrives tangent where the fifth pass's two quads kinked); 2 — the
-  PLUMP emoji drop (3.1 belly, +-32 deg shoulders, +10 deg tilt); 3 —
-  the TANGENT streamline (straight flanks tangent to a 2.85 belly, +15
-  deg tilt). Dev pipeline shortcut (owner authorization, this round
-  too): the iterations ran on the ignored `icons_dump` raster test
-  alone, the full gate once at the end. CANDIDATE 1 ships in the tree;
-  candidates 2 and 3 are parked as ready swap-ins in the agent
-  workspace (`fill_round6_candidates_2_3.rs`); the reply's PNG sheet
-  carries all three.
-- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` split into
-  the shared `draw_fill_can` + `draw_drop_textbook`),
-  `src/app/tool_icons/primitives.rs` (+ `cubic_pts`, re-exported through
-  `src/app/tool_icons.rs`; the `draw.rs` doc lists it),
-  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
-  place: the rotated-corner probes, the centered-band chord probes, the
-  rigidly-rotated handle probes, the drop-from-scratch neck/belly/
-  over-the-flank probes, the old-oversized-belly-gone probe),
-  `DEBTS-verification.md` (V88 amended to the sixth pass),
-  `PROGRESS.md`.
-- **Verified:** a Python twin computed every hardcoded point (the
-  rotated corners, the band chords, the handle top gap, each candidate's
-  drop box — every belly bottom above b1 y ~20.0), and the three
-  candidates iterated on REAL raster dumps (the ignored `icons_dump`
-  test, 256 px + 24 px per candidate; an outline overlay over the first
-  render exposed the pinch flaw of the initial take). FULL gate
-  `bash scripts/verify.sh` ALL GREEN (26 s, hot): rules.sh HARD-green,
-  fmt clean, clippy `-D warnings` (default + mcp + fill-bench), 420
-  tests green (+ `--features mcp`). No wasm check — pure drawing code,
-  no web-facing path.
-- **Owner-checks:** V88 amended (the icon's look, native or web — now
-  judging the SIXTH pass: the clockwise tilt, the centered band, the
-  drop from scratch; plus the PICK among candidates 1/2/3). Open: V88,
-  V87, V86, V85 (the 4 newest of 8 open).
-- **Commit title:** `Fix: the fill icon's sixth pass — clockwise re-tilt, centered band, drop from scratch`

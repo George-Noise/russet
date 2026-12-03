@@ -24,7 +24,7 @@ use super::{Direction, Pin};
 use crate::app::App;
 use crate::app::tool_icons;
 use crate::history_tree::{ActionKind, NodeId, Row, TreeNode};
-use crate::tools::Tool;
+use crate::tools::{ShapeKind, Tool};
 
 /// Graph geometry (VS Code-graph-like lanes).
 const GRAPH_PAD_X: f32 = 12.0;
@@ -95,19 +95,36 @@ fn row_label(node: &TreeNode) -> String {
     }
 }
 
-/// The tool whose ICON the row draws instead of the word (owner request
-/// 2026-11-21: the pencil row shows the tool's emblem from the small
-/// second atlas at [`tool_icons::TREE_ICON_PT`] — sized up from 12 pt the
-/// same day, the `--atlas-test` rings showing how much room the row had
-/// left; the same-day follow-up extends the set: "like pencil, let's have brush and
-/// eraser in the history tree too"). `None` = print
-/// [`row_label`]. New tools join one row at a time — the next on the
-/// owner's word.
-fn row_icon(node: &TreeNode) -> Option<Tool> {
+/// The picture a row draws instead of its word (owner request 2026-11-21:
+/// the pencil row shows the tool's emblem from the small second atlas at
+/// [`tool_icons::TREE_ICON_PT`] — sized up from 12 pt the same day, the
+/// `--atlas-test` rings showing how much room the row had left; the
+/// same-day follow-up extends the set: "like pencil, let's have brush and
+/// eraser in the history tree too"). The 2026-12-03 pass adds the owner's
+/// five: the FILL, LINE and TEXT rows draw their TOOLS' emblems, and a
+/// SHAPE row draws the DRAWN KIND's preview — the square or the circle the
+/// Shape panel's kind buttons show (the node's payload carries the kind).
+/// `None` = print [`row_label`]. New tools join one row at a time — the
+/// next on the owner's word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowIcon {
+    /// A tool's own emblem from the tree atlas (same order as `TOOLS`).
+    Tool(Tool),
+    /// A Shape commit's drawn kind — the square/circle preview pair from
+    /// the tree atlas's kind entries.
+    Shape(ShapeKind),
+}
+
+/// The icon (if any) the row draws instead of the word.
+fn row_icon(node: &TreeNode) -> Option<RowIcon> {
     match node.kind {
-        ActionKind::Pencil => Some(Tool::Pencil),
-        ActionKind::Brush => Some(Tool::Brush),
-        ActionKind::Eraser => Some(Tool::Eraser),
+        ActionKind::Pencil => Some(RowIcon::Tool(Tool::Pencil)),
+        ActionKind::Brush => Some(RowIcon::Tool(Tool::Brush)),
+        ActionKind::Eraser => Some(RowIcon::Tool(Tool::Eraser)),
+        ActionKind::Line => Some(RowIcon::Tool(Tool::Line)),
+        ActionKind::Text => Some(RowIcon::Tool(Tool::Text)),
+        ActionKind::Fill => Some(RowIcon::Tool(Tool::Fill)),
+        ActionKind::Shape(kind) => Some(RowIcon::Shape(kind)),
         _ => None,
     }
 }
@@ -123,9 +140,10 @@ fn row_swatch(node: &TreeNode) -> bool {
 
 /// The graph itself: one row per action, exactly one text line tall —
 /// branch rails, fork connectors, the commit circle (LEFT-click = jump
-/// there), the label (pencil/brush/eraser rows draw the TOOL'S icon,
-/// owner request 2026-11-21) and the single color swatch (chipless rows:
-/// Start, resize, eraser — see [`row_swatch`]). Returns the id
+/// there), the label (the seven icon rows draw the TOOL'S icon or the
+/// shape kind's preview — owner requests 2026-11-21 and 2026-12-03) and
+/// the single color swatch (chipless rows: Start, resize, eraser — see
+/// [`row_swatch`]). Returns the id
 /// of the node whose dot was clicked this frame, if any.
 ///
 /// Geometry (owner request 2026-11-13): all rails and dots live inside a
@@ -153,7 +171,7 @@ pub(super) fn paint_graph(
     let text_color = metrics.text_color;
     // Per-row labels (owner request 2026-11-13, simplified 2026-11-21):
     // the kind word — the node id is gone from EVERY row; an ICON row
-    // (pencil, brush, eraser) reserves the small icon's width instead of
+    // (see [`row_icon`]) reserves the small icon's width instead of
     // a word (the icon replaces it). A resize node appends the dialog's choices (owner request
     // 2026-11-17: "canvas 800×600→1000×800 (TL)" / "image … (bicubic)"), a
     // crop node the selection's rect (owner request 2026-11-20: "crop
@@ -377,13 +395,19 @@ pub(super) fn paint_graph(
             egui::vec2(label_width + 6.0, row_height - 2.0),
         );
         painter.rect_filled(backdrop, 2.0, window_fill);
-        // An icon row (pencil, brush, eraser) draws the TOOL'S ICON from
-        // the small second atlas (owner request 2026-11-21); the word
+        // An icon row (the seven icon kinds — see [`row_icon`]) draws the
+        // picture from the small second atlas (owner request 2026-11-21;
+        // the fill/line/text/shape rows joined 2026-12-03): the tool's
+        // own emblem, or the shape kind's square/circle preview. The word
         // stays the fallback for the
         // frame before the atlas exists (unreachable: ensure() runs before
         // the windows paint).
         let icon = node.and_then(row_icon);
-        match icon.and_then(|tool| tool_icons::tree_texture_id(&app.tool_icons, tool)) {
+        let texture = icon.and_then(|icon| match icon {
+            RowIcon::Tool(tool) => tool_icons::tree_texture_id(&app.tool_icons, tool),
+            RowIcon::Shape(kind) => tool_icons::tree_shape_texture_id(&app.tool_icons, kind),
+        });
+        match texture {
             Some(texture) => {
                 let icon_rect = Rect::from_min_size(
                     Pos2::new(label_x, cy - tool_icons::TREE_ICON_PT / 2.0),
