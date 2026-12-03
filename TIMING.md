@@ -20,18 +20,18 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-03 | the seventh-pass round's recycled sandbox: rustup + the pinned 1.99.1 toolchain + the wasm target installed in-session, `cargo check` (native dev, whole dep graph) | **1m22s** | `time`d |
 | 2026-12-02 | the fill-icon round's recycled sandbox: rustup + the pinned 1.99.1 toolchain installed in-session, `cargo check` (native dev, whole dep graph) | **1m34s** | `time`d |
 | 2026-12-02 | the round's first `cargo test --profile gates -- --ignored icons_dump` (the COLD gates-lane test build + the dump run) | **2m01s** | `time`d |
 | 2026-12-02 | the phantom-dot round's recycled sandbox: rustup + the pinned 1.99.1 toolchain + the wasm target reinstalled in-session (the first trunk install attempt was killed by a 10-min tool-call cap and the retry MUST pass the toolchain explicitly — `cargo +1.99.1 install trunk` — a background shell has no default toolchain), `cargo check` (native dev, whole dep graph) 1m 23s | **1m23s** | cargo's print |
 | 2026-12-02 | `bash scripts/verify.sh` (the phantom-dot round's full gate COLD after that check — rules + fmt + clippy ×3 lanes + both test lanes; 415 tests, the biggest test lane 9.1 s) | **88 s** | the wall clock `date +%s` |
-| 2026-11-26 | the no-node takeover round's recycled sandbox: rustup + the pinned 1.99.1 toolchain reinstalled in-session, `cargo check` (native dev, whole dep graph) 1m 26s, `trunk build` (dev wasm, whole graph + the wasm-bindgen 0.2.130 download) 1m 11s; verify.sh's full gate right after (fmt fix + the three clippy lanes + both test lanes) | **1m26s + 1m11s + 96 s** | `time`d |
 
 ## Hot
+| 2026-12-03 | `bash scripts/verify.sh` (the seventh-pass round's full gate — the gates lane pre-heated by the round's icon-test builds: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 423 tests, the biggest test lane 9.7 s) | **92 s** | verify.sh print |
 | 2026-12-02 | `bash scripts/verify.sh` (the fill-icon round's full gate — the gates lane pre-heated by the round's icons_dump builds: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 420 tests, the biggest test lane 9.8 s) | **92 s** | verify.sh print |
 | 2026-12-02 | `bash scripts/verify.sh` (the select-split round's full gate — the warm-up-heated gates lane: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 420 tests, the biggest test lane 9.6 s) | **27 s** | verify.sh per-stage print |
 | 2026-11-26 | the round's verify gate + browser re-verifications (see PROGRESS) — after the fixes: `cargo test --profile gates touch_` 0.28–0.76 s per filter | **sub-second** | cargo prints |
 | 2026-11-26 | `bash scripts/verify.sh` (the takeover-revert round's full gate — the warm-up-heated gates lane: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 403 tests, 8.4 s the biggest test lane) | **29 s** | verify.sh per-stage print |
-| 2026-11-24 | `cargo test --profile gates --features mcp` run DIRECTLY in the agent shell — HANGS on the shell's open pipe stdin (killed at 320 s and at 100 s caps); with `< /dev/null` the same run finishes in ~50 s wall (the compile was cached by verify.sh, 377 tests in 7.5 s). verify.sh itself never hangs — run direct mcp-lane tests with stdin closed | **320 s + 100 s killed; ~50 s OK** | the tool-call wall clock ≈ |
 
 ## Reading the numbers
 

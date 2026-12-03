@@ -1,5 +1,46 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-02 — `Fix:` the fill icon's fifth pass — the square can, the label band, the longer handle, the classic drop (owner request; 3 candidates)
+
+- **What:** the owner's fifth-pass requests (translated from his chat
+  Russian): the bucket becomes a SQUARE — the side taken from the
+  rectangle's SMALLER side (the 11.6 mouth edge; the axis half
+  6.9 -> 5.8, the corners now (3.80,12)/(12,3.80)/(20.20,12)/(12,20.20));
+  a label STRIPE on the can in the drop's color; the bail handle LONGER
+  and its root a bit further from the lid; the current drop deleted
+  TOGETHER WITH THE STREAM, replaced by a CLASSIC water drop hanging from
+  where the stream started (the pour chord at the left lip, the tip
+  tucked 0.3 past the rim), 1.5x the old size (belly 2.8 -> 4.2, neck
+  2.55 -> 3.83), drawn over everything (no collision concern). Dev
+  pipeline shortcut (owner authorization, THIS round only): the
+  iterations ran on the ignored `icons_dump` raster test alone; the full
+  gate once at the end. THREE candidates rendered for the owner's pick;
+  this tree ships CANDIDATE 1 (the wide wrap band t 7.5-9.7 + the
+  straight 10-degree handle 7.5 long rooted 2.6 down + the balanced
+  drop); candidates 2 (double rings + arced bail + plumper drop) and 3
+  (the half label panel on the light facet + the vertical handle + the
+  slimmer drop) are parked as ready swap-ins in the agent workspace.
+- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
+  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
+  place: the square-corner probes, the band-on-both-facets and
+  band-bounded-by-the-rim probes, the longer-handle root/span/top-gap
+  probes, the drop neck/belly/over-the-flank z-order probes, the
+  gone-stream emptiness probes; 96 px), `DEBTS-verification.md` (V88
+  amended to the fifth pass), `TIMING.md`, `PROGRESS.md`.
+- **Verified:** the three candidates iterated on REAL raster dumps (the
+  ignored `icons_dump` test, 256 px + 24 px per candidate; the geometry
+  pre-computed numerically — the square corners, the band/drop clearance
+  4.7 vs r 4.2, every belly bottom above b1 y 20.20). FULL gate
+  `bash scripts/verify.sh` ALL GREEN (92 s): rules.sh HARD-green, fmt
+  clean, clippy `-D warnings` (default + mcp + fill-bench), 420 tests
+  green (± `--features mcp`). No wasm check — pure drawing code, no
+  web-facing path.
+- **Owner-checks:** V88 amended (the icon's look, native or web — now
+  judging the FIFTH pass: the square can + the band + the longer handle
+  + the classic drop; plus the PICK among candidates 1/2/3). Open: V88,
+  V87, V86, V85 (the 4 newest of 8 open).
+- **Commit title:** `Fix: the fill icon's square can, label band, longer handle and classic drop`
+
 ### 2026-12-02 — `Fix:` the fill icon's fourth pass — the standalone teardrop back, the bail handle re-rooted on the wall (owner request)
 
 - **What:** the owner's verdict on the third pass ("not good enough yet"):

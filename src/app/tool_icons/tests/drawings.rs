@@ -201,7 +201,7 @@ fn colored_outlines_are_dark_in_both_themes() {
 }
 
 #[test]
-fn fill_is_the_tilted_square_can_with_a_centered_band_and_a_hanging_drop() {
+fn fill_is_the_tilted_square_can_with_a_two_tone_band_and_a_corner_drop() {
     // Owner's FINAL pass 2026-12-02 (the pick out of the sixth round's
     // three candidates — no more clones): the can+handle ride CANDIDATE 2
     // — the clockwise tilt eased back 12 -> 10 deg (the axis 55 deg off
@@ -212,6 +212,11 @@ fn fill_is_the_tilted_square_can_with_a_centered_band_and_a_hanging_drop() {
     // band's exact parallelism to the lid and the base is pinned by the
     // geometry test in draw/tools/tests.rs (the button-size skew the owner
     // spotted is rasterization AA, not geometry).
+    // The SEVENTH pass (owner request 2026-12-03): the band's shadow half
+    // (over the dark metal facet) goes DARKER blue; the drop hangs from
+    // the mouth's LEFT CORNER (left and a touch lower vs the old pour
+    // chord — the tip aimed at the outline's center at the corner); the
+    // handle grows 7.5 -> 8.25.
     // Rasterized at 96 px, not the 48 px convention: the drop's neck and
     // the handle strip are thin, and the probes need the pure palette
     // colors at full alpha to find.
@@ -247,42 +252,60 @@ fn fill_is_the_tilted_square_can_with_a_centered_band_and_a_hanging_drop() {
         has_color_in_box(&pm, (52, 58, 64), 10, (8.45, 7.03, 8.90, 7.48)),
         "the stroked lid edge missing"
     );
-    // The LABEL band, 1.5x thick and centered (t 3.625..7.975): liquid
-    // blue across the barrel's center on BOTH facets — the probes sit two
-    // units either side of the axis seam (s measured along the mouth edge
-    // from the left lip: 7.8 light, 3.8 dark).
+    // The LABEL band, 1.5x thick and centered (t 3.625..7.975), TWO-TONE
+    // since the seventh pass (s measured along the mouth edge from the
+    // left lip: the seam sits at s 5.8, the axis midpoint): the light
+    // liquid blue on the light facet (s 7.8, two units right of the
+    // seam)...
     assert!(
         has_color_in_box(&pm, (95, 168, 220), 6, (13.43, 10.64, 13.85, 11.06)),
         "the band's light-facet half missing"
     );
+    // ...and the darker shadow blue on the dark facet (s 3.8, left of the
+    // seam) — the owner's "darker on the shadow side".
     assert!(
-        has_color_in_box(&pm, (95, 168, 220), 6, (10.15, 12.94, 10.57, 13.36)),
-        "the band's dark-facet half missing"
+        has_color_in_box(&pm, (76, 136, 180), 6, (10.15, 12.94, 10.57, 13.36)),
+        "the band's shadow-facet half missing"
     );
-    // The 1.5x thickness: blue just inside BOTH chords — t 4.0 on the
-    // light half and t 7.5 on the dark one (the old 2.9 band stopped at t
-    // 4.35..7.25, so both probes would fail there).
+    // The split is TOTAL: no light blue survives on the shadow half, and
+    // no shadow blue leaks onto the light one (the same two boxes).
+    assert_eq!(
+        count_color_in_box(&pm, (95, 168, 220), 6, (10.15, 12.94, 10.57, 13.36)),
+        0,
+        "the light blue must not survive on the shadow half"
+    );
+    assert_eq!(
+        count_color_in_box(&pm, (76, 136, 180), 6, (13.43, 10.64, 13.85, 11.06)),
+        0,
+        "the shadow blue must not leak onto the light half"
+    );
+    // The 1.5x thickness: band color just inside BOTH chords — t 4.0 on
+    // the light half and t 7.5 on the shadow one (the old 2.9 band
+    // stopped at t 4.35..7.25, so both probes would fail there).
     assert!(
         has_color_in_box(&pm, (95, 168, 220), 6, (12.40, 9.17, 12.82, 9.59)),
         "the band must reach t 4.0 - the 1.5x thickness"
     );
     assert!(
-        has_color_in_box(&pm, (95, 168, 220), 6, (11.13, 14.33, 11.55, 14.75)),
+        has_color_in_box(&pm, (76, 136, 180), 6, (11.13, 14.33, 11.55, 14.75)),
         "the band must reach t 7.5 - the 1.5x thickness"
     );
-    // The band stays INSIDE its chords: no blue nearer the mouth than the
-    // upper one (t = 3.625; the probe sits at t = 3.15 on the light half,
-    // clear of the drop and the handle)...
+    // The band stays INSIDE its chords — BOTH blues checked in BOTH
+    // bound boxes. No blue nearer the mouth than the upper one (t =
+    // 3.625; the probe sits at t = 3.15 on the light half, clear of the
+    // drop and the handle)...
     assert_eq!(
-        count_color_in_box(&pm, (95, 168, 220), 6, (13.30, 7.50, 13.72, 7.92)),
+        count_color_in_box(&pm, (95, 168, 220), 6, (13.30, 7.50, 13.72, 7.92))
+            + count_color_in_box(&pm, (76, 136, 180), 6, (13.30, 7.50, 13.72, 7.92)),
         0,
         "the band must start at t 3.625 - no blue nearer the mouth"
     );
-    // ...and none nearer the base than the lower one (t = 7.975; the probe
-    // sits at t = 8.45 two units this side of the seam, clear of the
-    // drop's belly).
+    // ...and none nearer the base than the lower one (t = 7.975; the
+    // probe sits at t = 8.45 on the shadow half, clear of the drop's
+    // belly).
     assert_eq!(
-        count_color_in_box(&pm, (95, 168, 220), 6, (11.67, 15.11, 12.09, 15.53)),
+        count_color_in_box(&pm, (95, 168, 220), 6, (11.67, 15.11, 12.09, 15.53))
+            + count_color_in_box(&pm, (76, 136, 180), 6, (11.67, 15.11, 12.09, 15.53)),
         0,
         "the band must end at t 7.975 - no blue nearer the base"
     );
@@ -312,48 +335,60 @@ fn fill_is_the_tilted_square_can_with_a_centered_band_and_a_hanging_drop() {
         "the dark facet must be under the handle"
     );
     // ...and its tip stops SHORT of the icon's top edge (the little gap;
-    // the top ink reaches only to y ~1.76).
+    // the seventh pass grew the handle 7.5 -> 8.25 — the top ink reaches
+    // only to y ~1.05, still clear of y 0.90).
     assert_eq!(
-        count_color_in_box(&pm, (52, 58, 64), 40, (6.0, 0.20, 14.40, 1.55)),
+        count_color_in_box(&pm, (52, 58, 64), 40, (6.0, 0.20, 14.40, 0.90)),
         0,
         "the handle must stop short of the icon's top"
     );
-    // THE DROP (CANDIDATE 1's textbook teardrop, unchanged): the neck
-    // hangs from the pour chord at the lip...
+    // The growth is REAL: ink near the new top — a box the old 7.5
+    // handle's ink (top ~1.76) never reached.
     assert!(
-        has_color_in_box(&pm, (95, 168, 220), 6, (4.75, 10.45, 5.65, 11.20)),
-        "the drop's neck missing at the lip"
+        has_color_in_box(&pm, (52, 58, 64), 10, (12.80, 1.15, 13.20, 1.45)),
+        "the longer handle must reach y ~1.1..1.5"
+    );
+    // THE DROP (CANDIDATE 1's textbook teardrop): the neck hangs from the
+    // mouth's LEFT CORNER — the seventh pass moved it there (left and a
+    // touch lower vs the old pour chord; the tip aimed at the outline's
+    // center at the corner, so it tucks into the rim ink by
+    // construction)...
+    assert!(
+        has_color_in_box(&pm, (95, 168, 220), 6, (3.75, 10.72, 4.10, 11.15)),
+        "the drop's neck missing at the corner"
     );
     // ...and the round belly fills the lower left...
     assert!(
-        has_color_in_box(&pm, (95, 168, 220), 6, (3.60, 13.60, 6.80, 16.40)),
+        has_color_in_box(&pm, (95, 168, 220), 6, (3.20, 14.60, 4.80, 16.40)),
         "the drop's belly missing at the lower left"
     );
-    // ...drawn OVER everything: the can's lower-left edge crosses the belly
-    // at (6.49, 14.24) — the drop's paint must cover the edge's ink there.
+    // ...drawn OVER everything: the flank's ink runs under the belly's
+    // right flank around (5.9..6.1, 14.1..14.5) — the drop's paint must
+    // cover the ink there.
     assert_eq!(
-        count_color_in_box(&pm, (52, 58, 64), 40, (6.30, 14.05, 6.68, 14.43)),
+        count_color_in_box(&pm, (52, 58, 64), 40, (5.85, 14.10, 6.15, 14.45)),
         0,
         "the flank's ink must be under the drop (the drop paints LAST)"
     );
     assert!(
-        has_color_in_box(&pm, (95, 168, 220), 6, (6.30, 14.05, 6.68, 14.43)),
-        "the drop must paint over the flank crossing"
+        has_color_in_box(&pm, (95, 168, 220), 6, (5.85, 14.10, 6.15, 14.45)),
+        "the drop must paint over the flank ink"
     );
     // ...but its bottom stays ABOVE the can's lowest corner (b1 y 20.08) —
-    // the standing rule (the drop bottoms out at y 18.10).
+    // the standing rule (the drop bottoms out at y 18.58).
     assert_eq!(
-        count_color_in_box(&pm, (95, 168, 220), 6, (2.0, 18.55, 8.2, 19.95)),
+        count_color_in_box(&pm, (95, 168, 220), 6, (2.0, 18.75, 8.2, 19.95)),
         0,
         "the drop's bottom must not pass the can's lowest corner"
     );
-    // The FIFTH pass's drop is GONE: its oversized belly reached the icon's
-    // left edge (x 0.27); the teardrop is slimmer (left edge 2.22) — no
-    // blue out there anymore.
+    // The seventh pass moved the drop LEFT: the belly's left edge now
+    // sits at x ~1.02 — blue is EXPECTED just right of x 0.80, but never
+    // across it (the icon's left-margin guard; the fifth pass's
+    // oversized belly reached x 0.27).
     assert_eq!(
-        count_color_in_box(&pm, (95, 168, 220), 6, (0.60, 14.60, 1.90, 15.70)),
+        count_color_in_box(&pm, (95, 168, 220), 6, (0.0, 13.0, 0.80, 17.5)),
         0,
-        "the old oversized belly must be gone at the icon's left edge"
+        "the drop must keep the icon's left margin"
     );
     assert_eq!(
         count_color_in_box(&pm, (95, 168, 220), 6, (0.5, 20.3, 11.0, 23.5)),

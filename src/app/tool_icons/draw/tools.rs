@@ -371,8 +371,18 @@ pub(in crate::app::tool_icons) fn rasterize_tool_icon(
 /// label band grows the requested 1.5x, 2.9 -> 4.35, still centered on
 /// the barrel ([`label_band`] + its geometry test pin the band's exact
 /// parallelism to the lid and the base — the button-size skew the owner
-/// spotted is rasterization AA, not geometry).
+/// spotted is rasterization AA, not geometry). The seventh pass
+/// (owner request 2026-12-03) adds the finishing touches: the label's
+/// shadow half goes DARKER (the band splits along the barrel's own facet
+/// seam), the drop hangs from the mouth's left CORNER (the tip aimed at
+/// the outline's center there) and the handle grows a touch (7.5 ->
+/// 8.25).
 const FILL_LIQUID: Color32 = Color32::from_rgb(95, 168, 220); // the pipette's blue
+
+/// The label band's shadow-half blue: [`FILL_LIQUID`] scaled by the can's
+/// own facet ratio (168/178/188 -> 134/144/154 is ~0.80 per channel), so
+/// the band's shade step matches the metal's shade step.
+const FILL_LIQUID_SHADOW: Color32 = Color32::from_rgb(76, 136, 180);
 
 fn draw_fill(pm: &mut Pixmap, ts: Transform) {
     let tip = draw_fill_can(pm, ts, 10.0, 20.0);
@@ -407,18 +417,25 @@ fn label_band(
 /// The final can: the fifth pass's SQUARE (side 11.6; axis half = mouth
 /// half-width = 5.8) rotated CLOCKWISE a further `tilt_deg` (the fifth
 /// pass leaned the axis 45 deg off horizontal; 45 + tilt now), the bail
-/// handle carried along RIGIDLY (same 7.5 length = 1.3x the can's radius,
-/// same root 2.6 down the axis; `handle_lean_deg` = the fifth pass's 10
-/// deg plus the same tilt), and the label band a full 1.5x of the sixth
-/// pass's 2.9 — 4.35 wide, CENTERED on the barrel (t 3.625..7.975 about
-/// the axis midpoint 5.8, [`label_band`]; the drop may lap over the
-/// band's left end — the collision concern stayed dropped and the drop
-/// paints LAST). Everything else is the fifth pass's candidate 1
-/// verbatim: the two metal facets, the closed four-edge ink silhouette
-/// (no open lid, no ellipse), the 1.15-wide handle strip over the facets
-/// and the rim. Returns the drop's hang point: the pour chord's midpoint
-/// 1.25 along the lip from the left corner, tucked 0.3 past the rim line
-/// (no hairline gap against the ink).
+/// handle carried along RIGIDLY (the seventh pass's 8.25 length = 1.42x
+/// the can's radius, the same root 2.6 down the axis; `handle_lean_deg`
+/// = the fifth pass's 10 deg plus the same tilt), and the label band a
+/// full 1.5x of the sixth pass's 2.9 — 4.35 wide, CENTERED on the barrel
+/// (t 3.625..7.975 about the axis midpoint 5.8, [`label_band`]; the drop
+/// may lap over the band's left end — the collision concern stayed
+/// dropped and the drop paints LAST). Everything else is the fifth
+/// pass's candidate 1 verbatim: the two metal facets, the closed
+/// four-edge ink silhouette (no open lid, no ellipse), the 1.15-wide
+/// handle strip over the facets and the rim. The seventh pass (owner
+/// request 2026-12-03): the band's shadow HALF — the left one, over the
+/// dark metal facet — overpaints [`FILL_LIQUID_SHADOW`] (the split seam
+/// rides the axis line m -> base, exactly where the two facets meet;
+/// drawn over the full band, so the seam's AA blends blue into blue, no
+/// facet hairline through). Returns the drop's hang point: the mouth's
+/// LEFT CORNER ITSELF (owner request: "aim at the square's corner — the
+/// outline's center there") — the tip lands in the middle of the rim
+/// ink where the lid's and the flank's strokes meet, no hairline gap by
+/// construction.
 fn draw_fill_can(
     pm: &mut Pixmap,
     ts: Transform,
@@ -461,6 +478,14 @@ fn draw_fill_can(
     // silhouette stroke — the ink rim bounds the band's ends cleanly.
     let band = label_band(m1, m2, d, 5.8, 2.175);
     fill(pm, ts, &band, FILL_LIQUID);
+    // The SHADOW half (the seventh pass, owner request: the label darker
+    // on the shadow side): the band's left half — the one over the dark
+    // metal facet — overpaints the darker blue, the seam riding the axis
+    // line m -> base exactly where the two facets part. Over the FULL
+    // band, so the seam's anti-aliasing blends blue into blue — no facet
+    // hairline through the label.
+    let shadow_half = label_band(m1, m, d, 5.8, 2.175);
+    fill(pm, ts, &shadow_half, FILL_LIQUID_SHADOW);
 
     // The CLOSED silhouette: all four edges stroked alike (the lid reads
     // exactly like the base — the standing "no open lid, no ellipse" rule);
@@ -469,9 +494,11 @@ fn draw_fill_can(
 
     // The bail handle: ONE ink strip drawn over the facets and the rim
     // (it attaches to the VISIBLE wall, so nothing may paint over its
-    // root) — Variant 1's handle carried along with the can's turn.
+    // root) — Variant 1's handle carried along with the can's turn, the
+    // seventh pass growing it a touch (7.5 -> 8.25 = 1.42x the can's
+    // radius; the root and the lean stay).
     let lean = handle_lean_deg.to_radians();
-    let handle_len = 7.5;
+    let handle_len = 8.25;
     let root = add(m, d, 2.6);
     let handle_top = (
         root.0 + handle_len * lean.sin(),
@@ -479,10 +506,12 @@ fn draw_fill_can(
     );
     stroke(pm, ts, &[root, handle_top], false, INK, 1.15);
 
-    // The drop's hang point: the pour chord's midpoint just inside the left
-    // lip, tucked 0.3 past the rim (where the fourth pass's stream used to
-    // start — the fifth pass kept the anchor, so does the sixth).
-    add(add(m1, p, 1.25), d, 0.3)
+    // The drop's hang point: the mouth's left corner itself (the seventh
+    // pass, owner request: "move the pour point left and a bit lower —
+    // aim at the square's corner, at the outline's center"). The corner
+    // vertex IS the outline's centerline there: the tip lands in the
+    // middle of the rim ink, no hairline gap by construction.
+    m1
 }
 
 /// CANDIDATE 1's drop — the TEXTBOOK classic teardrop, drawn from scratch
@@ -494,7 +523,9 @@ fn draw_fill_can(
 /// on the circle's tangent there, so the join is smooth — no shoulder kink,
 /// the fifth pass's flaw, and the waist stays FULL — the neck may not pinch
 /// into a balloon-on-a-string). Filled LAST, over the facets, the rim, the
-/// band and the handle; the tip tucks into the rim ink.
+/// band and the handle; the tip lands at the hang point — the mouth's
+/// left corner, the middle of the rim ink (the seventh pass moved it
+/// there from the pour chord 1.25 along the lip).
 fn draw_drop_textbook(pm: &mut Pixmap, ts: Transform, tip: (f32, f32)) {
     let r = 2.9;
     let cy = 5.1; // belly center below the tip; the bottom lands 8.0 below
