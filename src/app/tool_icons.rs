@@ -17,6 +17,18 @@
 //! `CursorIcon` the frame also requests, which stays `Crosshair` for the
 //! Eyedropper.
 //!
+//! The icons reach the screen through [`paint_icon`] (owner request
+//! 2026-12-03, "the icons are blurry"): the quad is SNAPPED to the physical
+//! pixel grid at exactly the raster's pixel size. egui's tessellator passes
+//! image meshes through VERBATIM (only text and rect shapes are
+//! pixel-rounded), so an unsnapped quad lands on fractional physical
+//! pixels and the LINEAR sampler blends neighboring texels into every
+//! edge — the blur. egui's own `Image` widget solves the same problem for
+//! SVG (`Image::paint_at`: round the destination rect to the pixel grid,
+//! rasterize at exactly that many pixels); this module keeps the
+//! pre-rasterized atlas and adopts the recipe's CONTRACT — one texel maps
+//! onto one physical pixel, crisp at any scale.
+//!
 //! The Shape tool's settings panel reuses the SAME pipeline for its EIGHT
 //! button icons ([`ShapeIcon`], owner requests 2026-11-20): the atlas builds
 //! them in the same pass — ALL eight are fixed drawings (the two kind
@@ -420,6 +432,53 @@ pub(super) fn paint_debug_border(pm: &mut Pixmap) {
                 PremultipliedColorU8::from_rgba(c, c, c, 255).expect("opaque colors are valid");
         }
     }
+}
+
+/// Paints one atlas icon: the quad SNAPPED to the physical pixel grid at
+/// exactly the raster's pixel size (owner request 2026-12-03, "the icons
+/// are blurry"). The why: egui's tessellator passes image meshes through
+/// VERBATIM (`tessellator.rs`'s `Shape::Mesh` arm appends the mesh as-is —
+/// only text and rect shapes get pixel-rounded), so an unsnapped quad
+/// painted at a layout-derived fractional position lands BETWEEN physical
+/// pixels and the LINEAR sampler blends neighboring texels into every
+/// edge; a quad whose physical size is fractional (24 pt × 1.1 = 26.4 px)
+/// additionally stretches the `round(24 × 1.1)` = 26 px raster. egui's own
+/// `Image` widget solved the same problem for SVG (`Image::paint_at`:
+/// `rect.round_to_pixels(ppp)`, then rasterize at exactly
+/// `(ppp * rect.size()).round()` pixels — "important for getting crisp
+/// SVGs"); the atlas keeps the pre-rasterized [`ensure`] pass and adopts
+/// the recipe's CONTRACT: the quad's top-left rounds to an integral
+/// PHYSICAL pixel and its size rounds to the raster's own pixel count, so
+/// one texel maps onto one physical pixel (bilinear at 1:1 is an
+/// identity) — crisp at ANY scale, position absorbing at most half a
+/// physical pixel of rounding (the same snap every text run and rect
+/// shape already gets).
+pub(super) fn paint_icon(
+    painter: &egui::Painter,
+    texture: TextureId,
+    icon_rect: egui::Rect,
+    tint: Color32,
+) {
+    let ppp = painter.pixels_per_point();
+    painter.image(
+        texture,
+        snapped_icon_rect(icon_rect, ppp),
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0)),
+        tint,
+    );
+}
+
+/// The pure snap behind [`paint_icon`]: the quad's top-left corner rounds
+/// to an integral PHYSICAL pixel and the size rounds to integral physical
+/// pixels — the raster's own size (the SAME `(size_pt * ppp).round()`
+/// formula [`ensure`] rasterizes with, as long as the caller passes the
+/// icon's exact point size: [`ICON_PT`] for the button sets and
+/// [`TREE_ICON_PT`] for the tree sets). Pure so the tests can pin the
+/// contract at any scale.
+fn snapped_icon_rect(icon_rect: egui::Rect, ppp: f32) -> egui::Rect {
+    let min = icon_rect.min * ppp;
+    let size = icon_rect.size() * ppp;
+    egui::Rect::from_min_size(min.round() / ppp, size.round() / ppp)
 }
 
 /// The icon's TextureId for a tool, if the atlas is ready.

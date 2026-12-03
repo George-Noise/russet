@@ -413,12 +413,11 @@ pub(super) fn paint_graph(
                     Pos2::new(label_x, cy - tool_icons::TREE_ICON_PT / 2.0),
                     Vec2::splat(tool_icons::TREE_ICON_PT),
                 );
-                painter.image(
-                    texture,
-                    icon_rect,
-                    Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0)),
-                    Color32::WHITE,
-                );
+                // The quad snaps to the physical pixel grid at the raster's
+                // exact pixel size (owner request 2026-12-03 —
+                // `tool_icons::paint_icon`'s contract; the unsnapped quad
+                // blurred at fractional scales).
+                tool_icons::paint_icon(painter, texture, icon_rect, Color32::WHITE);
             }
             None => {
                 painter.text(

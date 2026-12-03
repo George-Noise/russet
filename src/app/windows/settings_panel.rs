@@ -152,18 +152,20 @@ pub(super) fn icon_button_state(
     painter.rect_filled(rect, 3.0, fill);
     painter.rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Inside);
     if let Some(id) = icon {
-        let uv = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1.0, 1.0));
-        // The icon is square; center it inside the padded button.
+        // The icon is square; center it inside the padded button. The quad
+        // snaps to the physical pixel grid at the raster's exact pixel size
+        // (owner request 2026-12-03 — `tool_icons::paint_icon`'s contract;
+        // the unsnapped quad blurred at fractional scales).
         let icon_rect = egui::Rect::from_center_size(
             rect.center(),
             egui::vec2(tool_icons::ICON_PT, tool_icons::ICON_PT),
         );
         // A disabled button grays its icon (the tint multiplies the
         // texture — the selection blue and the ink both dim).
-        painter.image(
+        tool_icons::paint_icon(
+            &painter,
             id,
             icon_rect,
-            uv,
             if enabled {
                 Color32::WHITE
             } else {

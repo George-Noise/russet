@@ -7,13 +7,13 @@
 //! diagnostic.
 
 use super::super::{
-    LINE_ICONS, PIPETTE_TIP, SHAPE_ICONS, TOOL_ANGLE, TOOL_INK, TOOLS, TREE_ICON_PT,
+    ICON_PT, LINE_ICONS, PIPETTE_TIP, SHAPE_ICONS, TOOL_ANGLE, TOOL_INK, TOOLS, TREE_ICON_PT,
     TREE_SHAPE_ICONS, cursor_bitmap, ensure, icon_transform, paint_debug_border,
-    rasterize_line_icon, rasterize_shape_icon, rasterize_tool_icon, tree_shape_texture_id,
-    tree_texture_id,
+    rasterize_line_icon, rasterize_shape_icon, rasterize_tool_icon, snapped_icon_rect,
+    tree_shape_texture_id, tree_texture_id,
 };
 use crate::tools::{ShapeKind, Tool};
-use eframe::egui::{Color32, Context, RawInput, TextureHandle, Theme, Visuals};
+use eframe::egui::{self, Color32, Context, RawInput, TextureHandle, Theme, Visuals};
 
 #[test]
 fn cursor_bitmap_is_straight_rgba_with_the_hotspot_at_the_pipette_tip() {
@@ -384,5 +384,59 @@ fn dump_dir() -> std::path::PathBuf {
             }
         }
         _ => std::path::PathBuf::from("/tmp/icon_dump"),
+    }
+}
+
+/// The crispness contract (owner request 2026-12-03, "the icons are
+/// blurry"): an icon quad through [`snapped_icon_rect`] lands on the
+/// physical pixel grid — an integral top-left PHYSICAL pixel — and measures
+/// EXACTLY the raster's pixel size, so one texel maps onto one physical
+/// pixel at ANY scale. The 1.1 scale is the discriminating one: 24 pt × 1.1
+/// = 26.4 px is fractional as BOTH a position and a size, and the unsnapped
+/// quad stretched the 26 px raster over 26.4 px (the reported blur); at
+/// 1.0 and 2.0 the sizes are integral already, so only the position
+/// snapping shows.
+#[test]
+fn an_icon_quad_snaps_to_the_physical_pixel_grid_at_the_raster_size() {
+    // A deliberately fractional layout rect: the centers egui's layout
+    // produces are arbitrary points.
+    let rect = egui::Rect::from_center_size(egui::pos2(10.37, 5.51), egui::vec2(ICON_PT, ICON_PT));
+    // The pre-fix quad at 1.1: 26.4 physical px over the 26 px raster.
+    assert!(
+        ((rect.size() * 1.1).x - 26.4).abs() < 1e-3,
+        "the discriminating scale's UNSNAPPED quad is fractional"
+    );
+    let ppps = [1.0, 1.1, 1.25, 1.5, 2.0];
+    for ppp in ppps {
+        for (size_pt, name) in [(ICON_PT, "button"), (TREE_ICON_PT, "tree")] {
+            let quad =
+                egui::Rect::from_center_size(egui::pos2(10.37, 5.51), egui::vec2(size_pt, size_pt));
+            let snapped = snapped_icon_rect(quad, ppp);
+            let min_px = snapped.min * ppp;
+            let size_px = snapped.size() * ppp;
+            let raster_px = (size_pt * ppp).round();
+            assert!(
+                (min_px.x - min_px.x.round()).abs() < 1e-3
+                    && (min_px.y - min_px.y.round()).abs() < 1e-3,
+                "the {name} icon's top-left must be an integral physical pixel \
+                 at ppp {ppp}, got {min_px:?}"
+            );
+            assert!(
+                (size_px.x - raster_px).abs() < 1e-3 && (size_px.y - raster_px).abs() < 1e-3,
+                "the {name} icon's quad must measure exactly the raster's \
+                 {raster_px} px at ppp {ppp}, got {size_px:?}"
+            );
+            // The snapping must not wander: the TOP-LEFT absorbs at most
+            // half a physical pixel of rounding, and the SIZE snaps to the
+            // raster's exact pixel count (a ≤ half-pixel delta), so the
+            // CENTER absorbs at most 0.5 + 0.5/2 = 0.75 physical pixels —
+            // the same leeway every text run and rect shape gets.
+            let shift = (quad.center() * ppp) - (snapped.center() * ppp);
+            assert!(
+                shift.x.abs() <= 0.75 + 1e-3 && shift.y.abs() <= 0.75 + 1e-3,
+                "the {name} icon's center must not drift past 0.75 physical \
+                 pixels at ppp {ppp}, got {shift:?}"
+            );
+        }
     }
 }
