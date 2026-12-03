@@ -361,42 +361,64 @@ pub(in crate::app::tool_icons) fn rasterize_tool_icon(
     Some(pm)
 }
 
-/// The Fill tool's icon (owner request 2026-12-02, SIXTH pass, on top of
-/// the fifth's candidate 1): the same square can with the liquid label
-/// band and the bail handle, now tilted a further 12 deg CLOCKWISE with
-/// the handle carried along rigidly, the band slightly wider and CENTERED
-/// on the barrel, and the drop drawn FROM SCRATCH — the fifth pass's drop
-/// read as a ball with a bump (its tip sat INSIDE the belly circle, 3.83
-/// below a 4.2 radius), so this pass builds a real classic teardrop
-/// instead: one concave cubic per flank leaving the tip near-vertical and
-/// arriving TANGENT to the round belly, tip clear of the circle. This tree
-/// ships CANDIDATE 1 of 3 (the textbook drop; height 8.0 = the old drop's,
-/// the one requested similarity); candidates 2 (the plumper emoji drop at
-/// a +10 deg tilt) and 3 (the straight tangent-flank drop at +15 deg) are
-/// parked as ready swap-ins in the agent workspace (the same round's
-/// `fill_round6_candidates_2_3.rs`).
+/// The Fill tool's icon (owner request 2026-12-02, the FINAL pass — the
+/// pick out of the sixth round's three candidates, no more clones): the
+/// square can with the liquid label band and the bail handle ride
+/// CANDIDATE 2's angles — the clockwise tilt eased back 12 -> 10 deg
+/// (the axis 55 deg off horizontal, the handle lean 20 deg, carried
+/// along rigidly); the drop is CANDIDATE 1's textbook teardrop (the
+/// owner's call — "there it is better"; the 8.0 height unchanged); the
+/// label band grows the requested 1.5x, 2.9 -> 4.35, still centered on
+/// the barrel ([`label_band`] + its geometry test pin the band's exact
+/// parallelism to the lid and the base — the button-size skew the owner
+/// spotted is rasterization AA, not geometry).
 const FILL_LIQUID: Color32 = Color32::from_rgb(95, 168, 220); // the pipette's blue
 
 fn draw_fill(pm: &mut Pixmap, ts: Transform) {
-    let tip = draw_fill_can(pm, ts, 12.0, 22.0);
+    let tip = draw_fill_can(pm, ts, 10.0, 20.0);
     draw_drop_textbook(pm, ts, tip);
 }
 
-/// The sixth-pass can shared by all three candidates: the fifth pass's
-/// SQUARE (side 11.6; axis half = mouth half-width = 5.8) rotated CLOCKWISE
-/// a further `tilt_deg` (the fifth pass leaned the axis 45 deg off
-/// horizontal; 45 + tilt now — the owner's "+10..+15 deg" turn), the bail
+/// The label band's four corners: the mouth edge's endpoints `m1`/`m2`
+/// translated `mid_t -+ half_t` down the axis `d`. PURE — the geometry
+/// test in this module's `tests` pins what the owner asked to recheck in
+/// the final pass: both band chords ARE the mouth edge translated along
+/// the axis, so their direction is the lid's (and the base's) own —
+/// exactly parallel for ANY axis; the ends run the axis itself (square,
+/// not sheared), and both chord midpoints land at `mid_t` (centered). A
+/// skew seen on the real 24 px button is anti-aliasing on the raw color
+/// boundary, not this math.
+fn label_band(
+    m1: (f32, f32),
+    m2: (f32, f32),
+    d: (f32, f32),
+    mid_t: f32,
+    half_t: f32,
+) -> [(f32, f32); 4] {
+    let at = |edge: (f32, f32), t: f32| (edge.0 + d.0 * t, edge.1 + d.1 * t);
+    [
+        at(m1, mid_t - half_t),
+        at(m2, mid_t - half_t),
+        at(m2, mid_t + half_t),
+        at(m1, mid_t + half_t),
+    ]
+}
+
+/// The final can: the fifth pass's SQUARE (side 11.6; axis half = mouth
+/// half-width = 5.8) rotated CLOCKWISE a further `tilt_deg` (the fifth
+/// pass leaned the axis 45 deg off horizontal; 45 + tilt now), the bail
 /// handle carried along RIGIDLY (same 7.5 length = 1.3x the can's radius,
-/// same root 2.6 down the axis; `handle_lean_deg` = the fifth pass's 10 deg
-/// plus the same tilt), and the label band slightly wider (2.2 -> 2.9) and
-/// CENTERED on the barrel (t 4.35..7.25 about the axis midpoint 5.8; the
-/// drop may lap over the band's left end — the owner dropped the collision
-/// concern in the fifth pass and the drop paints LAST). Everything else is
-/// the fifth pass's candidate 1 verbatim: the two metal facets, the closed
-/// four-edge ink silhouette (no open lid, no ellipse), the 1.15-wide handle
-/// strip over the facets and the rim. Returns the drop's hang point: the
-/// pour chord's midpoint 1.25 along the lip from the left corner, tucked
-/// 0.3 past the rim line (no hairline gap against the ink).
+/// same root 2.6 down the axis; `handle_lean_deg` = the fifth pass's 10
+/// deg plus the same tilt), and the label band a full 1.5x of the sixth
+/// pass's 2.9 — 4.35 wide, CENTERED on the barrel (t 3.625..7.975 about
+/// the axis midpoint 5.8, [`label_band`]; the drop may lap over the
+/// band's left end — the collision concern stayed dropped and the drop
+/// paints LAST). Everything else is the fifth pass's candidate 1
+/// verbatim: the two metal facets, the closed four-edge ink silhouette
+/// (no open lid, no ellipse), the 1.15-wide handle strip over the facets
+/// and the rim. Returns the drop's hang point: the pour chord's midpoint
+/// 1.25 along the lip from the left corner, tucked 0.3 past the rim line
+/// (no hairline gap against the ink).
 fn draw_fill_can(
     pm: &mut Pixmap,
     ts: Transform,
@@ -432,17 +454,12 @@ fn draw_fill_can(
     fill(pm, ts, &[m, m2, b2, base], Color32::from_rgb(168, 178, 188));
     fill(pm, ts, &[m1, m, base, b1], Color32::from_rgb(134, 144, 154));
 
-    // THE LABEL BAND (the sixth pass: slightly wider AND centered): one
-    // liquid-blue strip wrapping the barrel about the axis midpoint — a
-    // chord pair perpendicular to the axis, full width between the two
-    // silhouette edges. Drawn over the facets, under the silhouette stroke
-    // — the ink rim bounds the band's ends cleanly.
-    let band = [
-        add(m1, d, 4.35),
-        add(m2, d, 4.35),
-        add(m2, d, 7.25),
-        add(m1, d, 7.25),
-    ];
+    // THE LABEL BAND (the final pass: the requested 1.5x, still
+    // centered): one liquid-blue strip wrapping the barrel about the axis
+    // midpoint — a chord pair perpendicular to the axis, full width
+    // between the two silhouette edges. Drawn over the facets, under the
+    // silhouette stroke — the ink rim bounds the band's ends cleanly.
+    let band = label_band(m1, m2, d, 5.8, 2.175);
     fill(pm, ts, &band, FILL_LIQUID);
 
     // The CLOSED silhouette: all four edges stroked alike (the lid reads
@@ -507,3 +524,6 @@ fn draw_drop_textbook(pm: &mut Pixmap, ts: Transform, tip: (f32, f32)) {
     drop.extend(left[1..left.len() - 1].iter().rev().copied());
     fill(pm, ts, &drop, FILL_LIQUID);
 }
+
+#[cfg(test)]
+mod tests;

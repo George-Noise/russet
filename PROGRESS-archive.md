@@ -1,5 +1,41 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-02 — `Fix:` the fill icon's fourth pass — the standalone teardrop back, the bail handle re-rooted on the wall (owner request)
+
+- **What:** the owner's verdict on the third pass ("not good enough yet"):
+  the drop was RUINED by fusing it with the jet — "like the previous
+  iteration, only bigger; leave the stream up to the drop as is; a
+  collision doesn't matter — draw the drop LAST and it covers the stream's
+  flaws" — and the handle was made wrong — "it must not reach the can's
+  top; it is too short — a touch longer than the can's radius (half the
+  top/bottom edge's length); and it must be drawn over everything, because
+  it attaches to the VISIBLE part of the wall". The redraw: the pour
+  UNTOUCHED; the second-pass standalone teardrop back (the pointed top
+  hanging from the jet's end, two tangent-joined quad tapers a side, the
+  full circular belly arc, belly 2.8), filled AFTER the jet, its tip
+  tucked 0.35 into the jet's end chord, its bottom (20.7) ABOVE the can's
+  lowest corner (b1 y 20.98 — the new rule); the bail strip's root moved
+  ONTO the wall (2.0 down the axis — a ~1.4 facet gap to the rim's ink),
+  5.1 -> 6.2 long (radius 5.8 + 0.4), still 10 degrees up-and-right, drawn
+  LAST over facets/rim/jet/drop. V88 amended (the fourth-pass look).
+- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
+  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
+  place: the drop/tip/belly/bottom-rule probes, the wall-root + the
+  strip-over-facets z-order probes, the top-gap box re-aimed; 96 px),
+  `DEBTS-verification.md` (V88 amended), `PROGRESS.md`.
+- **Verified:** iterated on REAL raster dumps (256/24/16 px, light+dark,
+  zoom crops of the handle root and the drop/corner clearance; the
+  geometry pre-checked numerically — the tangents, the gaps, the bottom
+  rule). FULL gate `bash scripts/verify.sh` ALL GREEN (25 s, hot):
+  rules.sh HARD-green, fmt clean, clippy `-D warnings` (default + mcp +
+  fill-bench), 420 tests green (± `--features mcp`). No wasm check —
+  pure drawing code, no web-facing path.
+- **Owner-checks:** V88 amended (the icon's look, native or web — now
+  judging the FOURTH pass: the standalone big teardrop, the wall-rooted
+  longer handle over everything). Open: V88, V87, V86, V85 (the 4 newest
+  of 8 open).
+- **Commit title:** `Fix: the fill icon's standalone teardrop and the wall-rooted bail handle`
+
 ### 2026-12-02 — `Fix:` the fill icon's third pass — the closed lid, the bail handle, the bigger can, the doubled drop (owner request)
 
 - **What:** the owner's verdict on the second pass ("significantly better,

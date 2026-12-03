@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the fill icon's FINAL pass — the owner's pick applied (variant 2's +10 deg can, variant 1's drop), the band 1.5x thick, the parallelism pinned by a geometry test (owner request 2026-12-02) | done — full gate green (421 tests); the fill test rewritten in place (96 px probes); +1 geometry test | the owner judged the sixth round's sheet and picked variant 2, so `draw_fill` now calls `draw_fill_can(.., 10.0, 20.0)` — candidate 2's clockwise tilt (the axis 55 deg off horizontal, the handle lean 20 deg, carried rigidly) — keeping candidate 1's textbook drop unchanged; the band grows the requested 1.5x, 2.9 -> 4.35, still centered (t 3.625..7.975 about the axis midpoint 5.8) via the new pure `label_band` helper; the owner's skew suspicion RE-CHECKED: both band chords are the mouth edge translated along the axis, so the band is EXACTLY parallel to the lid and the base for any axis (cross-products pinned < 1e-4 by the NEW `draw/tools/tests.rs`), the 24 px wobble is rasterization AA; the parked sixth-pass candidates retire — no more clones, this is the final one; V88 resolved (the pick is made), V89 born |
 | Extra: the fill icon's sixth pass — the clockwise re-tilt, the centered band, the drop from scratch; 3 candidates for the pick (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place (96 px probes) | on top of fifth-pass candidate 1 (the owner's pick): the can+handle rotated CLOCKWISE a further +12 deg (the axis 57 deg off horizontal, the handle lean 22 deg — candidate 1's values); the band 2.2 -> 2.9 and CENTERED (t 4.35..7.25 about the axis midpoint 5.8); the fifth pass's drop deleted (its tip sat INSIDE the belly circle — a ball with a bump) and a classic teardrop drawn FROM SCRATCH, 8.0 tall (the old drop's height), the tip CLEAR of the 2.9 belly — one gently concave cubic per flank arriving tangent at the +-30 deg shoulders, via the new `cubic_pts` primitive. Candidates: 1 textbook (+12) ships, 2 plump (+10) and 3 tangent (+15) parked as ready swap-ins in the agent workspace; V88 amended |
 | Extra: the fill icon's fourth pass — the standalone teardrop back, the wall-rooted bail handle (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place (96 px probes) | the owner's verdict on the third pass: the fused jet+drop RUINED the drop ("like the previous iteration, only bigger; the stream stays as is; draw the drop LAST — it covers the stream's flaws") and the handle was wrong ("not reaching the can's top; a touch longer than the radius = half the top/bottom edge's length; drawn over everything — it attaches to the VISIBLE wall"). The redraw: the pour untouched; the second-pass standalone teardrop back at the doubled belly (2.8) — the pointed top hanging from the jet's end (the tip tucked 0.35 into the jet's end chord), two tangent-joined quad tapers a side, the full circular belly arc — filled AFTER the jet; the drop's bottom (20.7) ABOVE the can's lowest corner (b1 y 20.98 — the new rule); the bail strip re-rooted ON the wall (2.0 down the axis, a ~1.4 facet gap to the rim's ink), 5.1 -> 6.2 (radius 5.8 + 0.4), 10 degrees up-and-right, drawn LAST over facets/rim/jet/drop; V88 amended (the fourth-pass look) |
 | Extra: the fill icon becomes the classic tilted paint-bucket pour (owner request 2026-12-02) | done — full gate green; the fill test rewritten in place | the upright pail + the four-corner diamond drop replaced by the classic old-Microsoft-Paint / Paint.NET composition: the pail TILTED 45 degrees (a rotated rectangle, mouth toward the lower left, a floating bail handle over the base side), the paint pouring from the lip toward the LOWER LEFT — the owner's right-to-left rule — into a flat unoutlined puddle; the angular drop gone entirely (the owner left the droplet's fate open — a rounded-teardrop variant is a prepared one-edit swap); the stream and puddle are flat paint, the palette keeps the set's colors; new `ellipse_pts` point-grid primitive; V88 born (the owner judges the look) |
@@ -55,7 +56,7 @@
 | Extra: eframe `persistence` compiled in — saving deliberately NOTHING (owner 2026-11-23) | done — gates + wasm check + two headless storage probes green | the owner asked to enable the framework's persistence while saving as little as possible and to VERIFY what it writes: the feature is ON (Cargo.toml; the lock gains `ron`/`enumn`/`typeid` — three small pure-Rust crates), BOTH automatic channels OFF — `persist_window: false` (main.rs) and `App::persist_egui_memory() -> false` + an explicit empty `App::save` (app.rs, the future home of the first real persisted setting, e.g. the Mouse4/5 opt-in); the measured out-of-the-box content (what we just avoided): with the feature alone a 35-s headless session with a stroke wrote a 5 115-byte `app.ron` — the key `"window"` (OS-window geometry + scale factor) and the key `"egui"` (the WHOLE egui Memory: every floating-window position/pivot/z-order, collapse states, per-widget resize/scroll state, the theme preference, the input options); the shipped config: two 35-s sessions with strokes left the data dir EMPTY (only the startup-created folder remains — `~/.local/share/russet` / `%APPDATA%\Russet\data`, the feature's one unavoidable side effect); the restart probe shows the default layout unchanged; the web lane writes nothing to localStorage (the only writes are gated by the same two switches — eframe web source); +2 pinned tests (`app/tests.rs`: save_writes_nothing over a recording Storage, persist_egui_memory_is_off); docs: SPEC §1 persistence-policy paragraph, AGENTS.md quirk, mouse_side.rs doc; V74 born |
 | Extra: only the Mouse4/Mouse5 choice persists + the Settings window (owner 2026-11-23) | done — gates + driver + the NEW storage probe green | the owner's two orders: "only the Mouse4/Mouse5 choice should persist" and a Settings item in the top panel opening a settings window with the choices described, the ONE dropdown with three options (ask / use / don't use — the wording ours, the meaning his). The mode is now the THREE-way persisted `MouseSideMode` (Ask = the startup default, Always, Never): the modal's Yes/No settle it PERMANENTLY (Yes → Always, No → Never), the ✕ still decides nothing, the dropdown re-opens the question at any time and closes an open modal when leaving Ask; a settled choice lands in the Tool Log. The NEW menu-bar menu **Settings** (after Theme, before Help — Help stays LAST, §3.1) carries ONE item "Settings…" opening the Settings window (SPEC §3.14, the About-window pattern: centered, non-resizable, ✕ + Close close it) — the strong setting label, the ComboBox dropdown (Ask every session / Use for Undo / Redo / Don't use), the CURRENT choice's live description + "The choice is saved between sessions."; new child module `app/settings_window.rs`. The storage (§1 policy): `App::save` writes EXACTLY ONE key `settings/mouse_side_buttons` = the plain string "always"/"never" (no serde — eframe does not re-export it; the zero-dependency hand encoding); choosing Ask back REMOVES the key and only when present (eframe's `remove_string` dirties the file unconditionally, `set_string` only on a value change), so an undecided user keeps a byte-empty storage — NO app.ron at all; `persist_window`/`persist_egui_memory` stay OFF; a missing/corrupt value loads as Ask; eframe calls `save` on its 30-s autosave (which fires from a FRAME — an idle app never saves) and at exit. +15 tests (mouse_side 12→21 split by topic into tests/{machine,persistence,app_routing}.rs per the 300-line guard; NEW app/settings_window/tests.rs ×3 — render + hidden + the log-once; app/tests.rs 2→5 — the save-hook writes exactly the one key, the Ask reset removes it, the startup load applies it); the NEW probe `scripts/gui_settings_check.sh` PASS (A: Yes → the autosave + the exit save write exactly one key "always"; B: restart undoes without re-asking; C: No → "never"; D: both buttons inert on Never; E: an untouched AND an unanswered-killed session write NOTHING; F: the Settings window opens); the visual driver ALL SCENARIOS GREEN; docs: SPEC §1/§3.1/§3.9/§3.14, AGENTS.md (quirk + module map), Cargo.toml comment; V75 born, V73 amended |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 420 green (± `--features mcp`) — 2026-12-02, the fill icon's fourth pass.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 421 green (± `--features mcp`) — 2026-12-02, the fill icon's final pass.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -63,7 +64,35 @@
   open HUMAN checks live in DEBTS-verification.md, open functional debts in
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
-## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-02, a fifteenth time: the two oldest live entries — the fill icon's third and second passes — moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-02, a sixteenth time: the fill icon's fourth-pass entry moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+
+### 2026-12-02 — `Fix:` the fill icon's final pass — variant 2's can, variant 1's drop, the 1.5x band, the parallelism pinned (owner request)
+
+- **What:** the owner's pick applied, no more clones: `draw_fill` calls
+  `draw_fill_can(.., 10.0, 20.0)` — candidate 2's clockwise tilt (the axis
+  55 deg off horizontal, the handle lean 20 deg, carried rigidly) — with
+  candidate 1's textbook drop kept (his call: "there it is better"). The
+  band grows the requested 1.5x: 2.9 -> 4.35, still centered (t
+  3.625..7.975 about the axis midpoint 5.8), built by the new pure
+  `label_band` helper. His skew suspicion re-checked twice: the NEW
+  geometry test (NEW `src/app/tool_icons/draw/tools/tests.rs`) pins the
+  band EXACTLY parallel to the lid and the base for any axis (both chords
+  are the mouth edge translated along the axis; cross-products < 1e-4;
+  square ends; centered midpoints; width exactly 4.35 — the durable fact's
+  canonical home is the `label_band` doc), and the re-derived 96 px probes
+  confirm the real placement. The 24 px button's perceived skew is
+  rasterization AA on the raw color boundary — geometry carries none.
+- **Files:** `src/app/tool_icons/draw/tools.rs` (final `draw_fill`,
+  `label_band`, the `tests` child declaration), NEW
+  `src/app/tool_icons/draw/tools/tests.rs` (+1 test),
+  `src/app/tool_icons/tests/drawings.rs` (the fill probes re-derived).
+- **Verified:** rules.sh HARD-green; `cargo fmt --check` clean; verify.sh
+  ALL GATES GREEN (clippy -D warnings default + mcp + fill-bench, 421
+  tests green) — 25 s hot; the icons_dump render (256 px + 24 px)
+  eyeballed, the PNG sheet in the reply.
+- **Owner-checks:** V89 born (the final look — his call); V88 resolved
+  (the pick is made).
+- **Commit title:** `Fix: the fill icon's final pass — variant 2's can, variant 1's drop, the 1.5x band, the parallelism pinned`
 
 ### 2026-12-02 — `Fix:` the fill icon's sixth pass — the clockwise re-tilt, the centered band, the drop from scratch (owner request; 3 candidates)
 
@@ -158,39 +187,3 @@
   + the classic drop; plus the PICK among candidates 1/2/3). Open: V88,
   V87, V86, V85 (the 4 newest of 8 open).
 - **Commit title:** `Fix: the fill icon's square can, label band, longer handle and classic drop`
-
-### 2026-12-02 — `Fix:` the fill icon's fourth pass — the standalone teardrop back, the bail handle re-rooted on the wall (owner request)
-
-- **What:** the owner's verdict on the third pass ("not good enough yet"):
-  the drop was RUINED by fusing it with the jet — "like the previous
-  iteration, only bigger; leave the stream up to the drop as is; a
-  collision doesn't matter — draw the drop LAST and it covers the stream's
-  flaws" — and the handle was made wrong — "it must not reach the can's
-  top; it is too short — a touch longer than the can's radius (half the
-  top/bottom edge's length); and it must be drawn over everything, because
-  it attaches to the VISIBLE part of the wall". The redraw: the pour
-  UNTOUCHED; the second-pass standalone teardrop back (the pointed top
-  hanging from the jet's end, two tangent-joined quad tapers a side, the
-  full circular belly arc, belly 2.8), filled AFTER the jet, its tip
-  tucked 0.35 into the jet's end chord, its bottom (20.7) ABOVE the can's
-  lowest corner (b1 y 20.98 — the new rule); the bail strip's root moved
-  ONTO the wall (2.0 down the axis — a ~1.4 facet gap to the rim's ink),
-  5.1 -> 6.2 long (radius 5.8 + 0.4), still 10 degrees up-and-right, drawn
-  LAST over facets/rim/jet/drop. V88 amended (the fourth-pass look).
-- **Files:** `src/app/tool_icons/draw/tools.rs` (`draw_fill` rewritten),
-  `src/app/tool_icons/tests/drawings.rs` (the fill test rewritten in
-  place: the drop/tip/belly/bottom-rule probes, the wall-root + the
-  strip-over-facets z-order probes, the top-gap box re-aimed; 96 px),
-  `DEBTS-verification.md` (V88 amended), `PROGRESS.md`.
-- **Verified:** iterated on REAL raster dumps (256/24/16 px, light+dark,
-  zoom crops of the handle root and the drop/corner clearance; the
-  geometry pre-checked numerically — the tangents, the gaps, the bottom
-  rule). FULL gate `bash scripts/verify.sh` ALL GREEN (25 s, hot):
-  rules.sh HARD-green, fmt clean, clippy `-D warnings` (default + mcp +
-  fill-bench), 420 tests green (± `--features mcp`). No wasm check —
-  pure drawing code, no web-facing path.
-- **Owner-checks:** V88 amended (the icon's look, native or web — now
-  judging the FOURTH pass: the standalone big teardrop, the wall-rooted
-  longer handle over everything). Open: V88, V87, V86, V85 (the 4 newest
-  of 8 open).
-- **Commit title:** `Fix: the fill icon's standalone teardrop and the wall-rooted bail handle`
