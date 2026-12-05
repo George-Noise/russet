@@ -68,8 +68,11 @@ impl StrokeWet {
     /// `clip` mask confines the composite (the gesture's selection
     /// snapshot) — masked-out pixels are never written, so they stay
     /// byte-identical to the base. Returns the recomposited region
-    /// (`None` when empty); recompositing the same region twice is
-    /// idempotent — the math always restarts from the base.
+    /// (`None` when empty or when NOT A SINGLE pixel was written — the
+    /// no-op contract, owner request 2026-12-05: the gesture commit
+    /// records no history node for a no-write gesture); recompositing the
+    /// same region twice is idempotent — the math always restarts from
+    /// the base.
     pub fn composite_region(
         &self,
         layer: &mut Pixmap,
@@ -111,6 +114,12 @@ impl StrokeWet {
         let scratch = self.scratch.pixels();
         let base = self.base.pixels();
         let pixels = layer.pixels_mut();
+        // The no-op contract (owner request 2026-12-05): a region whose
+        // every pixel is masked out or uncovered writes NOTHING and
+        // reports so — the gesture commit records no history node (the
+        // region can still intersect the mask's tight bounds with the
+        // ink sitting entirely outside the mask).
+        let mut wrote = false;
         for py in y0..y1 {
             for px in x0..x1 {
                 // The selection confines the composite (owner request
@@ -139,6 +148,7 @@ impl StrokeWet {
                         fade(dst.alpha()),
                     ) {
                         pixels[idx] = out;
+                        wrote = true;
                     }
                 } else {
                     // src-over of the stroke color at α·s, ONCE, over the
@@ -157,9 +167,13 @@ impl StrokeWet {
                         mix(eff, dst.alpha()),
                     ) {
                         pixels[idx] = out;
+                        wrote = true;
                     }
                 }
             }
+        }
+        if !wrote {
+            return None;
         }
         Some(clipped)
     }

@@ -171,9 +171,13 @@ impl App {
             self.composite_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
             self.sync_texture(dirty.x, dirty.y, dirty.w, dirty.h);
             self.dirty = true;
+            // The no-op gesture rule (owner request 2026-12-05): the node
+            // and its Tool Log row ride the WRITE — an anchor fully
+            // outside the canvas, or every glyph pixel masked out by the
+            // selection, commits nothing.
+            self.record_active_action(crate::history_tree::ActionKind::Text, state.color, None);
+            self.action_log.push("Text");
         }
-        self.record_active_action(crate::history_tree::ActionKind::Text, state.color, None);
-        self.action_log.push("Text");
     }
 
     /// Discards any pending text entry (canvas reset, tool switch…).
@@ -230,3 +234,6 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

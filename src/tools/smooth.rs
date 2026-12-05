@@ -279,6 +279,11 @@ pub fn rasterize_smooth_pieces(
         ];
         let (pw, ph) = (pixmap.width() as i64, pixmap.height() as i64);
         let pixels = pixmap.pixels_mut();
+        // The no-op contract (owner request 2026-12-05): a stroke whose
+        // every plot is clipped away (fully masked out by the selection;
+        // fully off-canvas pieces never reach this loop) writes NOTHING
+        // and reports so — the gesture commit records no history node.
+        let mut wrote = false;
         let mut pen = trail.pen;
         let mut last_pixel = trail.last_pixel;
         {
@@ -295,6 +300,9 @@ pub fn rasterize_smooth_pieces(
                     return;
                 }
                 blend_pixel(pixels, pw, ph, x, y, src);
+                if x >= 0 && y >= 0 && x < pw && y < ph {
+                    wrote = true;
+                }
                 last_pixel = Some((x, y));
             };
             for piece in pieces {
@@ -328,6 +336,9 @@ pub fn rasterize_smooth_pieces(
         }
         trail.pen = pen;
         trail.last_pixel = last_pixel;
+        if !wrote {
+            return None;
+        }
         return Some(dirty);
     }
 

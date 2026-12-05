@@ -3,7 +3,10 @@
 //! polyline commit ([`finish_polyline`]) — the only places a preview
 //! gesture writes the canvas (through the tools' rasterizers, so an active
 //! selection clips these commits too) and records history. Methods on
-//! [`App`]; the input FSM stayed in the parent.
+//! [`App`]; the input FSM stayed in the parent. A commit that writes NO
+//! pixel (owner request 2026-12-05 — a drag fully outside the canvas or
+//! fully outside the selection) records no history node and no Tool Log
+//! row either (the no-op gesture rule, [`super::super::input`]).
 
 use eframe::egui::{Color32, Pos2};
 
@@ -41,13 +44,16 @@ impl App {
                     color,
                     clip,
                 );
+                // The no-op gesture rule (owner request 2026-12-05): the
+                // node and its Tool Log row ride the WRITE — a drag that
+                // rasterized nothing records nothing.
                 if let Some(dirty) = dirty {
                     self.composite_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
                     self.sync_texture(dirty.x, dirty.y, dirty.w, dirty.h);
                     self.dirty = true;
+                    self.record_active_action(ActionKind::Line, color, None);
+                    self.action_log.push("Line");
                 }
-                self.record_active_action(ActionKind::Line, color, None);
-                self.action_log.push("Line");
             }
             DragKind::Shape(shape_kind) => {
                 let label = match shape_kind {
@@ -75,14 +81,16 @@ impl App {
                     outline_pos,
                     clip,
                 );
+                // The no-op gesture rule (owner request 2026-12-05): same
+                // as the Line arm — the node rides the write.
                 if let Some(dirty) = dirty {
                     self.composite_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
                     self.sync_texture(dirty.x, dirty.y, dirty.w, dirty.h);
                     self.dirty = true;
+                    let (color, color2) = shape_record_colors(outline, fill, self.tools.primary);
+                    self.record_active_action(ActionKind::Shape(shape_kind), color, color2);
+                    self.action_log.push(label);
                 }
-                let (color, color2) = shape_record_colors(outline, fill, self.tools.primary);
-                self.record_active_action(ActionKind::Shape(shape_kind), color, color2);
-                self.action_log.push(label);
             }
         }
     }
@@ -112,12 +120,14 @@ impl App {
             color,
             clip.as_ref(),
         );
+        // The no-op gesture rule (owner request 2026-12-05): the node and
+        // its Tool Log row ride the WRITE.
         if let Some(dirty) = dirty {
             self.composite_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
             self.sync_texture(dirty.x, dirty.y, dirty.w, dirty.h);
             self.dirty = true;
+            self.record_active_action(ActionKind::Line, color, None);
+            self.action_log.push("Curve");
         }
-        self.record_active_action(ActionKind::Line, color, None);
-        self.action_log.push("Curve");
     }
 }

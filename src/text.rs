@@ -116,6 +116,15 @@ pub fn rasterize_text(
                     {
                         continue;
                     }
+                    // Off-canvas glyph pixels write nothing (blend_pixel
+                    // no-ops them) and extend no dirty rect — an anchor
+                    // fully outside the canvas commits NOTHING (the no-op
+                    // contract, owner request 2026-12-05); tracking them
+                    // would also run the bbox arithmetic past the canvas
+                    // and produce a garbage rect.
+                    if dx < 0 || dy < 0 || dx >= pw || dy >= ph {
+                        continue;
+                    }
                     blend_pixel(pixels, pw, ph, dx, dy, src_px);
                     if dx < min_x {
                         min_x = dx;

@@ -414,7 +414,10 @@ impl App {
     /// (the layer's second and last write — the drag itself painted
     /// nothing), refresh that region, translate the selection, and record
     /// ONE move node with the post-move layer (the pixels already sit at
-    /// the final position).
+    /// the final position). A ZERO-OFFSET release (owner request
+    /// 2026-12-05 — a plain click inside the selection that never dragged)
+    /// stamps the lift right back — a byte-identical canvas — and records
+    /// no node and no Tool Log row.
     fn commit_move(&mut self, offset: (i64, i64)) {
         let state = std::mem::replace(&mut self.select_gesture, SelectGesture::None);
         let SelectGesture::MoveDrag {
@@ -449,8 +452,10 @@ impl App {
         // `contains` (the move hit test) and `translate` work on the ops,
         // not the derived views.
         self.selection.clip_to_canvas(width, height);
-        self.record_active_action(ActionKind::Move, Color32::WHITE, None);
-        self.action_log.push("Selection moved");
+        if offset != (0, 0) {
+            self.record_active_action(ActionKind::Move, Color32::WHITE, None);
+            self.action_log.push("Selection moved");
+        }
     }
 
     /// Drops the pending gesture, restoring a lifted move (the ONLY

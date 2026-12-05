@@ -19,6 +19,17 @@
 //! is GATED by the selection — a click outside an active selection never
 //! fires (`fill_click_inside_selection`).
 //!
+//! THE NO-OP GESTURE RULE (owner request 2026-12-05, generalized from
+//! the fill's guard): a gesture that writes NO pixel of the active layer
+//! records no history node and no Tool Log row — a stray press outside
+//! the canvas, a stroke or drag fully outside the canvas or fully
+//! outside the selection. The paint primitives report their writes
+//! honestly (`None` on a no-write rasterization) and the commits gate
+//! the node on them ([`Self::commit_stroke_gesture`] via the
+//! `stroke_painted` flag; the preview commits in [`super::preview`];
+//! the Text commit in [`super::text_tool`]; the zero-offset move release
+//! in [`super::selection`]).
+//!
 //! Tool-bound gestures (Line/Curve/Shape/Text) live in [`super::preview`]
 //! and [`super::text_tool`]; the per-frame dispatch happens in the
 //! orchestrator's `draw_canvas` ([`super`]). Split off `app.rs` by the
@@ -502,6 +513,7 @@ impl App {
             self.stroke_clip.as_ref(),
         );
         if let Some(dirty) = dirty {
+            self.stroke_painted = true;
             self.composite_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
             self.sync_texture(dirty.x, dirty.y, dirty.w, dirty.h);
             self.dirty = true;
@@ -555,6 +567,7 @@ impl App {
             wet.composite_region(layer, dirty, color, erase, self.stroke_clip.as_ref())
         };
         if let Some(region) = region {
+            self.stroke_painted = true;
             self.composite_dirty(region.x, region.y, region.w, region.h);
             self.sync_texture(region.x, region.y, region.w, region.h);
             self.dirty = true;
@@ -591,6 +604,7 @@ impl App {
             self.stroke_clip.as_ref(),
         );
         if let Some(dirty) = dirty {
+            self.stroke_painted = true;
             self.composite_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
             self.sync_texture(dirty.x, dirty.y, dirty.w, dirty.h);
             self.dirty = true;
@@ -655,14 +669,25 @@ impl App {
     /// touch session paints nothing until every finger has lifted (the
     /// multi-touch takeover in [`Self::touch_takeover`] never gets here:
     /// it discards the in-flight stroke and reverts to the baseline — a
-    /// zoom/pan attempt records no node at all).
+    /// zoom/pan attempt records no node at all). A gesture that wrote NO
+    /// pixel (owner request 2026-12-05 — a stray press outside the
+    /// canvas, a stroke fully outside the selection) records no node and
+    /// no Tool Log row either.
     pub(super) fn commit_stroke_gesture(&mut self) {
         if self.is_stroking {
             // The smoothing window holds a closing piece; rasterize it
             // BEFORE the snapshot so the recorded canvas carries the whole
             // stroke.
             self.flush_stroke_close();
-            if let Some(color) = self.stroke_paint.take() {
+            // The no-op gesture (owner request 2026-12-05): a press or
+            // stroke that wrote NO pixel — a stray click outside the
+            // canvas, a stroke fully outside the selection — records no
+            // node and no Tool Log row. The paint tails set
+            // `stroke_painted` only when their rasterizer reported a
+            // write; the closing piece above had its chance to set it.
+            if self.stroke_painted
+                && let Some(color) = self.stroke_paint.take()
+            {
                 // One gesture = one node of ONE tool — the tool frozen at
                 // stroke start, not whatever a hotkey switched to mid-drag
                 // (the pixels were painted with the frozen tool's wet
@@ -758,6 +783,7 @@ impl App {
         self.stroke_button = None;
         self.stroke_tool = None;
         self.stroke_wet = None;
+        self.stroke_painted = false;
     }
 
     pub(super) fn handle_stroke(

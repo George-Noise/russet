@@ -275,6 +275,13 @@ pub struct App {
     /// at the frame joints. `None` for the pencil (the trail's dedupe is
     /// its translucency guard) and outside gestures.
     stroke_wet: Option<StrokeWet>,
+    /// Whether the freehand gesture in flight WROTE at least one pixel of
+    /// the active layer (owner request 2026-12-05: a gesture that changes
+    /// nothing — a stray press outside the canvas, a stroke fully outside
+    /// the selection — records no history node and no Tool Log row). Set
+    /// by the paint tails when their rasterizer reports a write, consumed
+    /// by the release's commit, cleared with the gesture state.
+    stroke_painted: bool,
     /// §3.11 placement state of the four floating windows (owner request
     /// 2026-11-11 added the Tool Log/Layers pair); the Tools one also carries
     /// the one-shot §3.2 first-open vertical ratio (40%/60%).
@@ -515,6 +522,7 @@ impl App {
             stroke_paint: None,
             stroke_tool: None,
             stroke_wet: None,
+            stroke_painted: false,
             // The first-open gaps are DROPPED gaps (owner bug fix 2026-11-17:
             // a never-dragged window had free axes, so its first-open gaps
             // scaled with the free space and drifted off the magnet

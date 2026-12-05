@@ -466,3 +466,28 @@ fn select_all_replaces_the_previous_selection() {
         "a fresh Select All heals the subtract hole — a REPLACE, not an add"
     );
 }
+
+#[test]
+fn a_click_inside_the_selection_without_a_drag_records_no_move_node() {
+    let mut app = app_with_square();
+    let head_before = app.layers.head();
+    let log_before = app.action_log.items().len();
+
+    // A plain click inside the selection (owner request 2026-12-05): the
+    // press lifts the pixels and the zero-offset release stamps them
+    // right back — byte-identical canvas, so no node and no Tool Log row.
+    app.start_move(pos2(15.0, 15.0));
+    app.commit_move((0, 0));
+
+    assert_eq!(alpha_at(&app, 15, 15), 255, "the lift is stamped back");
+    assert_eq!(
+        app.layers.head(),
+        head_before,
+        "nothing moved: no move node"
+    );
+    assert_eq!(
+        app.action_log.items().len(),
+        log_before,
+        "no Tool Log row either"
+    );
+}

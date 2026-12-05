@@ -88,7 +88,11 @@ fn draw_in_batches(
     let mut trail = PencilTrail::starting_from(pencil_pixel(press));
     for (i, chunk) in pieces.chunks(batch).enumerate() {
         let is_last = (i + 1) * batch >= pieces.len();
-        rasterize_smooth_pieces(
+        // A chunk whose every plot is a dedupe duplicate (or clipped away)
+        // writes NOTHING and reports `None` (the no-op contract, owner
+        // request 2026-12-05) — the trail state advanced regardless, which
+        // is all the batching-identity property needs.
+        let _ = rasterize_smooth_pieces(
             &mut pixmap,
             Tool::Pencil,
             1.0,
@@ -97,8 +101,7 @@ fn draw_in_batches(
             &mut trail,
             if is_last { Some(release) } else { None },
             None,
-        )
-        .expect("chunk rasterizes");
+        );
     }
     plotted_pencil_pixels(&pixmap)
 }

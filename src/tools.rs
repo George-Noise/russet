@@ -273,6 +273,12 @@ pub(crate) fn paint_clipped(
     }
 }
 
+/// Rasterizes one segment of a freehand stroke. The PENCIL paints its
+/// classic 1 px Bresenham trail (the brush/eraser route through the wet
+/// layer in `tools/wet.rs`). Returns the dirty rect, or `None` when the
+/// segment wrote NOTHING — fully off-canvas, or fully masked out by the
+/// selection (the no-op contract, owner request 2026-12-05: the gesture
+/// commit records no history node for a no-write gesture).
 pub fn draw_segment(
     pixmap: &mut Pixmap,
     tool: Tool,
@@ -322,6 +328,11 @@ pub fn draw_segment(
         let pw = pixmap.width() as i64;
         let ph = pixmap.height() as i64;
         let pixels = pixmap.pixels_mut();
+        // The no-op contract (owner request 2026-12-05): a segment whose
+        // every plot is clipped away (fully off-canvas, fully masked out)
+        // writes NOTHING and reports so — the gesture commit records no
+        // history node for it.
+        let mut wrote = false;
         bresenham_line(
             from.x.round() as i64,
             from.y.round() as i64,
@@ -351,8 +362,12 @@ pub fn draw_segment(
                 )
                 .unwrap_or(dst);
                 pixels[(y * pw + x) as usize] = out;
+                wrote = true;
             },
         );
+        if !wrote {
+            return None;
+        }
         return Some(DirtyRect {
             x: x0,
             y: y0,

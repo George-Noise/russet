@@ -276,6 +276,12 @@ fn a_tap_release_commits_the_in_flight_stroke_as_a_node() {
     app.stroke_paint = Some(Color32::BLACK);
     app.stroke_tool = Some(Tool::Pencil);
     app.stroke_smooth = SmoothStroke::new(Pos2::new(10.0, 10.0));
+    // The tap's press dot: the real press pass paints it and its paint
+    // tail sets the write flag (input.rs's private `paint_segment` — not
+    // reachable here, and visibility is never widened for a test). The
+    // no-op-gesture gate (owner request 2026-12-05) keys the commit on a
+    // WRITE — the arm-state alone records nothing.
+    app.stroke_painted = true;
 
     let before = app.layers.layer_nodes(0).expect("layer 0 exists").len();
 

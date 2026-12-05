@@ -466,3 +466,98 @@ fn a_shape_commit_confines_to_the_selection() {
         "the outline's left half paints"
     );
 }
+
+#[test]
+fn a_line_commit_fully_outside_the_canvas_records_no_node() {
+    let mut app = App::new_headless();
+    let head_before = app.layers.head();
+    let log_before = app.action_log.items().len();
+    app.commit_drag(
+        DragKind::Line,
+        pos2(-40.0, -40.0),
+        pos2(-10.0, -10.0),
+        Some(Color32::BLACK),
+        None,
+        2.0,
+        ShapeOutline::Center,
+        false,
+        None,
+    );
+    assert_eq!(
+        app.layers.head(),
+        head_before,
+        "nothing written: no node (owner request 2026-12-05)"
+    );
+    assert_eq!(
+        app.action_log.items().len(),
+        log_before,
+        "no Tool Log row either"
+    );
+}
+
+#[test]
+fn a_line_commit_on_the_canvas_still_records_its_node() {
+    let mut app = App::new_headless();
+    let head_before = app.layers.head();
+    let log_before = app.action_log.items().len();
+    app.commit_drag(
+        DragKind::Line,
+        pos2(6.0, 20.0),
+        pos2(34.0, 20.0),
+        Some(Color32::BLACK),
+        None,
+        2.0,
+        ShapeOutline::Center,
+        false,
+        None,
+    );
+    assert_ne!(app.layers.head(), head_before, "the line records its node");
+    assert_eq!(
+        app.action_log
+            .items()
+            .last()
+            .expect("the commit logs")
+            .label,
+        "Line",
+        "the Tool Log row rides the node"
+    );
+    assert_eq!(log_before + 1, app.action_log.items().len());
+}
+
+#[test]
+fn a_shape_commit_fully_masked_out_records_no_node() {
+    let mut app = App::new_headless();
+    let mask = left_half_clip(&app);
+    let head_before = app.layers.head();
+    let before = app
+        .layers
+        .active()
+        .pixmap()
+        .pixel(40, 10)
+        .expect("in bounds");
+    app.commit_drag(
+        DragKind::Shape(ShapeKind::Rectangle),
+        pos2(30.0, 4.0),
+        pos2(60.0, 30.0),
+        Some(Color32::BLACK),
+        None,
+        2.0,
+        ShapeOutline::Center,
+        false,
+        Some(&mask),
+    );
+    assert_eq!(
+        app.layers.head(),
+        head_before,
+        "the mask covers none of the shape: no node"
+    );
+    assert_eq!(
+        app.layers
+            .active()
+            .pixmap()
+            .pixel(40, 10)
+            .expect("in bounds"),
+        before,
+        "outside the selection the canvas stays untouched",
+    );
+}

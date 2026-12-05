@@ -1,5 +1,42 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-03 — `Fix:` the icon quads snap to the physical pixel grid — the fractional-scale blur gone (owner request)
+
+- **What:** egui's tessellator rounds TEXT and rect shapes to the physical pixel grid but
+  passes IMAGE MESHES (`painter.image`) through VERBATIM (`tessellator.rs`: `Shape::Mesh`
+  appends as-is) — the icon quads painted at layout-derived fractional points landed
+  BETWEEN physical pixels and the LINEAR sampler blended neighboring texels into every
+  edge; a fractional quad SIZE (24 pt × ppp 1.1 = 26.4 px over the 26 px raster)
+  additionally resampled the whole picture: the reported blur. egui's own cure for SVG
+  was studied in the installed 0.37 sources and adapted: `Image::paint_at` rounds the
+  destination rect (`rect.round_to_pixels(ppp)`) and rasterizes at EXACTLY
+  `(ppp × rect.size()).round()` pixels ("important for getting crisp SVGs"; the
+  egui_extras SVG loader renders through resvg at precisely the requested pixel size).
+  The atlas KEEPS its pre-rasterized `ensure` pass and adopts the contract: the new
+  `tool_icons::paint_icon` snaps the quad's top-left to an integral PHYSICAL pixel and
+  its size to the raster's own pixel count — one texel per pixel at any scale (bilinear
+  at 1:1 is an identity), ≤0.75 px center drift. Both icon paint sites ride it (the
+  buttons' `icon_button_state`, the tree's row painter); the canvas/checker quads are
+  untouched (their zoom sampling machinery is deliberate, not an icon concern). The
+  durable fact moved to `docs/agents/egui-quirks.md` (image meshes never rounded; plus
+  the two headless-test traps found on the way: fresh areas paint nothing on the first
+  pass, and `Area::fade_in` defaults ON — the mesh tint reads mid-fade gray).
+- **Files:** `src/app/tool_icons.rs` (`paint_icon` + `snapped_icon_rect` + the module doc),
+  `src/app/windows/settings_panel.rs`, `src/app/tree_window/paint.rs`, the tests
+  (`tool_icons/tests/atlas.rs`, `windows/tests/icon_snap.rs` NEW topic,
+  `windows/tests.rs`, `tree_window/paint/tests.rs`), `docs/agents/egui-quirks.md`,
+  `DEBTS-verification.md`, this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 30 s (427 tests — was 424,
+  +3; `--features mcp` green). All three new tests proven RED on the unsnapped
+  implementation (checked live, then the snap restored). The GUI probes on the same
+  binary under Xvfb: `visual_driver.py` ALL SCENARIOS GREEN; `gui_tree_icon_check.sh`
+  PROBE PASS (the 2026-11-21 and the 2026-12-03 windows); a 1.25× smoke
+  (`WINIT_X11_SCALE_FACTOR=1.25 --atlas-test`) screenshot-inspected: crisp 1 px
+  speckle rings, sharp emblems, no layout damage.
+- **Owner-checks:** V92 born (the crispness on the owner's Windows at HIS scaling —
+  DEBTS-verification.md).
+- **Commit title:** `Fix: the icon quads snap to the physical pixel grid — the blur is gone`
+
 ### 2026-12-03 — `Feat:` the history tree's icon rows gain the fill, the shapes, the line and the text (owner request)
 
 - **What:** the History Tree rows draw icons for the owner's five (on top of the 2026-11-21
