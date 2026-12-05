@@ -1,5 +1,97 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-03 — `Feat:` the history tree's icon rows gain the fill, the shapes, the line and the text (owner request)
+
+- **What:** the History Tree rows draw icons for the owner's five (on top of the 2026-11-21
+  pencil/brush/eraser set — nothing else in the tree touched): the FILL, LINE and TEXT rows
+  draw their TOOLS' emblems (already in the tree atlas), and each SHAPE row draws the DRAWN
+  KIND's preview — the gray square for a rectangle commit, the gray circle for an ellipse.
+  To tell the two apart a shape commit now RECORDS its kind: `ActionKind::Shape(ShapeKind)`
+  (the resize/crop payload pattern; the label and the MCP dump keep the "shape" word). The
+  tree atlas gains exactly two textures — the Shape panel's kind-button drawings
+  (`ShapeIcon::Rectangle`/`Ellipse`) rasterized at `TREE_ICON_PT` in the same `ensure` pass
+  (`TREE_SHAPE_ICONS`, `tree_shape_texture_id`); `row_icon` returns the new private
+  `RowIcon` (Tool | Shape kind), the word stays the fallback.
+- **Files:** `src/history_tree.rs`, `src/app/preview/commit.rs`, `src/app/tool_icons.rs`,
+  `src/app/tree_window/paint.rs`, the tests (`paint/tests.rs`, `tool_icons/tests/atlas.rs`,
+  `history_tree/tests.rs`, `layers/tests.rs`), `scripts/gui_tree_icon_check.sh` (the probe
+  grew the five gestures: fill click, line drag, shape rect drag, the panel blob-scan +
+  Ellipse kind click + ellipse drag, text type-and-Enter; + pixel windows for the liquid
+  blue, the gray-160 previews and the ink strokes), `SPEC.md` §3.6 row format,
+  `DEBTS-verification.md`, this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 34 s (fmt; clippy -D warnings;
+  424 tests green — was 423, +2 new -1 rewritten; `--features mcp` green). The GUI probe on
+  the same binary under Xvfb: `bash scripts/gui_tree_icon_check.sh target/debug/russet` —
+  PROBE PASS (rails/gold/pink as before; the new rows' fill_blue=19, gray160=100, ink64=326;
+  the tree screenshot inspected by eye: all ten rows draw the right picture).
+- **Owner-checks:** V91 born (the five rows' look — DEBTS-verification.md). In the SAME
+  edit: V90, V89, V87, V86 closed as owner-verified in chat ("Я проверил V87, V89, V90, V86").
+- **Commit title:** `Feat: the history tree's icon rows gain the fill, the shapes, the line and the text`
+
+
+### 2026-12-02 — `Fix:` the fill icon's final pass — variant 2's can, variant 1's drop, the 1.5x band, the parallelism pinned (owner request)
+
+- **What:** the owner's pick applied, no more clones: `draw_fill` calls
+  `draw_fill_can(.., 10.0, 20.0)` — candidate 2's clockwise tilt (the axis
+  55 deg off horizontal, the handle lean 20 deg, carried rigidly) — with
+  candidate 1's textbook drop kept (his call: "there it is better"). The
+  band grows the requested 1.5x: 2.9 -> 4.35, still centered (t
+  3.625..7.975 about the axis midpoint 5.8), built by the new pure
+  `label_band` helper. His skew suspicion re-checked twice: the NEW
+  geometry test (NEW `src/app/tool_icons/draw/tools/tests.rs`) pins the
+  band EXACTLY parallel to the lid and the base for any axis (both chords
+  are the mouth edge translated along the axis; cross-products < 1e-4;
+  square ends; centered midpoints; width exactly 4.35 — the durable fact's
+  canonical home is the `label_band` doc), and the re-derived 96 px probes
+  confirm the real placement. The 24 px button's perceived skew is
+  rasterization AA on the raw color boundary — geometry carries none.
+- **Files:** `src/app/tool_icons/draw/tools.rs` (final `draw_fill`,
+  `label_band`, the `tests` child declaration), NEW
+  `src/app/tool_icons/draw/tools/tests.rs` (+1 test),
+  `src/app/tool_icons/tests/drawings.rs` (the fill probes re-derived).
+- **Verified:** rules.sh HARD-green; `cargo fmt --check` clean; verify.sh
+  ALL GATES GREEN (clippy -D warnings default + mcp + fill-bench, 421
+  tests green) — 25 s hot; the icons_dump render (256 px + 24 px)
+  eyeballed, the PNG sheet in the reply.
+- **Owner-checks:** V89 born (the final look — his call); V88 resolved
+  (the pick is made).
+- **Commit title:** `Fix: the fill icon's final pass — variant 2's can, variant 1's drop, the 1.5x band, the parallelism pinned`
+
+### 2026-12-03 — `Fix:` the fill icon's seventh pass — the two-tone label, the corner drop, the longer handle (owner request)
+
+- **What:** the owner's three tweaks on the shipped final look, no clones:
+  (1) the band's SHADOW half (the left one, over the dark metal facet)
+  overpaints the new `FILL_LIQUID_SHADOW` — the light blue scaled by the
+  facets' own ~0.80 ratio (95/168/220 -> 76/136/180) — the split seam on
+  the axis line m -> base where the facets part, drawn OVER the full band
+  so the seam's AA blends blue into blue (no facet hairline through);
+  (2) the drop's hang point = the mouth's LEFT CORNER itself (the old
+  pour chord's midpoint 1.25 along the lip / 0.3 past the rim is gone):
+  left 1.20 and lower 0.47, the tip aimed "at the square's corner, at the
+  outline's center" — the corner vertex IS the outline's centerline, so
+  the tip tucks into the rim ink with no hairline gap by construction;
+  the belly's left edge lands at x 1.02 (the fifth-pass oversized-belly
+  guard re-pinned as an x-0.80 left-margin probe); (3) the bail handle
+  7.5 -> 8.25 = 1.42x the can's radius (the root 2.6 and the lean 20 deg
+  stay; the top ink reaches y ~1.05, still short of the top edge — the
+  gap probe re-pinned at 0.90 and a new top-presence probe pins the
+  growth). +2 geometry tests (`draw/tools/tests.rs`: the halves split
+  GAP-FREE along the axis and tile the full band exactly; the hang point
+  lands on the corner, left of and below the old anchor); the 96 px fill
+  probe rewritten in place (the two-tone boxes + the total-split absence
+  checks, the corner neck, the flank crossing at (5.9..6.1, 14.1..14.5)).
+- **Files:** `src/app/tool_icons/draw/tools.rs` (the shadow half, the
+  corner hang point, the handle length), `src/app/tool_icons/draw/tools/
+  tests.rs` (+2), `src/app/tool_icons/tests/drawings.rs` (the fill
+  probes re-derived; the test renamed for the two-tone band).
+- **Verified:** rules.sh HARD-green; `cargo fmt --check` clean; verify.sh
+  ALL GATES GREEN (clippy -D warnings default + mcp + fill-bench, 423
+  tests green) — 92 s hot; the renders at 16/24/32/48/96/256 px eyeballed:
+  the two-tone reads at the 24 px button, the drop pours out of the
+  corner ink with no gap, the preview sheet in the reply.
+- **Owner-checks:** V90 born (the seventh pass's look — his call).
+- **Commit title:** `Fix: the fill icon's seventh pass — the two-tone label, the corner drop, the longer handle`
+
 ### 2026-12-02 — `Fix:` the fill icon's fifth pass — the square can, the label band, the longer handle, the classic drop (owner request; 3 candidates)
 
 - **What:** the owner's fifth-pass requests (translated from his chat

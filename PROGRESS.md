@@ -11,6 +11,9 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the asset folder is renamed to assets/made-without-ai/ (the owner's verbatim pick); V92/V91/V85/V81 verified, V8 closed by decision, the lingering verified rows leave the open table (V32 stays as its anchor note requires) | done — rules.sh HARD-green; delivery byte-compares green; cargo gates NOT run (the owner's standing order for the asset/docs rounds) | the drawing lives at `assets/made-without-ai/icon.svg` (bytes untouched, sha256 b3b50c6e…); the ask convention drops age flags (AGENTS.md "Debts" rule 2 amended); V93 carries the name sign-off incl. the verbatim-typo flag |
+| Extra: the icon drawing moves into assets/hand-drawn/ — the folder name carries the human-authorship marker, the round-1 README is dropped (owner correction: only the ICON is hand-made, not everything under assets/) | done — rules.sh HARD-green; delivery byte-compares green; the cargo gates NOT run (the owner's standing no-build/no-test order for the asset rounds — the diff carries no Rust/Cargo/web content) | the drawing now lives at `assets/hand-drawn/icon.svg` (byte-identical, sha256 b3b50c6e…); the folder name itself states the provenance, so no README rides next to it (the owner's preference); V93 amended to the new path + the naming decision |
+| Extra: the owner's hand-drawn app-icon SVG lands in assets/ (asset-only round — no code, no build, no tests on the owner's order) | done — rules.sh HARD-green; delivery byte-compares green; the cargo gates deliberately NOT run (the owner's no-build/no-test round — the diff carries no Rust/Cargo/web content) | the owner's 512×512 Inkscape drawing shipped BYTE-IDENTICAL as `assets/icon.svg` (sha256 b3b50c6e…; the future APPLICATION icon — nothing consumes it yet, the wiring is a later task); the NEW top-level `assets/` dir (the AGENTS.md no-new-top-level-dirs rule — the owner's sign-off pending) carries `assets/README.md` — the durable provenance marker: the image is HAND-DRAWN BY THE OWNER, a human, NOT AI-generated; V93 born |
 | Extra: the icon quads snap to the physical pixel grid — the fractional-scale blur fixed (owner request 2026-12-03) | done — full gate green (427 tests); +3 tests (the pure snap contract, the button-mesh integration, the tree-row-mesh integration), RED-before-fix proven live; both GUI probes + a 1.25× smoke green | egui's tessellator rounds TEXT and RECT shapes but passes IMAGE MESHES through VERBATIM — the icon quads landed on layout-derived fractional physical pixels and the LINEAR sampler blended neighboring texels into every edge (plus a fractional quad SIZE — 24 pt × 1.1 = 26.4 px over the 26 px raster — resampled the whole picture): the owner's blur. egui's own SVG cure studied in the installed sources (`Image::paint_at`: `rect.round_to_pixels(ppp)`, then rasterize at EXACTLY `(ppp × rect.size()).round()` pixels — "important for getting crisp SVGs"; the egui_extras loader renders through resvg at precisely the requested pixel size) and ADAPTED to the pre-rasterized atlas: the new `tool_icons::paint_icon` snaps the quad's top-left to an integral PHYSICAL pixel and its size to the raster's own pixel count — one texel per pixel at ANY scale, ≤0.75 px center drift; both icon paint sites (the buttons, the tree rows) ride it, the canvas/checker quads untouched (their zoom machinery is deliberate). The quirk lands in `docs/agents/egui-quirks.md`; V92 born |
 | Extra: the history tree's icon rows gain the fill, the shapes (square/circle by the DRAWN kind), the line and the text (owner request 2026-12-03) | done — full gate green (424 tests); +2 tests (the row-icon mapping table, the tree shape-pair atlas test); the GUI probe extended and green | a shape commit now RECORDS its kind (`ActionKind::Shape(ShapeKind)` — the payload pattern, the Tool Log's Rectangle/Ellipse distinction already carried), so a shape row draws the DRAWN KIND's preview; the tree atlas grows exactly TWO textures — the Shape panel's kind-button drawings rasterized at `TREE_ICON_PT` in the same `ensure` pass (`TREE_SHAPE_ICONS` + `tree_shape_texture_id`); the fill/line/text rows take the tools' OWN emblems already in the atlas; `row_icon` returns the new `RowIcon` (Tool | Shape) and the word stays the fallback; V90/V89/V87/V86 closed as owner-verified in chat; V91 born |
 | Extra: the fill icon's SEVENTH pass — the two-tone label (the shadow half darker), the drop at the mouth's left corner, the handle 7.5 -> 8.25 (owner request 2026-12-03) | done — full gate green (423 tests); the 96 px fill probes re-derived; +2 geometry tests | the band's shadow half (over the dark facet) overpaints the new `FILL_LIQUID_SHADOW` 76/136/180 — the light blue scaled by the facets' own ~0.80 ratio — the seam riding the axis line m -> base exactly where the facets part, drawn OVER the full band so the seam's AA blends blue into blue (no facet hairline; gap-free split pinned by a new geometry test); the drop's hang point = the mouth's LEFT CORNER m1 — left 1.20 / lower 0.47 vs the old pour chord ("aim at the square's corner, at the outline's center" — the tip sits in the middle of the rim ink by construction), the belly's left edge now x 1.02 (the icon's left-margin guard re-pinned at 0.80); the bail handle 7.5 -> 8.25 = 1.42x the can's radius (the root 2.6 and the lean 20 deg unchanged; the top ink y ~1.05, still short of the icon's top); V90 born |
@@ -67,7 +70,86 @@
   open HUMAN checks live in DEBTS-verification.md, open functional debts in
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
-## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-03, an eighteenth time: the fill icon's sixth-pass entry moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+## Log — newest first. Insert a new entry directly under this heading. (Compacted 2026-12-04, a twentieth time: the history-tree icon-rows entry and the fill icon's final-pass entry moved verbatim to PROGRESS-archive.md; the newest 3 stay.)
+
+### 2026-12-04 — `Assets:` the folder is renamed to assets/made-without-ai/ (the owner's verbatim pick); four checks verified, V8 closed
+
+- **What:** the owner picked the folder name himself — `assets/made-without-ai/`, applied
+  VERBATIM as he typed it; the reply flags that "whithout" reads as a typo of "without" — a
+  one-word rename to `made-without-ai` is ready on his word. Verified items land: V92 (crisp
+  icons at fractional scaling), V91 (history tree's extended icon rows), V85 (BMP + pinch/
+  rotation pass), V81 (span-scanline fill) — verified 2026-12-04 via chat, rows leave the open
+  table for the Resolved list. V8 (MCP on Windows) is CLOSED by owner decision: he will neither
+  check nor use it (MCP stays an agent-side development convenience). Housekeeping in the same
+  edit: the already-verified rows that lingered in the open table (V67-V75, V26/V28/V29/V31,
+  V33-V35, V37, V40) moved to the Resolved list with their recorded dates — V32 STAYS (its row's
+  note: kept as an anchor row), V30 stays parked, V84/V80/V66/V46 stay open. The ask convention
+  changed (owner decision): NO staleness flags or age commentary in asks — AGENTS.md "Debts"
+  rule 2 amended in place.
+- **Files:** `assets/made-without-ai/icon.svg` (renamed, untouched bytes),
+  `DEBTS-verification.md` (V93 amended; V92/V91/V85/V81 + V8 + the lingering verified rows ->
+  Resolved), `AGENTS.md` (Debts rule 2: no age flags in the ask), this file.
+- **Verified:** `bash scripts/rules.sh` — HARD RULES GREEN (grep-level). NO cargo/build/test
+  command ran — the owner's standing order for these rounds stands; the verification stamp keeps
+  its 2026-12-03 state on purpose. Delivery: `bash scripts/deliver.sh a8582a4` — the base is the
+  PRE-EDIT tree snapshot (= the round-2 delivered state; the owner still has NOT committed), both
+  byte-compares MATCH, sizes + sha256 in the reply.
+- **Owner-checks:** V93 (amended) — approve the final folder name (verbatim `made-without-ai`
+  vs the corrected `made-without-ai`) + the no-README decision, and eyeball the shipped SVG once.
+- **Commit title:** `Assets: the asset folder is renamed to made-without-ai, verified checks move to Resolved, V8 closed`
+
+### 2026-12-04 — `Assets:` the icon drawing moves into assets/hand-drawn/ — the folder name carries the marker, the README is dropped
+
+- **What:** the owner corrected the round-1 scope: only THE ICON is hand-made — the
+  "everything under assets/ is owner-drawn" claim was the agent's invention, not his
+  words. The drawing moves `assets/icon.svg` -> `assets/hand-drawn/icon.svg`
+  (byte-identical, sha256 b3b50c6e…), and the round-1 `assets/README.md` is DELETED per
+  the owner's preference: a folder NAMED hand-drawn carries the human-authorship marker
+  itself — no prose needed next to the file. The durable record (what the asset is, who
+  made it, when, the no-redraw rule) lives HERE and in V93 — PROGRESS.md being the
+  git-history substitute. Name alternatives offered in chat: `human-made`, `human-drawn`,
+  `owner-drawn`, `handmade`.
+- **Files:** `assets/hand-drawn/icon.svg` (the moved, untouched drawing), `assets/README.md`
+  (DELETED — superseded by the folder name), `DEBTS-verification.md` (V93 amended to the new
+  path + the naming decision), `DEBTS-functional.md` (F22 moved to the Paid list — paid
+  2026-11-23 but lingering open, rule 6), `PROBLEMS.md` (friction entry: round-1's truncated
+  mandatory reads), `PROGRESS-archive.md` (the two oldest Log entries moved verbatim — this
+  file's compaction), this file.
+- **Verified:** `bash scripts/rules.sh` — HARD RULES GREEN (grep-level). NO cargo/build/test
+  command ran — the owner's standing order for these rounds (nothing gets built or tested;
+  the diff carries no Rust/Cargo/web content); the verification stamp keeps its 2026-12-03
+  state on purpose. Delivery: `bash scripts/deliver.sh b0df7ce` — the base is the PRE-EDIT
+  tree snapshot (write-tree + a throwaway commit; the owner has NOT committed round 1, so
+  the patch stacks on his uncommitted tree byte-matching round-1's russet.zip); both
+  byte-compares MATCH, sizes + sha256 in the reply.
+- **Owner-checks:** V93 (amended) — approve the `assets/hand-drawn/` name + the no-README
+  decision, and eyeball the shipped SVG once (DEBTS-verification.md).
+- **Commit title:** `Assets: the icon drawing moves into assets/hand-drawn/, the README marker is dropped`
+
+### 2026-12-04 — `Assets:` the owner's hand-drawn app-icon SVG lands in assets/ (asset-only round)
+
+- **What:** the owner's 512×512 Inkscape drawing (uploaded as drawing.zip) added to the
+  repo BYTE-IDENTICAL as `assets/icon.svg` — the future APPLICATION icon; no code
+  consumes it and none was written (the owner's explicit scope for this round: no build,
+  no tests, no icon-wiring code — that is a later task). The NEW top-level `assets/`
+  directory carries `assets/README.md`, the durable provenance marker the owner asked
+  for: the image is HAND-DRAWN BY THE OWNER — a human drawing, NOT AI-generated — and no
+  tooling may regenerate or redraw it (any edit to these files is the owner's own hand
+  edit). The directory itself is born PENDING the owner's sign-off (the AGENTS.md
+  no-new-top-level-dirs rule) — V93.
+- **Files:** `assets/icon.svg` (NEW, byte-identical, sha256 b3b50c6e…),
+  `assets/README.md` (NEW, the human-authorship marker), `DEBTS-verification.md` (V93
+  born), `PROGRESS-archive.md` (the seventh-pass entry moved verbatim — this file's
+  compaction), this file.
+- **Verified:** `bash scripts/rules.sh` — HARD RULES GREEN (grep-level). NO cargo/build/
+  test command ran, on the OWNER'S explicit order for this round (nothing gets built and
+  nothing gets tested; the diff carries no Rust/Cargo/web content, so the cargo gates
+  have nothing to see); the verification stamp below keeps its 2026-12-03 state on
+  purpose. Delivery: `bash scripts/deliver.sh origin/master` — both byte-compares MATCH,
+  sizes + sha256 printed in the reply (base a44a133).
+- **Owner-checks:** V93 born — approve the NEW top-level `assets/` directory and the
+  `assets/README.md` wording (DEBTS-verification.md).
+- **Commit title:** `Assets: the owner's hand-drawn icon SVG lands in assets/`
 
 ### 2026-12-03 — `Fix:` the icon quads snap to the physical pixel grid — the fractional-scale blur gone (owner request)
 
@@ -106,96 +188,4 @@
   DEBTS-verification.md).
 - **Commit title:** `Fix: the icon quads snap to the physical pixel grid — the blur is gone`
 
-
-### 2026-12-03 — `Feat:` the history tree's icon rows gain the fill, the shapes, the line and the text (owner request)
-
-- **What:** the History Tree rows draw icons for the owner's five (on top of the 2026-11-21
-  pencil/brush/eraser set — nothing else in the tree touched): the FILL, LINE and TEXT rows
-  draw their TOOLS' emblems (already in the tree atlas), and each SHAPE row draws the DRAWN
-  KIND's preview — the gray square for a rectangle commit, the gray circle for an ellipse.
-  To tell the two apart a shape commit now RECORDS its kind: `ActionKind::Shape(ShapeKind)`
-  (the resize/crop payload pattern; the label and the MCP dump keep the "shape" word). The
-  tree atlas gains exactly two textures — the Shape panel's kind-button drawings
-  (`ShapeIcon::Rectangle`/`Ellipse`) rasterized at `TREE_ICON_PT` in the same `ensure` pass
-  (`TREE_SHAPE_ICONS`, `tree_shape_texture_id`); `row_icon` returns the new private
-  `RowIcon` (Tool | Shape kind), the word stays the fallback.
-- **Files:** `src/history_tree.rs`, `src/app/preview/commit.rs`, `src/app/tool_icons.rs`,
-  `src/app/tree_window/paint.rs`, the tests (`paint/tests.rs`, `tool_icons/tests/atlas.rs`,
-  `history_tree/tests.rs`, `layers/tests.rs`), `scripts/gui_tree_icon_check.sh` (the probe
-  grew the five gestures: fill click, line drag, shape rect drag, the panel blob-scan +
-  Ellipse kind click + ellipse drag, text type-and-Enter; + pixel windows for the liquid
-  blue, the gray-160 previews and the ink strokes), `SPEC.md` §3.6 row format,
-  `DEBTS-verification.md`, this file.
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 34 s (fmt; clippy -D warnings;
-  424 tests green — was 423, +2 new -1 rewritten; `--features mcp` green). The GUI probe on
-  the same binary under Xvfb: `bash scripts/gui_tree_icon_check.sh target/debug/russet` —
-  PROBE PASS (rails/gold/pink as before; the new rows' fill_blue=19, gray160=100, ink64=326;
-  the tree screenshot inspected by eye: all ten rows draw the right picture).
-- **Owner-checks:** V91 born (the five rows' look — DEBTS-verification.md). In the SAME
-  edit: V90, V89, V87, V86 closed as owner-verified in chat ("Я проверил V87, V89, V90, V86").
-- **Commit title:** `Feat: the history tree's icon rows gain the fill, the shapes, the line and the text`
-
-
-### 2026-12-03 — `Fix:` the fill icon's seventh pass — the two-tone label, the corner drop, the longer handle (owner request)
-
-- **What:** the owner's three tweaks on the shipped final look, no clones:
-  (1) the band's SHADOW half (the left one, over the dark metal facet)
-  overpaints the new `FILL_LIQUID_SHADOW` — the light blue scaled by the
-  facets' own ~0.80 ratio (95/168/220 -> 76/136/180) — the split seam on
-  the axis line m -> base where the facets part, drawn OVER the full band
-  so the seam's AA blends blue into blue (no facet hairline through);
-  (2) the drop's hang point = the mouth's LEFT CORNER itself (the old
-  pour chord's midpoint 1.25 along the lip / 0.3 past the rim is gone):
-  left 1.20 and lower 0.47, the tip aimed "at the square's corner, at the
-  outline's center" — the corner vertex IS the outline's centerline, so
-  the tip tucks into the rim ink with no hairline gap by construction;
-  the belly's left edge lands at x 1.02 (the fifth-pass oversized-belly
-  guard re-pinned as an x-0.80 left-margin probe); (3) the bail handle
-  7.5 -> 8.25 = 1.42x the can's radius (the root 2.6 and the lean 20 deg
-  stay; the top ink reaches y ~1.05, still short of the top edge — the
-  gap probe re-pinned at 0.90 and a new top-presence probe pins the
-  growth). +2 geometry tests (`draw/tools/tests.rs`: the halves split
-  GAP-FREE along the axis and tile the full band exactly; the hang point
-  lands on the corner, left of and below the old anchor); the 96 px fill
-  probe rewritten in place (the two-tone boxes + the total-split absence
-  checks, the corner neck, the flank crossing at (5.9..6.1, 14.1..14.5)).
-- **Files:** `src/app/tool_icons/draw/tools.rs` (the shadow half, the
-  corner hang point, the handle length), `src/app/tool_icons/draw/tools/
-  tests.rs` (+2), `src/app/tool_icons/tests/drawings.rs` (the fill
-  probes re-derived; the test renamed for the two-tone band).
-- **Verified:** rules.sh HARD-green; `cargo fmt --check` clean; verify.sh
-  ALL GATES GREEN (clippy -D warnings default + mcp + fill-bench, 423
-  tests green) — 92 s hot; the renders at 16/24/32/48/96/256 px eyeballed:
-  the two-tone reads at the 24 px button, the drop pours out of the
-  corner ink with no gap, the preview sheet in the reply.
-- **Owner-checks:** V90 born (the seventh pass's look — his call).
-- **Commit title:** `Fix: the fill icon's seventh pass — the two-tone label, the corner drop, the longer handle`
-
-### 2026-12-02 — `Fix:` the fill icon's final pass — variant 2's can, variant 1's drop, the 1.5x band, the parallelism pinned (owner request)
-
-- **What:** the owner's pick applied, no more clones: `draw_fill` calls
-  `draw_fill_can(.., 10.0, 20.0)` — candidate 2's clockwise tilt (the axis
-  55 deg off horizontal, the handle lean 20 deg, carried rigidly) — with
-  candidate 1's textbook drop kept (his call: "there it is better"). The
-  band grows the requested 1.5x: 2.9 -> 4.35, still centered (t
-  3.625..7.975 about the axis midpoint 5.8), built by the new pure
-  `label_band` helper. His skew suspicion re-checked twice: the NEW
-  geometry test (NEW `src/app/tool_icons/draw/tools/tests.rs`) pins the
-  band EXACTLY parallel to the lid and the base for any axis (both chords
-  are the mouth edge translated along the axis; cross-products < 1e-4;
-  square ends; centered midpoints; width exactly 4.35 — the durable fact's
-  canonical home is the `label_band` doc), and the re-derived 96 px probes
-  confirm the real placement. The 24 px button's perceived skew is
-  rasterization AA on the raw color boundary — geometry carries none.
-- **Files:** `src/app/tool_icons/draw/tools.rs` (final `draw_fill`,
-  `label_band`, the `tests` child declaration), NEW
-  `src/app/tool_icons/draw/tools/tests.rs` (+1 test),
-  `src/app/tool_icons/tests/drawings.rs` (the fill probes re-derived).
-- **Verified:** rules.sh HARD-green; `cargo fmt --check` clean; verify.sh
-  ALL GATES GREEN (clippy -D warnings default + mcp + fill-bench, 421
-  tests green) — 25 s hot; the icons_dump render (256 px + 24 px)
-  eyeballed, the PNG sheet in the reply.
-- **Owner-checks:** V89 born (the final look — his call); V88 resolved
-  (the pick is made).
-- **Commit title:** `Fix: the fill icon's final pass — variant 2's can, variant 1's drop, the 1.5x band, the parallelism pinned`
 

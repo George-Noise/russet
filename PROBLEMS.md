@@ -1,3 +1,19 @@
+### 2026-12-04 — Round 1's mandatory reads arrived truncated, and the reply's debt ask carried an ungrounded item
+
+- What happened: the Read tool cut every long file of the round (AGENTS.md at line
+  42 of 182; both DEBTS files mid-table), and the round-1 chat reply went out before
+  the loss was noticed. Expected: the rulebook and the live debt lists read in FULL
+  before anything is quoted from them.
+- How it showed up: the round-1 reply's "4 newest" ask named V85 with details never
+  actually read from DEBTS-verification.md — the item sat below the truncation cut
+  (the content happened to match the file, but only by luck). The rules cited in that
+  round came from the first 42 lines plus file conventions.
+- Cost: one chunked re-read of AGENTS.md plus sed dumps of the DEBTS files (the giant
+  table rows overflow the Read tool too) — a few minutes; no repo damage.
+- Improvement: a "…[truncated]" marker on a MANDATORY read is a stop signal — finish
+  the read in chunks (or fall back to sed for giant-line files) before quoting rules
+  or surfacing debt items.
+
 ### 2026-12-02 — the phantom-dot round: a pipeline test asserted the end state and missed the mid-pipeline reset its own comment described
 
 - What happened: the third pass's fix (the web tap's duplicate press

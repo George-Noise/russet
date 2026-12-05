@@ -103,7 +103,7 @@ Two files carry what would otherwise rot silently inside PROGRESS.md log entries
 Hard rules:
 
 1. A debt is born in the SAME edit as the task that creates it: every new owner-check item and every deliberate simplification lands in the matching file immediately, with its birth date. Never leave a debt only in the log entry.
-2. **Ask, don't accumulate.** At session start and at task end, surface the open items of BOTH files to the owner in ONE batched list and ask which are human-verified / which decisions are made. Never assume a check happened; never remove an item silently. Items unchecked for over a week are flagged explicitly as stale.
+2. **Ask, don't accumulate.** At session start and at task end, surface the open items of BOTH files to the owner in ONE batched list and ask which are human-verified / which decisions are made. Never assume a check happened; never remove an item silently. No staleness flags or age commentary in the ask — the owner's schedule is unscheduled (owner decision 2026-12-04); items are surfaced by content, not age.
 3. A verified item gets `Status: verified <date>`; a paid functional debt gets `Status: paid <date>`; both are dropped at the next compaction. The historical record stays in the PROGRESS.md entries.
 4. `scripts/rules.sh` is the automated reminder: it reports PROGRESS.md size, its Log-section size, RESOLVED-but-unarchived warnings and the count of live owner-checks (report-only).
 5. PROGRESS.md `Warnings` holds ACTIVE blockers only; a warning moves to `PROGRESS-archive.md` in the SAME edit that resolves it. The Log keeps only the newest 3–5 entries (the compaction rule above); `rules.sh` warns when the budgets (~200 file lines, ~150 log lines) are exceeded.
