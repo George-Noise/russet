@@ -28,7 +28,7 @@ use geometry::{diameter_guides, diameter_rect, proportional_current};
 use colors::{shape_gesture_wells, shape_record_colors};
 
 use crate::tools::{BezierAnchor, LineCaps, LineMode, ShapeKind, ShapeOutline, Tool};
-use eframe::egui::{self, Color32, Key, PointerButton, Pos2, Rect, StrokeKind};
+use eframe::egui::{self, Color32, Key, PointerButton, Pos2, Rect};
 
 use super::App;
 

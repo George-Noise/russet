@@ -3,22 +3,24 @@
 //! of every in-flight gesture (the straight/curve/Bezier line, the shape,
 //! the diameter guides) — painter-only, no canvas writes. Method on [`App`].
 //!
-//! The LINE gestures' preview is the COMMIT'S OWN RASTERIZER (owner
-//! request 2026-12-05): the pending stroke is rasterized into an off-layer
-//! scratch (the same path builders, stroke painter, canvas crop and
-//! selection clip the commit runs) and uploaded as a texture — the preview
-//! cannot differ from the commit, the way the hand-drawn egui stroke used
-//! to (the screenshots' oversized start circle, the missing end cap, the
-//! miter corners). The vertex/handle markers draw on top as egui shapes:
-//! they are UI affordances (the grab targets), not paint.
+//! EVERY preview-then-commit gesture's preview is the COMMIT'S OWN
+//! RASTERIZER (owner requests 2026-12-05 for the lines, 2026-12-06 for the
+//! shapes): the pending paint is rasterized into an off-layer scratch (the
+//! same path builders / paint body, canvas crop and selection clip the
+//! commit runs) and uploaded as a texture — the preview cannot differ from
+//! the commit, and egui's feathered stroke can no longer spike on a tight
+//! curvature (the size-100 ellipse's bowtie fans in the owner's
+//! screenshots) or drift (the line previews' oversized start circle, the
+//! missing end cap, the miter corners). The vertex/handle markers and the
+//! diameter guides draw on top as egui shapes: they are UI affordances,
+//! not paint.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, pos2};
-use std::f32::consts::TAU;
+use eframe::egui::{self, Color32, Pos2, Rect, Stroke, pos2};
 
-use super::{App, DragKind, Grab, PreviewState, StrokeKind, diameter_guides, diameter_rect};
+use super::{App, DragKind, Grab, PreviewState, diameter_guides, diameter_rect};
 use crate::tools::{
-    BezierAnchor, LineCaps, LineMode, ShapeKind, ShapeOutline, StrokeScratch, bezier_scratch,
-    polyline_scratch,
+    BezierAnchor, LineCaps, LineMode, ShapeOutline, StrokeScratch, bezier_scratch,
+    polyline_scratch, shape_scratch,
 };
 
 /// The gesture pieces a preview frame needs, cloned small so the &mut
@@ -69,12 +71,6 @@ impl App {
                     .with_clip_rect(painter.clip_rect().intersect(Rect::from_two_pos(min, max)))
             }
             None => painter.clone(),
-        };
-        let screen_stroke = |width: f32| {
-            Stroke::new(
-                (width * self.zoom / self.ctx.pixels_per_point()).max(1.0),
-                Color32::TRANSPARENT,
-            )
         };
         // The canvas→screen mapping captured WITHOUT self (the &mut texture
         // upload below must not fight an open borrow).
@@ -205,24 +201,6 @@ impl App {
                 painter.circle_stroke(at, 3.0, Stroke::new(1.0, Color32::from_black_alpha(180)));
             }
         } else if let Some(d) = drag_shape {
-            // TESTING (owner request 2026-11-21): the diameter-circle
-            // gesture previews the COMMITTED bounding square — the
-            // circle through both raw drag points — not the raw
-            // corner-to-corner rect.
-            let (a, b) = if d.diameter {
-                let rect = diameter_rect(d.start, d.current);
-                (to_screen(rect.min), to_screen(rect.max))
-            } else {
-                (to_screen(d.start), to_screen(d.current))
-            };
-            let stroke = d
-                .outline
-                .map(|c| {
-                    let mut s = screen_stroke(d.width);
-                    s.color = c;
-                    s
-                })
-                .unwrap_or(Stroke::NONE);
             let Some(kind) = (match &self.preview {
                 PreviewState::Drag {
                     kind: DragKind::Shape(kind),
@@ -232,72 +210,42 @@ impl App {
             }) else {
                 return;
             };
-            let rect = Rect::from_two_pos(a, b);
-            match kind {
-                ShapeKind::Rectangle => {
-                    if let Some(fill) = d.fill {
-                        painter.rect_filled(rect, 0.0, fill);
-                    }
-                    if stroke.width > 0.0 {
-                        // The stroke KIND carries the outline placement
-                        // (owner request 2026-11-20): outside = fully beyond
-                        // the two points, inside = fully within, centered =
-                        // the classic straddle — the same bands the commit's
-                        // shifted stroke paths draw.
-                        let kind = match d.outline_pos {
-                            ShapeOutline::Outside => StrokeKind::Outside,
-                            ShapeOutline::Center => StrokeKind::Middle,
-                            ShapeOutline::Inside => StrokeKind::Inside,
-                        };
-                        painter.rect_stroke(rect, 0.0, stroke, kind);
-                    }
-                }
-                ShapeKind::Ellipse => {
-                    // egui's EllipseShape strokes OUTSIDE the path, while the
-                    // commit (tiny-skia) strokes the oval CENTERED — a closed
-                    // PathShape with a plain (Middle-kind) stroke is centered,
-                    // matching the commit (owner request 2026-11-10). For the
-                    // outline PLACEMENT modes (owner request 2026-11-20) the
-                    // commit shifts the stroked oval by half a stroke width
-                    // (`tools.rs::outline_stroke_bounds`); egui strokes a path
-                    // CENTERED, so the preview shifts the SAMPLED radii by the
-                    // same half width and keeps the stroke centered — the band
-                    // lands where the commit's does.
-                    if rect.width() < 0.5 || rect.height() < 0.5 {
-                        return; // degenerate click; commit draws nothing
-                    }
-                    let center = rect.center();
-                    let (rx, ry) = (rect.width() * 0.5, rect.height() * 0.5);
-                    let (rx, ry) = match d.outline_pos {
-                        ShapeOutline::Center => (rx, ry),
-                        ShapeOutline::Outside => (rx + stroke.width * 0.5, ry + stroke.width * 0.5),
-                        ShapeOutline::Inside => (
-                            (rx - stroke.width * 0.5).max(0.25),
-                            (ry - stroke.width * 0.5).max(0.25),
-                        ),
-                    };
-                    // ~3 pt chords keep the polygon smooth at any zoom.
-                    let n = ((rx.max(ry) * TAU / 3.0) as usize).clamp(24, 256);
-                    let points: Vec<Pos2> = (0..n)
-                        .map(|i| {
-                            let t = TAU * i as f32 / n as f32;
-                            pos2(center.x + rx * t.cos(), center.y + ry * t.sin())
-                        })
-                        .collect();
-                    painter.add(Shape::Path(egui::epaint::PathShape {
-                        points,
-                        closed: true,
-                        fill: d.fill.unwrap_or(Color32::TRANSPARENT),
-                        stroke: stroke.into(),
-                    }));
-                }
-            }
+            // The raster preview (owner request 2026-12-06): the shape's
+            // fill and outline through the COMMIT'S OWN RASTERIZER — the
+            // egui-drawn bands cannot diverge from the commit, and egui's
+            // feathered stroke can no longer spike on a tight curvature
+            // (the size-100 ellipse's bowtie fans in the owner's
+            // screenshots were the shrunk outline inverting inside the
+            // oval). The diameter-circle gesture previews the COMMITTED
+            // bounding square (owner request 2026-11-21) — the same two
+            // corners the commit rasterizes.
+            let (from, to) = if d.diameter {
+                let rect = diameter_rect(d.start, d.current);
+                (rect.min, rect.max)
+            } else {
+                (d.start, d.current)
+            };
+            let canvas = (self.canvas.width, self.canvas.height);
+            let clip = self.selection_clip();
+            let scratch = shape_scratch(
+                kind,
+                from,
+                to,
+                d.width,
+                d.outline,
+                d.fill,
+                d.outline_pos,
+                canvas,
+                clip.as_ref(),
+            );
+            self.paint_stroke_preview(&painter, canvas_rect, scratch);
             // TESTING (owner request 2026-11-21): while the diameter
             // rule shapes the gesture, the overlay also draws WHAT IS
             // MEASURED — the dashed chord between the two raw drag
             // points and the center dot at the segment's midpoint —
             // on top of the shape (only diameter gestures ever carry
-            // the flag, so Line never draws guides).
+            // the flag, so Line never draws guides). The guides stay
+            // egui: they are measurement aids, not paint.
             if d.diameter {
                 let guide_color = d.outline.unwrap_or(d.fill.unwrap_or(Color32::GRAY));
                 painter.extend(diameter_guides(

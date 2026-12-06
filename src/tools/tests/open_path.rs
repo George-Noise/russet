@@ -304,3 +304,140 @@ fn the_preview_scratch_applies_the_selection_clip() {
     assert_eq!(beyond.alpha(), 0, "the masked-out side stays empty");
     let _ = committed;
 }
+
+#[test]
+fn the_shape_preview_scratch_matches_the_commit_at_width_100() {
+    // The owner's artifact scenario (2026-12-06): an ellipse and a
+    // rectangle at SIZE 100 — the egui-drawn preview used to spike (the
+    // feathered stroke's shrunk outline inverting inside the oval); the
+    // preview now runs the commit's own rasterizer, so blending the
+    // scratch over the white canvas reproduces the committed pixels up to
+    // the one 8-bit rounding step.
+    for (kind, what) in [
+        (ShapeKind::Ellipse, "ellipse"),
+        (ShapeKind::Rectangle, "rectangle"),
+    ] {
+        for (outline_pos, what_pos) in [
+            (ShapeOutline::Center, "centered"),
+            (ShapeOutline::Outside, "outside"),
+            (ShapeOutline::Inside, "inside"),
+        ] {
+            let committed = {
+                let mut pm = white(220, 160);
+                rasterize_shape(
+                    &mut pm,
+                    kind,
+                    pos2(60.0, 30.0),
+                    pos2(160.0, 130.0),
+                    100.0,
+                    Some(Color32::BLACK),
+                    Some(Color32::from_rgb(180, 180, 180)),
+                    outline_pos,
+                    None,
+                )
+                .expect("the commit rasterizes");
+                pm
+            };
+            let from_scratch = {
+                let mut pm = white(220, 160);
+                let scratch = shape_scratch(
+                    kind,
+                    pos2(60.0, 30.0),
+                    pos2(160.0, 130.0),
+                    100.0,
+                    Some(Color32::BLACK),
+                    Some(Color32::from_rgb(180, 180, 180)),
+                    outline_pos,
+                    (220, 160),
+                    None,
+                )
+                .expect("the scratch rasterizes");
+                let (w, h) = (pm.width() as usize, pm.height() as usize);
+                for sy in 0..scratch.pm.height() as usize {
+                    for sx in 0..scratch.pm.width() as usize {
+                        let src = scratch.pm.pixels()[sy * scratch.pm.width() as usize + sx];
+                        let (x, y) = (scratch.x as usize + sx, scratch.y as usize + sy);
+                        if x >= w || y >= h {
+                            continue;
+                        }
+                        let dst = pm.pixels_mut()[y * w + x];
+                        let mix = |s: u8, d: u8| {
+                            (s as u16 + ((d as u16 * (255 - src.alpha() as u16)) + 127) / 255) as u8
+                        };
+                        let out = tiny_skia::PremultipliedColorU8::from_rgba(
+                            mix(src.red(), dst.red()),
+                            mix(src.green(), dst.green()),
+                            mix(src.blue(), dst.blue()),
+                            mix(src.alpha(), dst.alpha()),
+                        )
+                        .expect("valid blend");
+                        pm.pixels_mut()[y * w + x] = out;
+                    }
+                }
+                pm
+            };
+            let diff = max_diff(&committed, &from_scratch);
+            // Two quantization steps (the scratch's 8-bit intermediate, then
+            // the display blend) — the wide AA fringes of a width-100 band
+            // can double-round to 2; the geometry itself is identical.
+            assert!(
+                diff <= 2,
+                "{what} ({what_pos}) preview == commit within the two rounding steps: {diff}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_shape_preview_scratch_clips_to_the_selection() {
+    let mask = rect_mask(220, 160, (0.0, 0.0), (120.0, 160.0));
+    let scratch = shape_scratch(
+        ShapeKind::Ellipse,
+        pos2(60.0, 30.0),
+        pos2(160.0, 130.0),
+        100.0,
+        Some(Color32::BLACK),
+        None,
+        ShapeOutline::Center,
+        (220, 160),
+        Some(&mask),
+    )
+    .expect("the clipped scratch rasterizes");
+    // Beyond the mask's right edge nothing paints (the commit transfers
+    // only masked pixels — the preview must not show paint there either).
+    let beyond = scratch
+        .pm
+        .pixel(180 - scratch.x, 80 - scratch.y)
+        .expect("in bounds");
+    assert_eq!(beyond.alpha(), 0, "the masked-out side stays empty");
+}
+
+#[test]
+fn the_shape_preview_scratch_mirrors_the_degenerate_commit() {
+    // A click (both corners equal) and a colors-less gesture draw nothing
+    // — the scratch returns None exactly like the commit.
+    let none_click = shape_scratch(
+        ShapeKind::Ellipse,
+        pos2(10.0, 10.0),
+        pos2(10.0, 10.0),
+        100.0,
+        Some(Color32::BLACK),
+        None,
+        ShapeOutline::Center,
+        (220, 160),
+        None,
+    );
+    assert!(none_click.is_none(), "a degenerate click draws nothing");
+    let none_colors = shape_scratch(
+        ShapeKind::Ellipse,
+        pos2(10.0, 10.0),
+        pos2(150.0, 120.0),
+        100.0,
+        None,
+        None,
+        ShapeOutline::Center,
+        (220, 160),
+        None,
+    );
+    assert!(none_colors.is_none(), "no colors, no paint");
+}

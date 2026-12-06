@@ -25,6 +25,60 @@
   `assets/README.md` wording (DEBTS-verification.md).
 - **Commit title:** `Assets: the owner's hand-drawn icon SVG lands in assets/`
 
+### 2026-12-04 — `Assets:` the folder is renamed to assets/made-without-ai/ (the owner's verbatim pick); four checks verified, V8 closed
+
+- **What:** the owner picked the folder name himself — `assets/made-without-ai/`, applied
+  VERBATIM as he typed it; the reply flags that "whithout" reads as a typo of "without" — a
+  one-word rename to `made-without-ai` is ready on his word. Verified items land: V92 (crisp
+  icons at fractional scaling), V91 (history tree's extended icon rows), V85 (BMP + pinch/
+  rotation pass), V81 (span-scanline fill) — verified 2026-12-04 via chat, rows leave the open
+  table for the Resolved list. V8 (MCP on Windows) is CLOSED by owner decision: he will neither
+  check nor use it (MCP stays an agent-side development convenience). Housekeeping in the same
+  edit: the already-verified rows that lingered in the open table (V67-V75, V26/V28/V29/V31,
+  V33-V35, V37, V40) moved to the Resolved list with their recorded dates — V32 STAYS (its row's
+  note: kept as an anchor row), V30 stays parked, V84/V80/V66/V46 stay open. The ask convention
+  changed (owner decision): NO staleness flags or age commentary in asks — AGENTS.md "Debts"
+  rule 2 amended in place.
+- **Files:** `assets/made-without-ai/icon.svg` (renamed, untouched bytes),
+  `DEBTS-verification.md` (V93 amended; V92/V91/V85/V81 + V8 + the lingering verified rows ->
+  Resolved), `AGENTS.md` (Debts rule 2: no age flags in the ask), this file.
+- **Verified:** `bash scripts/rules.sh` — HARD RULES GREEN (grep-level). NO cargo/build/test
+  command ran — the owner's standing order for these rounds stands; the verification stamp keeps
+  its 2026-12-03 state on purpose. Delivery: `bash scripts/deliver.sh a8582a4` — the base is the
+  PRE-EDIT tree snapshot (= the round-2 delivered state; the owner still has NOT committed), both
+  byte-compares MATCH, sizes + sha256 in the reply.
+- **Owner-checks:** V93 (amended) — approve the final folder name (verbatim `made-without-ai`
+  vs the corrected `made-without-ai`) + the no-README decision, and eyeball the shipped SVG once.
+- **Commit title:** `Assets: the asset folder is renamed to made-without-ai, verified checks move to Resolved, V8 closed`
+
+### 2026-12-04 — `Assets:` the icon drawing moves into assets/hand-drawn/ — the folder name carries the marker, the README is dropped
+
+- **What:** the owner corrected the round-1 scope: only THE ICON is hand-made — the
+  "everything under assets/ is owner-drawn" claim was the agent's invention, not his
+  words. The drawing moves `assets/icon.svg` -> `assets/hand-drawn/icon.svg`
+  (byte-identical, sha256 b3b50c6e…), and the round-1 `assets/README.md` is DELETED per
+  the owner's preference: a folder NAMED hand-drawn carries the human-authorship marker
+  itself — no prose needed next to the file. The durable record (what the asset is, who
+  made it, when, the no-redraw rule) lives HERE and in V93 — PROGRESS.md being the
+  git-history substitute. Name alternatives offered in chat: `human-made`, `human-drawn`,
+  `owner-drawn`, `handmade`.
+- **Files:** `assets/hand-drawn/icon.svg` (the moved, untouched drawing), `assets/README.md`
+  (DELETED — superseded by the folder name), `DEBTS-verification.md` (V93 amended to the new
+  path + the naming decision), `DEBTS-functional.md` (F22 moved to the Paid list — paid
+  2026-11-23 but lingering open, rule 6), `PROBLEMS.md` (friction entry: round-1's truncated
+  mandatory reads), `PROGRESS-archive.md` (the two oldest Log entries moved verbatim — this
+  file's compaction), this file.
+- **Verified:** `bash scripts/rules.sh` — HARD RULES GREEN (grep-level). NO cargo/build/test
+  command ran — the owner's standing order for these rounds (nothing gets built or tested;
+  the diff carries no Rust/Cargo/web content); the verification stamp keeps its 2026-12-03
+  state on purpose. Delivery: `bash scripts/deliver.sh b0df7ce` — the base is the PRE-EDIT
+  tree snapshot (write-tree + a throwaway commit; the owner has NOT committed round 1, so
+  the patch stacks on his uncommitted tree byte-matching round-1's russet.zip); both
+  byte-compares MATCH, sizes + sha256 in the reply.
+- **Owner-checks:** V93 (amended) — approve the `assets/hand-drawn/` name + the no-README
+  decision, and eyeball the shipped SVG once (DEBTS-verification.md).
+- **Commit title:** `Assets: the icon drawing moves into assets/hand-drawn/, the README marker is dropped`
+
 ### 2026-12-03 — `Fix:` the icon quads snap to the physical pixel grid — the fractional-scale blur gone (owner request)
 
 - **What:** egui's tessellator rounds TEXT and rect shapes to the physical pixel grid but

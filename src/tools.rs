@@ -11,7 +11,7 @@ mod shapes;
 
 pub(crate) use shapes::{
     StrokeScratch, bezier_scratch, dirty_rect_for, polyline_scratch, rasterize_bezier,
-    rasterize_polyline, rasterize_shape,
+    rasterize_polyline, rasterize_shape, shape_scratch,
 };
 mod wet;
 

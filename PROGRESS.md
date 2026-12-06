@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the shape preview joins the commit's own raster — the size-100 ellipse's preview spikes gone (owner request 2026-12-06) | done — full gate green (456 mcp / 443 default, +3 tests); wasm check green | the screenshots' bowtie fans were egui's feathered stroke self-intersecting (the shrunk outline inverting inside the oval at width 100); the fix: the Shape preview runs `tools::shape_scratch` — the SAME fill-then-outline paint body, canvas crop and selection mask the commit runs, uploaded as the overlay texture (the line gestures' 2026-12-05 mechanism, extended); BOTH kinds covered and the diameter-circle flag mirrors the commit's corner conversion; the paint body was extracted (`paint_shape`) so the commit and the preview share one construction; durable law: SPEC §3.2; V96 born |
 | Extra: the line rework — Bezier mode, pre-commit vertex editing, per-end caps, round joins, the preview = the commit's own raster (owner request 2026-12-06) | done — full gate green (453 mcp / 440 default, +13 tests); wasm check green; the icon dump looked at | the screenshots' two defects die by construction: the preview is now the COMMIT'S OWN RASTERIZER (an off-layer scratch uploaded as a texture — same path builders/painter/canvas crop/selection mask), so it cannot differ; the committed corners stroke with `LineJoin::Round` (the miter spikes gone; the Shape rectangle keeps its miter); the Bezier joins `LineMode` (click = corner anchor, press–drag = the symmetric handle pull; Enter/double-click commits); anchors and handles DRAG before the commit (the pure `grab_at`: handles first, 8-pt screen radius); the caps row = two checkbox-buttons (start/end; checked = rounded, unchecked = butt — the outward half-disk fill never overlaps the stroke body, translucent-safe); the icon swap: the Bezier button strokes the tool emblem, the polyline carries a NEW sharp zigzag; durable law: SPEC §3.2; V95 born |
 | Extra: the no-op gesture rule — nothing written on the canvas records no history node (owner request 2026-12-05) | done — full gate green (443 mcp / 430 default, +16 tests, 11 proven RED before the fix) | the Fill tool's zero-written-bbox guard generalized to every gesture: pencil/brush/eraser off-canvas or fully-masked strokes, Line/Shape/Curve no-write drags, out-of-canvas/masked-out Text, the Select move's zero-offset click — all record no node and no Tool Log row now; the paint primitives report their writes honestly (`draw_segment`/`rasterize_smooth_pieces`/`composite_region`/`rasterize_text` return `None` on a no-write), the commits gate on the write; `rasterize_text`'s out-of-bounds bbox tracking (a garbage rect for an off-canvas anchor) fixed on the way; the durable law lives in SPEC §3.5/§3.6/§3.13 + the `input.rs` header; V94 born |
 | Extra: the asset folder is renamed to assets/made-without-ai/ (the owner's verbatim pick); V92/V91/V85/V81 verified, V8 closed by decision, the lingering verified rows leave the open table (V32 stays as its anchor note requires) | done — rules.sh HARD-green; delivery byte-compares green; cargo gates NOT run (the owner's standing order for the asset/docs rounds) | the drawing lives at `assets/made-without-ai/icon.svg` (bytes untouched, sha256 b3b50c6e…); the ask convention drops age flags (AGENTS.md "Debts" rule 2 amended); V93 carries the name sign-off incl. the verbatim-typo flag |
@@ -64,7 +65,7 @@
 | Extra: eframe `persistence` compiled in — saving deliberately NOTHING (owner 2026-11-23) | done — gates + wasm check + two headless storage probes green | the owner asked to enable the framework's persistence while saving as little as possible and to VERIFY what it writes: the feature is ON (Cargo.toml; the lock gains `ron`/`enumn`/`typeid` — three small pure-Rust crates), BOTH automatic channels OFF — `persist_window: false` (main.rs) and `App::persist_egui_memory() -> false` + an explicit empty `App::save` (app.rs, the future home of the first real persisted setting, e.g. the Mouse4/5 opt-in); the measured out-of-the-box content (what we just avoided): with the feature alone a 35-s headless session with a stroke wrote a 5 115-byte `app.ron` — the key `"window"` (OS-window geometry + scale factor) and the key `"egui"` (the WHOLE egui Memory: every floating-window position/pivot/z-order, collapse states, per-widget resize/scroll state, the theme preference, the input options); the shipped config: two 35-s sessions with strokes left the data dir EMPTY (only the startup-created folder remains — `~/.local/share/russet` / `%APPDATA%\Russet\data`, the feature's one unavoidable side effect); the restart probe shows the default layout unchanged; the web lane writes nothing to localStorage (the only writes are gated by the same two switches — eframe web source); +2 pinned tests (`app/tests.rs`: save_writes_nothing over a recording Storage, persist_egui_memory_is_off); docs: SPEC §1 persistence-policy paragraph, AGENTS.md quirk, mouse_side.rs doc; V74 born |
 | Extra: only the Mouse4/Mouse5 choice persists + the Settings window (owner 2026-11-23) | done — gates + driver + the NEW storage probe green | the owner's two orders: "only the Mouse4/Mouse5 choice should persist" and a Settings item in the top panel opening a settings window with the choices described, the ONE dropdown with three options (ask / use / don't use — the wording ours, the meaning his). The mode is now the THREE-way persisted `MouseSideMode` (Ask = the startup default, Always, Never): the modal's Yes/No settle it PERMANENTLY (Yes → Always, No → Never), the ✕ still decides nothing, the dropdown re-opens the question at any time and closes an open modal when leaving Ask; a settled choice lands in the Tool Log. The NEW menu-bar menu **Settings** (after Theme, before Help — Help stays LAST, §3.1) carries ONE item "Settings…" opening the Settings window (SPEC §3.14, the About-window pattern: centered, non-resizable, ✕ + Close close it) — the strong setting label, the ComboBox dropdown (Ask every session / Use for Undo / Redo / Don't use), the CURRENT choice's live description + "The choice is saved between sessions."; new child module `app/settings_window.rs`. The storage (§1 policy): `App::save` writes EXACTLY ONE key `settings/mouse_side_buttons` = the plain string "always"/"never" (no serde — eframe does not re-export it; the zero-dependency hand encoding); choosing Ask back REMOVES the key and only when present (eframe's `remove_string` dirties the file unconditionally, `set_string` only on a value change), so an undecided user keeps a byte-empty storage — NO app.ron at all; `persist_window`/`persist_egui_memory` stay OFF; a missing/corrupt value loads as Ask; eframe calls `save` on its 30-s autosave (which fires from a FRAME — an idle app never saves) and at exit. +15 tests (mouse_side 12→21 split by topic into tests/{machine,persistence,app_routing}.rs per the 300-line guard; NEW app/settings_window/tests.rs ×3 — render + hidden + the log-once; app/tests.rs 2→5 — the save-hook writes exactly the one key, the Ask reset removes it, the startup load applies it); the NEW probe `scripts/gui_settings_check.sh` PASS (A: Yes → the autosave + the exit save write exactly one key "always"; B: restart undoes without re-asking; C: No → "never"; D: both buttons inert on Never; E: an untouched AND an unanswered-killed session write NOTHING; F: the Settings window opens); the visual driver ALL SCENARIOS GREEN; docs: SPEC §1/§3.1/§3.9/§3.14, AGENTS.md (quirk + module map), Cargo.toml comment; V75 born, V73 amended |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 453 green (± `--features mcp`; the default lane 440, 1 ignored) — 2026-12-06, the line rework. wasm check green (`cargo check --target wasm32-unknown-unknown`, 45 s cold target).
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 456 green (± `--features mcp`; the default lane 443, 1 ignored) — 2026-12-06, the ellipse-preview fix. wasm check green (`cargo check --target wasm32-unknown-unknown`).
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -73,6 +74,41 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading.
+
+### 2026-12-06 — `Fix:` the shape preview joins the commit's own raster — the size-100 ellipse's bowtie spikes gone (owner report)
+
+- **What:** the owner's screenshots showed the ELLIPSE PREVIEW (size 100) sprouting bowtie
+  fans of dark spikes at the oval's two ends while the committed canvas stayed clean. The
+  old preview stroked a sampled oval with egui's feathered stroke: at width 100 the
+  stroke's SHRUNK outline inverts inside the tight curvature and the tessellation
+  self-intersects — the fans. The commit (tiny-skia's stroker) never spiked, so the
+  defect was preview-only. THE FIX (owner request 2026-12-05's mechanism, extended):
+  the Shape tool's preview now runs the COMMIT'S OWN RASTERIZER — `tools::shape_scratch`
+  (the fill-then-outline paint body extracted as `shapes.rs::paint_shape`, shared by the
+  commit and the scratch; the same canvas crop and selection mask) uploaded as the
+  overlay texture. Both kinds covered; the diameter-circle flag converts the corners
+  exactly like the commit's does; the diameter guides stay egui (measurement aids, not
+  paint). A headless egui-tessellation RED probe was abandoned (the 0.37 tessellate path
+  needs initialized font machinery in tests); the artifact is documented by the owner's
+  screenshots and the fix removes the egui stroke BY CONSTRUCTION — the durable pins are
+  the scratch==commit fidelity tests (both kinds × the three placements at width 100,
+  ≤ 2 rounding steps — the wide AA fringes double-round), the masked scratch and the
+  degenerate mirrors.
+- **Files:** `src/tools/shapes.rs` (`paint_shape` extraction, `shape_scratch`,
+  `shape_dirty_rect`), `src/tools.rs` (the re-export), `src/app/preview/overlay.rs`
+  (the Shape arm → the raster preview; the imports cleaned), `src/app/preview.rs`,
+  `src/tools/tests/open_path.rs` (+3 tests), `SPEC.md`, `TIMING.md`,
+  `DEBTS-verification.md`, this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 33 s (456 tests on the
+  `--features mcp` lane, 443 on the default lane, 1 ignored — was 453/440). wasm check
+  green. The ellipse at width 100 in the preview is now the commit's own raster — the
+  fans cannot recur, in ANY placement mode.
+- **Owner-checks:** V96 born — the shape-preview fidelity click-through
+  (DEBTS-verification.md). V95 + V93 closed this round (the owner's word + his own
+  folder fix); V94 and V84 rewritten as numbered step-by-step checklists (the owner
+  asked for clarity).
+- **Commit title:** `Fix: the shape preview runs the commit's own rasterizer — the size-100 ellipse's bowtie spikes gone`
+
 
 ### 2026-12-06 — `Feat:` the line rework — Bezier, pre-commit vertex editing, per-end caps, round joins, the preview = the commit's own raster (owner request)
 
@@ -158,58 +194,3 @@
 - **Owner-checks:** V94 born — the no-op gesture click-through on Windows/web
   (DEBTS-verification.md).
 - **Commit title:** `Fix: the no-op gesture rule — nothing written on the canvas records no history node`
-
-
-### 2026-12-04 — `Assets:` the folder is renamed to assets/made-without-ai/ (the owner's verbatim pick); four checks verified, V8 closed
-
-- **What:** the owner picked the folder name himself — `assets/made-without-ai/`, applied
-  VERBATIM as he typed it; the reply flags that "whithout" reads as a typo of "without" — a
-  one-word rename to `made-without-ai` is ready on his word. Verified items land: V92 (crisp
-  icons at fractional scaling), V91 (history tree's extended icon rows), V85 (BMP + pinch/
-  rotation pass), V81 (span-scanline fill) — verified 2026-12-04 via chat, rows leave the open
-  table for the Resolved list. V8 (MCP on Windows) is CLOSED by owner decision: he will neither
-  check nor use it (MCP stays an agent-side development convenience). Housekeeping in the same
-  edit: the already-verified rows that lingered in the open table (V67-V75, V26/V28/V29/V31,
-  V33-V35, V37, V40) moved to the Resolved list with their recorded dates — V32 STAYS (its row's
-  note: kept as an anchor row), V30 stays parked, V84/V80/V66/V46 stay open. The ask convention
-  changed (owner decision): NO staleness flags or age commentary in asks — AGENTS.md "Debts"
-  rule 2 amended in place.
-- **Files:** `assets/made-without-ai/icon.svg` (renamed, untouched bytes),
-  `DEBTS-verification.md` (V93 amended; V92/V91/V85/V81 + V8 + the lingering verified rows ->
-  Resolved), `AGENTS.md` (Debts rule 2: no age flags in the ask), this file.
-- **Verified:** `bash scripts/rules.sh` — HARD RULES GREEN (grep-level). NO cargo/build/test
-  command ran — the owner's standing order for these rounds stands; the verification stamp keeps
-  its 2026-12-03 state on purpose. Delivery: `bash scripts/deliver.sh a8582a4` — the base is the
-  PRE-EDIT tree snapshot (= the round-2 delivered state; the owner still has NOT committed), both
-  byte-compares MATCH, sizes + sha256 in the reply.
-- **Owner-checks:** V93 (amended) — approve the final folder name (verbatim `made-without-ai`
-  vs the corrected `made-without-ai`) + the no-README decision, and eyeball the shipped SVG once.
-- **Commit title:** `Assets: the asset folder is renamed to made-without-ai, verified checks move to Resolved, V8 closed`
-
-### 2026-12-04 — `Assets:` the icon drawing moves into assets/hand-drawn/ — the folder name carries the marker, the README is dropped
-
-- **What:** the owner corrected the round-1 scope: only THE ICON is hand-made — the
-  "everything under assets/ is owner-drawn" claim was the agent's invention, not his
-  words. The drawing moves `assets/icon.svg` -> `assets/hand-drawn/icon.svg`
-  (byte-identical, sha256 b3b50c6e…), and the round-1 `assets/README.md` is DELETED per
-  the owner's preference: a folder NAMED hand-drawn carries the human-authorship marker
-  itself — no prose needed next to the file. The durable record (what the asset is, who
-  made it, when, the no-redraw rule) lives HERE and in V93 — PROGRESS.md being the
-  git-history substitute. Name alternatives offered in chat: `human-made`, `human-drawn`,
-  `owner-drawn`, `handmade`.
-- **Files:** `assets/hand-drawn/icon.svg` (the moved, untouched drawing), `assets/README.md`
-  (DELETED — superseded by the folder name), `DEBTS-verification.md` (V93 amended to the new
-  path + the naming decision), `DEBTS-functional.md` (F22 moved to the Paid list — paid
-  2026-11-23 but lingering open, rule 6), `PROBLEMS.md` (friction entry: round-1's truncated
-  mandatory reads), `PROGRESS-archive.md` (the two oldest Log entries moved verbatim — this
-  file's compaction), this file.
-- **Verified:** `bash scripts/rules.sh` — HARD RULES GREEN (grep-level). NO cargo/build/test
-  command ran — the owner's standing order for these rounds (nothing gets built or tested;
-  the diff carries no Rust/Cargo/web content); the verification stamp keeps its 2026-12-03
-  state on purpose. Delivery: `bash scripts/deliver.sh b0df7ce` — the base is the PRE-EDIT
-  tree snapshot (write-tree + a throwaway commit; the owner has NOT committed round 1, so
-  the patch stacks on his uncommitted tree byte-matching round-1's russet.zip); both
-  byte-compares MATCH, sizes + sha256 in the reply.
-- **Owner-checks:** V93 (amended) — approve the `assets/hand-drawn/` name + the no-README
-  decision, and eyeball the shipped SVG once (DEBTS-verification.md).
-- **Commit title:** `Assets: the icon drawing moves into assets/hand-drawn/, the README marker is dropped`

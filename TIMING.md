@@ -20,6 +20,7 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-06 | the ellipse-preview-fix round on a recycled sandbox: rustup + the pinned toolchain in-session, the detached gates warm-up, and the wasm target download + `cargo check --target wasm32-unknown-unknown` (the fix touches web-facing code) | verify.sh after the warm-up **33 s**; the wasm check ≈45 s (cold target) | observed from the gate/log output ≈ |
 | 2026-12-06 | this round's recycled sandbox: rustup + the pinned 1.99.1 toolchain installed in-session, then the detached gates warm-up: `cargo clippy` + `cargo test --no-run` on the cold gates lane (whole dep graph) | **≈3m10s** | observed from the warm-up log's start/finish timestamps (07:32:18 → 07:35:28) |
 | 2026-12-06 | the wasm target downloaded in-session + `cargo check --target wasm32-unknown-unknown` (the line rework touches web-facing code — the check ran once, cold wasm target) | **≈45s** | observed from the background task log ≈ |
 | 2026-12-05 | this round's fresh clone: rustup + the pinned 1.99.1 toolchain installed in-session (the first install left a broken cargo component — `rustup component add` repaired it), then the detached gates warm-up: `cargo clippy` + `cargo test --no-run` on the cold gates lane (whole dep graph) | **≈3m15s** | observed from the warm-up log's start/finish timestamps (20:30:28 → 20:33:43) |

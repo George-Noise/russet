@@ -527,6 +527,98 @@ pub(crate) fn outline_stroke_bounds(
     }
 }
 
+/// The shape's canvas-clipped dirty rect: an Outside outline reaches a FULL
+/// width beyond the two points (the shared pad rule adds half a width + 2
+/// for it); the other modes stay within the usual half-width reach. Shared
+/// by the commit and the preview scratch (owner request 2026-12-06).
+#[allow(clippy::too_many_arguments)] // the flat extent list the two callers share
+fn shape_dirty_rect(
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+    width: f32,
+    outline: Option<Color32>,
+    outline_pos: ShapeOutline,
+    canvas_w: u32,
+    canvas_h: u32,
+) -> Option<DirtyRect> {
+    let reach = if outline.is_some() && outline_pos == ShapeOutline::Outside {
+        width * 2.0
+    } else {
+        width
+    };
+    padded_rect(min_x, min_y, max_x, max_y, reach, canvas_w, canvas_h)
+}
+
+/// The shape's paint body (fill first, outline over it — the same order on
+/// the direct surface and on the preview scratch; src-over's associativity
+/// keeps the two pixel-identical). The bounds are rebuilt from the two
+/// corners so the commit and the preview cannot drift apart (owner request
+/// 2026-12-06: the shape preview runs the commit's own rasterizer — egui's
+/// feathered stroke on a tight curvature spiked at huge widths).
+#[allow(clippy::too_many_arguments)] // the flat paint list the gesture carries (same as layers_window.rs)
+fn paint_shape(
+    pm: &mut Pixmap,
+    ts: Transform,
+    kind: ShapeKind,
+    from: Pos2,
+    to: Pos2,
+    width: f32,
+    outline: Option<Color32>,
+    fill: Option<Color32>,
+    outline_pos: ShapeOutline,
+) {
+    let (min_x, max_x) = (from.x.min(to.x), from.x.max(to.x));
+    let (min_y, max_y) = (from.y.min(to.y), from.y.max(to.y));
+    let bounds = match tiny_skia::Rect::from_xywh(min_x, min_y, max_x - min_x, max_y - min_y) {
+        Some(b) => b,
+        None => return,
+    };
+    if let Some(fill) = fill {
+        let mut builder = PathBuilder::new();
+        match kind {
+            ShapeKind::Rectangle => builder.push_rect(bounds),
+            ShapeKind::Ellipse => builder.push_oval(bounds),
+        }
+        let Some(path) = builder.finish() else {
+            return;
+        };
+        let mut paint = Paint::default();
+        let [r, g, b, a] = fill.to_srgba_unmultiplied();
+        paint.set_color_rgba8(r, g, b, a);
+        paint.anti_alias = true;
+        pm.fill_path(&path, &paint, FillRule::Winding, ts, None);
+    }
+    if let Some(outline) = outline {
+        let (sx0, sy0, sx1, sy1) =
+            outline_stroke_bounds(min_x, min_y, max_x, max_y, width, outline_pos);
+        // Unreachable None: the bounds were just built from valid extents
+        // and `outline_stroke_bounds` never shrinks a span below 0.1.
+        let Some(stroke_bounds) = tiny_skia::Rect::from_xywh(sx0, sy0, sx1 - sx0, sy1 - sy0) else {
+            return;
+        };
+        let mut builder = PathBuilder::new();
+        match kind {
+            ShapeKind::Rectangle => builder.push_rect(stroke_bounds),
+            ShapeKind::Ellipse => builder.push_oval(stroke_bounds),
+        }
+        let Some(path) = builder.finish() else {
+            return;
+        };
+        let mut paint = Paint::default();
+        let [r, g, b, a] = outline.to_srgba_unmultiplied();
+        paint.set_color_rgba8(r, g, b, a);
+        paint.anti_alias = true;
+        let stroke = Stroke {
+            width,
+            line_cap: LineCap::Round,
+            ..Default::default()
+        };
+        pm.stroke_path(&path, &paint, &stroke, ts, None);
+    }
+}
+
 /// Rasterizes a rectangle or an ellipse between two opposite corners
 /// (either orientation). `fill` fills the interior (the secondary color);
 /// `outline` strokes the boundary with a `width`-wide antialiased stroke
@@ -559,64 +651,64 @@ pub fn rasterize_shape(
     if outline.is_none() && fill.is_none() {
         return None;
     }
-    let bounds = tiny_skia::Rect::from_xywh(min_x, min_y, max_x - min_x, max_y - min_y)?;
-
-    // An Outside outline reaches a FULL width beyond the two points (the
-    // shared pad rule adds half a width + 2 for it); the other modes stay
-    // within the usual half-width reach.
-    let reach = if outline.is_some() && outline_pos == ShapeOutline::Outside {
-        width * 2.0
-    } else {
-        width
-    };
-    let dirty = dirty_rect_for(pixmap, min_x, min_y, max_x, max_y, reach)?;
-
-    // Fill first, outline over it — the same order on the direct surface
-    // and on the scratch (the scratch transfers the composited result, and
-    // src-over's associativity keeps it pixel-identical).
+    let dirty = shape_dirty_rect(
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+        width,
+        outline,
+        outline_pos,
+        pixmap.width(),
+        pixmap.height(),
+    )?;
     paint_clipped(pixmap, dirty, clip, false, |pm, ts, _| {
-        if let Some(fill) = fill {
-            let mut builder = PathBuilder::new();
-            match kind {
-                ShapeKind::Rectangle => builder.push_rect(bounds),
-                ShapeKind::Ellipse => builder.push_oval(bounds),
-            }
-            let Some(path) = builder.finish() else {
-                return;
-            };
-            let mut paint = Paint::default();
-            let [r, g, b, a] = fill.to_srgba_unmultiplied();
-            paint.set_color_rgba8(r, g, b, a);
-            paint.anti_alias = true;
-            pm.fill_path(&path, &paint, FillRule::Winding, ts, None);
-        }
-        if let Some(outline) = outline {
-            let (sx0, sy0, sx1, sy1) =
-                outline_stroke_bounds(min_x, min_y, max_x, max_y, width, outline_pos);
-            // Unreachable None: the bounds were just built from valid extents
-            // and `outline_stroke_bounds` never shrinks a span below 0.1.
-            let Some(stroke_bounds) = tiny_skia::Rect::from_xywh(sx0, sy0, sx1 - sx0, sy1 - sy0)
-            else {
-                return;
-            };
-            let mut builder = PathBuilder::new();
-            match kind {
-                ShapeKind::Rectangle => builder.push_rect(stroke_bounds),
-                ShapeKind::Ellipse => builder.push_oval(stroke_bounds),
-            }
-            let Some(path) = builder.finish() else {
-                return;
-            };
-            let mut paint = Paint::default();
-            let [r, g, b, a] = outline.to_srgba_unmultiplied();
-            paint.set_color_rgba8(r, g, b, a);
-            paint.anti_alias = true;
-            let stroke = Stroke {
-                width,
-                line_cap: LineCap::Round,
-                ..Default::default()
-            };
-            pm.stroke_path(&path, &paint, &stroke, ts, None);
-        }
+        paint_shape(pm, ts, kind, from, to, width, outline, fill, outline_pos);
+    })
+}
+
+/// The preview scratch of a shape commit (owner request 2026-12-06): the
+/// SAME paint body, canvas crop and selection clip the commit runs — the
+/// ellipse's huge-width preview cannot spike (egui no longer strokes the
+/// curve) and the preview cannot differ from the commit. Mirrors the
+/// commit's early-outs (a degenerate shape, no colors → nothing).
+#[allow(clippy::too_many_arguments)] // the flat paint list the gesture carries (same as layers_window.rs)
+pub(crate) fn shape_scratch(
+    kind: ShapeKind,
+    from: Pos2,
+    to: Pos2,
+    width: f32,
+    outline: Option<Color32>,
+    fill: Option<Color32>,
+    outline_pos: ShapeOutline,
+    canvas: (u32, u32),
+    clip: Option<&Mask>,
+) -> Option<StrokeScratch> {
+    let width = width.clamp(1.0, MAX_STROKE_SIZE);
+    let (min_x, max_x) = (from.x.min(to.x), from.x.max(to.x));
+    let (min_y, max_y) = (from.y.min(to.y), from.y.max(to.y));
+    if max_x - min_x < 0.01 || max_y - min_y < 0.01 {
+        return None;
+    }
+    if outline.is_none() && fill.is_none() {
+        return None;
+    }
+    let dirty = shape_dirty_rect(
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+        width,
+        outline,
+        outline_pos,
+        canvas.0,
+        canvas.1,
+    )?;
+    build_stroke_scratch(dirty, |pm, ts| {
+        paint_shape(pm, ts, kind, from, to, width, outline, fill, outline_pos);
+    })
+    .map(|mut s| {
+        mask_scratch(&mut s.pm, s.x, s.y, clip);
+        s
     })
 }
