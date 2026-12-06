@@ -24,7 +24,7 @@ use super::{Direction, Pin};
 use crate::app::App;
 use crate::app::tool_icons;
 use crate::history_tree::{ActionKind, NodeId, Row, TreeNode};
-use crate::tools::{ShapeKind, Tool};
+use crate::tools::{LineMode, ShapeKind, Tool};
 
 /// Graph geometry (VS Code-graph-like lanes).
 const GRAPH_PAD_X: f32 = 12.0;
@@ -104,6 +104,9 @@ fn row_label(node: &TreeNode) -> String {
 /// five: the FILL, LINE and TEXT rows draw their TOOLS' emblems, and a
 /// SHAPE row draws the DRAWN KIND's preview — the square or the circle the
 /// Shape panel's kind buttons show (the node's payload carries the kind).
+/// The 2026-12-06 pass does the same for the LINE rows: the DRAWN MODE's
+/// mark — the unbent segment / the sharp zigzag / the smooth emblem, the
+/// Line panel's mode-button pictures (the node's payload carries the mode).
 /// `None` = print [`row_label`]. New tools join one row at a time — the
 /// next on the owner's word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +116,10 @@ enum RowIcon {
     /// A Shape commit's drawn kind — the square/circle preview pair from
     /// the tree atlas's kind entries.
     Shape(ShapeKind),
+    /// A Line commit's drawn mode — the Straight/Curve/Bezier marks the
+    /// Line panel's mode buttons draw, from the tree atlas's line trio
+    /// (owner request 2026-12-06: the row must say WHICH line drew it).
+    Line(LineMode),
 }
 
 /// The icon (if any) the row draws instead of the word.
@@ -121,7 +128,7 @@ fn row_icon(node: &TreeNode) -> Option<RowIcon> {
         ActionKind::Pencil => Some(RowIcon::Tool(Tool::Pencil)),
         ActionKind::Brush => Some(RowIcon::Tool(Tool::Brush)),
         ActionKind::Eraser => Some(RowIcon::Tool(Tool::Eraser)),
-        ActionKind::Line => Some(RowIcon::Tool(Tool::Line)),
+        ActionKind::Line(mode) => Some(RowIcon::Line(mode)),
         ActionKind::Text => Some(RowIcon::Tool(Tool::Text)),
         ActionKind::Fill => Some(RowIcon::Tool(Tool::Fill)),
         ActionKind::Shape(kind) => Some(RowIcon::Shape(kind)),
@@ -395,10 +402,11 @@ pub(super) fn paint_graph(
             egui::vec2(label_width + 6.0, row_height - 2.0),
         );
         painter.rect_filled(backdrop, 2.0, window_fill);
-        // An icon row (the seven icon kinds — see [`row_icon`]) draws the
+        // An icon row (see [`row_icon`]; the line rows split by mode) draws the
         // picture from the small second atlas (owner request 2026-11-21;
-        // the fill/line/text/shape rows joined 2026-12-03): the tool's
-        // own emblem, or the shape kind's square/circle preview. The word
+        // the fill/line/text/shape rows joined 2026-12-03, the line rows
+        // split by mode 2026-12-06): the tool's own emblem, the shape
+        // kind's square/circle preview, or the line mode's mark. The word
         // stays the fallback for the
         // frame before the atlas exists (unreachable: ensure() runs before
         // the windows paint).
@@ -406,6 +414,7 @@ pub(super) fn paint_graph(
         let texture = icon.and_then(|icon| match icon {
             RowIcon::Tool(tool) => tool_icons::tree_texture_id(&app.tool_icons, tool),
             RowIcon::Shape(kind) => tool_icons::tree_shape_texture_id(&app.tool_icons, kind),
+            RowIcon::Line(mode) => tool_icons::tree_line_texture_id(&app.tool_icons, mode),
         });
         match texture {
             Some(texture) => {

@@ -57,7 +57,11 @@ impl App {
                     self.composite_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
                     self.sync_texture(dirty.x, dirty.y, dirty.w, dirty.h);
                     self.dirty = true;
-                    self.record_active_action(ActionKind::Line, color, None);
+                    // A press–drag–release on this arm is the Straight mode
+                    // by construction (the Curve/Bezier polylines commit
+                    // through `finish_polyline`) — the tree row's payload
+                    // says so (owner request 2026-12-06).
+                    self.record_active_action(ActionKind::Line(LineMode::Straight), color, None);
                     self.action_log.push("Line");
                 }
             }
@@ -165,7 +169,10 @@ impl App {
             self.composite_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
             self.sync_texture(dirty.x, dirty.y, dirty.w, dirty.h);
             self.dirty = true;
-            self.record_active_action(ActionKind::Line, color, None);
+            // The payload carries the mode the gesture actually drew with
+            // (owner request 2026-12-06) — the Tool Log's word above and
+            // the tree row's mark stay the same distinction.
+            self.record_active_action(ActionKind::Line(mode), color, None);
             self.action_log.push(label);
         }
     }

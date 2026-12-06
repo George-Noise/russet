@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the history tree's line rows draw their drawn mode's icon — straight / curve / Bezier marks (owner request 2026-12-06) | done — full gate green (460 mcp / 447 default, +2 tests); wasm check green | the tree row could not say WHICH line drew it — all three modes collapsed into one `ActionKind::Line` emblem; the fix mirrors the Shape-kind payload of 2026-12-03: `ActionKind::Line(LineMode)` (Straight/Curve/Bezier), the row draws the Line panel's MODE-BUTTON mark (the unbent segment / the sharp zigzag / the smooth emblem) from the tree atlas's new trio (`TREE_LINE_ICONS`, `tree_line_texture_id`, `tree_line_preview` — the SAME pictures the panel buttons draw), the Tool Log's Line/Curve/Bezier words and the fallback labels carry the same distinction; the write sites carry the mode (the straight drag = Straight by construction, the polyline commit = the gesture's mode); +2 tests (the atlas trio: distinct textures, row size, ink; the write-side mode-on-node pin), the atlas count pins updated (41→44 uploads, the rebuild 40→43); durable law: SPEC §3.6; V97 born |
 | Extra: the small-shape hole at huge widths — the fold-safe silhouette band (owner report 2026-12-06) | done — full gate green (458 mcp / 445 default, +2 tests); wasm check green | at Size 100 a shape smaller than the band rendered as a ring with a bogus uncovered middle (the owner's screenshot): tiny-skia's stroker FOLDS when the inward offset exceeds the flatter end's curvature radius — the folded inner contour excludes the interior the true band covers; the fix: `shapes.rs::stroke_folds` detects the fold and the band paints through `paint_silhouette_band` — [bounds + reach] minus [bounds − reach], exact for circles/axes, smooth everywhere, SOLID when the band swallows the shape (the owner's "no hole at small sizes"); rects and fold-free ellipses keep the exact stroked rendering (the V53-verified look unchanged); the commit and the preview share the body, so both heal together; V96 amended, re-check pending |
 | Extra: the shape preview joins the commit's own raster — the size-100 ellipse's preview spikes gone (owner request 2026-12-06) | done — full gate green (456 mcp / 443 default, +3 tests); wasm check green | the screenshots' bowtie fans were egui's feathered stroke self-intersecting (the shrunk outline inverting inside the oval at width 100); the fix: the Shape preview runs `tools::shape_scratch` — the SAME fill-then-outline paint body, canvas crop and selection mask the commit runs, uploaded as the overlay texture (the line gestures' 2026-12-05 mechanism, extended); BOTH kinds covered and the diameter-circle flag mirrors the commit's corner conversion; the paint body was extracted (`paint_shape`) so the commit and the preview share one construction; durable law: SPEC §3.2; V96 born |
 | Extra: the line rework — Bezier mode, pre-commit vertex editing, per-end caps, round joins, the preview = the commit's own raster (owner request 2026-12-06) | done — full gate green (453 mcp / 440 default, +13 tests); wasm check green; the icon dump looked at | the screenshots' two defects die by construction: the preview is now the COMMIT'S OWN RASTERIZER (an off-layer scratch uploaded as a texture — same path builders/painter/canvas crop/selection mask), so it cannot differ; the committed corners stroke with `LineJoin::Round` (the miter spikes gone; the Shape rectangle keeps its miter); the Bezier joins `LineMode` (click = corner anchor, press–drag = the symmetric handle pull; Enter/double-click commits); anchors and handles DRAG before the commit (the pure `grab_at`: handles first, 8-pt screen radius); the caps row = two checkbox-buttons (start/end; checked = rounded, unchecked = butt — the outward half-disk fill never overlaps the stroke body, translucent-safe); the icon swap: the Bezier button strokes the tool emblem, the polyline carries a NEW sharp zigzag; durable law: SPEC §3.2; V95 born |
@@ -66,7 +67,7 @@
 | Extra: eframe `persistence` compiled in — saving deliberately NOTHING (owner 2026-11-23) | done — gates + wasm check + two headless storage probes green | the owner asked to enable the framework's persistence while saving as little as possible and to VERIFY what it writes: the feature is ON (Cargo.toml; the lock gains `ron`/`enumn`/`typeid` — three small pure-Rust crates), BOTH automatic channels OFF — `persist_window: false` (main.rs) and `App::persist_egui_memory() -> false` + an explicit empty `App::save` (app.rs, the future home of the first real persisted setting, e.g. the Mouse4/5 opt-in); the measured out-of-the-box content (what we just avoided): with the feature alone a 35-s headless session with a stroke wrote a 5 115-byte `app.ron` — the key `"window"` (OS-window geometry + scale factor) and the key `"egui"` (the WHOLE egui Memory: every floating-window position/pivot/z-order, collapse states, per-widget resize/scroll state, the theme preference, the input options); the shipped config: two 35-s sessions with strokes left the data dir EMPTY (only the startup-created folder remains — `~/.local/share/russet` / `%APPDATA%\Russet\data`, the feature's one unavoidable side effect); the restart probe shows the default layout unchanged; the web lane writes nothing to localStorage (the only writes are gated by the same two switches — eframe web source); +2 pinned tests (`app/tests.rs`: save_writes_nothing over a recording Storage, persist_egui_memory_is_off); docs: SPEC §1 persistence-policy paragraph, AGENTS.md quirk, mouse_side.rs doc; V74 born |
 | Extra: only the Mouse4/Mouse5 choice persists + the Settings window (owner 2026-11-23) | done — gates + driver + the NEW storage probe green | the owner's two orders: "only the Mouse4/Mouse5 choice should persist" and a Settings item in the top panel opening a settings window with the choices described, the ONE dropdown with three options (ask / use / don't use — the wording ours, the meaning his). The mode is now the THREE-way persisted `MouseSideMode` (Ask = the startup default, Always, Never): the modal's Yes/No settle it PERMANENTLY (Yes → Always, No → Never), the ✕ still decides nothing, the dropdown re-opens the question at any time and closes an open modal when leaving Ask; a settled choice lands in the Tool Log. The NEW menu-bar menu **Settings** (after Theme, before Help — Help stays LAST, §3.1) carries ONE item "Settings…" opening the Settings window (SPEC §3.14, the About-window pattern: centered, non-resizable, ✕ + Close close it) — the strong setting label, the ComboBox dropdown (Ask every session / Use for Undo / Redo / Don't use), the CURRENT choice's live description + "The choice is saved between sessions."; new child module `app/settings_window.rs`. The storage (§1 policy): `App::save` writes EXACTLY ONE key `settings/mouse_side_buttons` = the plain string "always"/"never" (no serde — eframe does not re-export it; the zero-dependency hand encoding); choosing Ask back REMOVES the key and only when present (eframe's `remove_string` dirties the file unconditionally, `set_string` only on a value change), so an undecided user keeps a byte-empty storage — NO app.ron at all; `persist_window`/`persist_egui_memory` stay OFF; a missing/corrupt value loads as Ask; eframe calls `save` on its 30-s autosave (which fires from a FRAME — an idle app never saves) and at exit. +15 tests (mouse_side 12→21 split by topic into tests/{machine,persistence,app_routing}.rs per the 300-line guard; NEW app/settings_window/tests.rs ×3 — render + hidden + the log-once; app/tests.rs 2→5 — the save-hook writes exactly the one key, the Ask reset removes it, the startup load applies it); the NEW probe `scripts/gui_settings_check.sh` PASS (A: Yes → the autosave + the exit save write exactly one key "always"; B: restart undoes without re-asking; C: No → "never"; D: both buttons inert on Never; E: an untouched AND an unanswered-killed session write NOTHING; F: the Settings window opens); the visual driver ALL SCENARIOS GREEN; docs: SPEC §1/§3.1/§3.9/§3.14, AGENTS.md (quirk + module map), Cargo.toml comment; V75 born, V73 amended |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 458 green (± `--features mcp`; the default lane 445, 1 ignored) — 2026-12-06, the small-shape hole fix. wasm check green (`cargo check --target wasm32-unknown-unknown`).
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 460 green (± `--features mcp`; the default lane 447, 1 ignored) — 2026-12-06, the per-mode line icons. wasm check green (`cargo check --target wasm32-unknown-unknown`).
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -75,6 +76,37 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading.
+
+### 2026-12-06 — `Feat:` the history tree says WHICH line drew it — the drawn mode's icon per Line row (owner request)
+
+- **What:** the owner's follow-up to the Line rework: the history tree's line rows all
+  showed one generic line emblem — a Straight drag, a Curve polyline and a Bezier were
+  indistinguishable. The fix mirrors the Shape-kind payload (2026-12-03): the node's
+  kind carries the drawn mode (`ActionKind::Line(LineMode)`), `label()` splits to
+  line/curve/bezier (the same words the Tool Log's write-time entries push), and the
+  row draws the Line panel's MODE-BUTTON mark from the tree atlas's new line trio —
+  the SAME pictures the panel's mode buttons draw (`tree_line_preview` maps the mode
+  to the panel icon, `ensure` rasterizes them at `TREE_ICON_PT`), so a row's mark is
+  the button the user drew with.
+- **Files:** `src/history_tree.rs` (the payload + the label split),
+  `src/app/tree_window/paint.rs` (`RowIcon::Line`, the `row_icon` arm, the draw-site
+  arm), `src/app/tool_icons.rs` (`TREE_LINE_ICONS`, `tree_line_preview`,
+  `tree_line_texture_id`, the Atlas field + the ensure pass),
+  `src/app/preview/commit.rs` (the two write sites carry the mode),
+  `src/app/tree_window/paint/tests.rs` (ALL_KINDS 12→14, ICON_KINDS 8→10 with the
+  three line rows), `src/app/tool_icons/tests/atlas.rs` (the trio test: distinct
+  textures / row size / ink; the upload-count pins 41→44 and 40→43, the unique-ids
+  chain + `TREE_LINE_ICONS`), `src/app/preview/tests.rs` (the write-side pin: a
+  straight drag and both polyline modes land their mode on the node), `SPEC.md`
+  (§3.6's icon law gains the line-mode sentence), `TIMING.md`,
+  `DEBTS-verification.md` (V97), this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 35 s (460 tests on the
+  `--features mcp` lane, 447 on the default lane, 1 ignored — was 458/445). wasm check
+  green (42.7 s).
+- **Owner-checks:** V97 born (the click-through: the three marks differ and match the
+  panel's mode buttons).
+- **Commit title:** `Feat: the history tree's line rows draw their drawn mode's icon — straight / curve / Bezier marks`
+
 
 ### 2026-12-06 — `Fix:` the small-shape hole at huge widths — the fold-safe silhouette band (owner report)
 
@@ -146,49 +178,3 @@
   asked for clarity).
 - **Commit title:** `Fix: the shape preview runs the commit's own rasterizer — the size-100 ellipse's bowtie spikes gone`
 
-
-### 2026-12-06 — `Feat:` the line rework — Bezier, pre-commit vertex editing, per-end caps, round joins, the preview = the commit's own raster (owner request)
-
-- **What:** the owner's line round, five asks in one pass. (1) VERTEX EDITING before the
-  commit: a press near a placed anchor (or a Bezier handle) grabs it — the pure
-  `preview.rs::grab_at`, handles first, an 8-pt SCREEN radius scaled into canvas units — and
-  the drag moves it live; a moved anchor carries its handles. (2) THE BEZIER joins
-  `LineMode` (the third panel button): click = corner anchor, press–drag = the pen-tool
-  symmetric handle pull (a half-pixel pull stays a corner), the commit rasterizes the cubic
-  chain through the handles (`rasterize_bezier`); Enter/double-click/right-click commit,
-  Esc cancels, Backspace pops. (3) THE ICON SWAP: the polyline mode's old smooth emblem
-  moves to the Bezier button; the polyline carries a NEW sharp zigzag (`draw_polyline_icon`)
-  — the five-icon set dumped and LOOKED at. (4) THE SCREENSHOTS' DEFECTS: the committed
-  corners stroke with `LineJoin::Round` (the miter spikes gone — RED-proven: the spike
-  probe passes under Round, fails under Miter), and the preview now IS the commit's own
-  rasterizer (`polyline_scratch`/`bezier_scratch` — the same path builders, stroke painter,
-  canvas crop and selection mask, uploaded per frame as an overlay texture via the canvas
-  texture's own mapping) — the oversized start circle and the missing end cap cannot recur.
-  (5) PER-END CAPS: `LineCaps` { start, end } (both on = the default look), the panel's
-  "Caps:" row of two checkbox-buttons with icons (left = START, right = END); the commit
-  strokes butt + fills an OUTWARD half-disk per rounded end (never overlaps the body —
-  translucent-safe); a degenerate dot draws nothing when both caps are off (the no-op rule).
-  Durable law: SPEC §3.2's new paragraph; the stamps: the atlas's line set widened
-  [2] → [5].
-- **Files:** `src/tools.rs` (LineMode::Bezier, BezierAnchor, LineCaps, ToolState::line_caps),
-  `src/tools/shapes.rs` (round joins, the caps painter, `rasterize_bezier`, the two
-  scratches), `src/app.rs` (the preview_stroke_tex field), `src/app/preview.rs` (the
-  multi-point state: anchors, `Grab`, the drag FSM, `grab_at`), `src/app/preview/commit.rs`,
-  `src/app/preview/overlay.rs` (the raster preview + the markers), `src/tools.rs` re-exports,
-  `src/app/tool_icons.rs` (+ atlas [5]), `src/app/tool_icons/draw.rs`,
-  `src/app/tool_icons/draw/panels.rs`, `src/app/windows/settings_panel.rs`, the tests
-  (`tools/tests/open_path.rs` NEW, `app/preview/tests.rs`, `tools/tests.rs`,
-  `tools/tests/stroke_size.rs`, `app/tool_icons/tests/{atlas,line_panel}.rs`,
-  `app/windows/tests/settings_panel.rs`), `SPEC.md`, `TIMING.md`,
-  `DEBTS-verification.md`, this file.
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 36 s (453 tests on the
-  `--features mcp` lane, 440 on the default lane, 1 ignored — was 443 mcp / 430 default).
-  +13 net tests: the 6-test `tools/tests/open_path.rs` topic (joins RED-proven under
-  Miter, caps, bezier hull, scratch fidelity ≤ 1 rounding step, the masked scratch), the
-  grab contract, the caps-snapshot commit, the panel's three-button rows, the icon set
-  (the one-geometry rule moved to Bezier, the zigzag's corner box, the cap marks). wasm
-  check green. The icon dump (`--ignored icons_dump`) rendered and LOOKED at: all five
-  line icons read apart at 24 px.
-- **Owner-checks:** V95 born — the line rework click-through (DEBTS-verification.md).
-- **Commit title:** `Feat: the line rework — Bezier mode, vertex editing, per-end caps, round joins, the preview = the commit's own raster`
- (Compacted 2026-12-05, a twenty-first time: the icon-quad-snap entry moved verbatim to PROGRESS-archive.md; the newest 4 stay.)

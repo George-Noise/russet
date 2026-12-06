@@ -1,7 +1,8 @@
 //! The row-label helpers of the graph painter (owner request 2026-11-21):
 //! every row drops the node id, and the icon rows swap their words for
-//! pictures — the tools' emblems, and the shape rows the drawn kind's
-//! square/circle preview (owner request 2026-12-03). Pure functions over
+//! pictures — the tools' emblems, the shape rows the drawn kind's
+//! square/circle preview (owner request 2026-12-03), and the line rows the
+//! drawn mode's mark (owner request 2026-12-06). Pure functions over
 //! [`TreeNode`], plus one headless-graph pass that pins the row icon's
 //! pixel-grid snapping (owner request 2026-12-03, the blur fix).
 
@@ -9,7 +10,7 @@ use super::super::{Direction, TREE_ICON_GAP};
 use super::{GraphMetrics, RowIcon, paint_graph, row_icon, row_label, row_swatch};
 use crate::app::{App, tool_icons};
 use crate::history_tree::{ActionKind, CropInfo, ResizeAnchor, ResizeInfo, ResizeMode, TreeNode};
-use crate::tools::{ShapeKind, Tool};
+use crate::tools::{LineMode, ShapeKind, Tool};
 use eframe::egui::{self, Color32, FontId, Id, Pos2, Rect, Shape, TextStyle};
 
 /// A bare node of `kind`: no snapshot bytes (the helpers never touch them),
@@ -28,12 +29,14 @@ fn node(kind: ActionKind) -> TreeNode {
     }
 }
 
-const ALL_KINDS: [ActionKind; 12] = [
+const ALL_KINDS: [ActionKind; 14] = [
     ActionKind::Start,
     ActionKind::Pencil,
     ActionKind::Brush,
     ActionKind::Eraser,
-    ActionKind::Line,
+    ActionKind::Line(LineMode::Straight),
+    ActionKind::Line(LineMode::Curve),
+    ActionKind::Line(LineMode::Bezier),
     ActionKind::Shape(ShapeKind::Rectangle),
     ActionKind::Text,
     ActionKind::Resize,
@@ -88,12 +91,23 @@ fn resize_and_crop_rows_keep_their_summary() {
 /// trio (pencil, brush, eraser) plus the 2026-12-03 five (fill, line,
 /// text — their tools' emblems — and the shape rows, which draw the DRAWN
 /// kind's preview).
-const ICON_KINDS: [(ActionKind, RowIcon); 8] = [
+const ICON_KINDS: [(ActionKind, RowIcon); 10] = [
     (ActionKind::Pencil, RowIcon::Tool(Tool::Pencil)),
     (ActionKind::Brush, RowIcon::Tool(Tool::Brush)),
     (ActionKind::Eraser, RowIcon::Tool(Tool::Eraser)),
     (ActionKind::Fill, RowIcon::Tool(Tool::Fill)),
-    (ActionKind::Line, RowIcon::Tool(Tool::Line)),
+    (
+        ActionKind::Line(LineMode::Straight),
+        RowIcon::Line(LineMode::Straight),
+    ),
+    (
+        ActionKind::Line(LineMode::Curve),
+        RowIcon::Line(LineMode::Curve),
+    ),
+    (
+        ActionKind::Line(LineMode::Bezier),
+        RowIcon::Line(LineMode::Bezier),
+    ),
     (ActionKind::Text, RowIcon::Tool(Tool::Text)),
     (
         ActionKind::Shape(ShapeKind::Rectangle),

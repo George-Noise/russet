@@ -11,7 +11,8 @@
 //! 2026-11-21).
 
 use super::*;
-use crate::tools::{ShapeKind, ShapeOutline, ShapePaint, rasterize_shape};
+use crate::history_tree::ActionKind;
+use crate::tools::{LineMode, ShapeKind, ShapeOutline, ShapePaint, rasterize_shape};
 use eframe::egui::{Shape, pos2};
 
 /// The EXACT well-decoding the gesture start runs (preview.rs): the radio's
@@ -651,4 +652,64 @@ fn a_straight_commit_follows_the_cap_snapshot() {
         255,
         "...and nothing lands beyond it (no round cap)"
     );
+}
+
+#[test]
+fn a_line_commit_records_its_drawn_mode_on_the_history_node() {
+    // Owner request 2026-12-06: the history tree row must say WHICH line
+    // drew it — the node's payload carries the drawn mode and the row icon
+    // reads it (the Line panel's mode-button mark).
+    let mut app = App::new_headless();
+    app.commit_drag(
+        DragKind::Line,
+        pos2(6.0, 20.0),
+        pos2(34.0, 20.0),
+        Some(Color32::BLACK),
+        None,
+        2.0,
+        ShapeOutline::Center,
+        false,
+        LineCaps::default(),
+        None,
+    );
+    let id = app.layers.head().expect("the drag recorded a node");
+    assert_eq!(
+        app.layers.node(id).expect("in tree").kind,
+        ActionKind::Line(LineMode::Straight),
+        "a straight drag's node says Straight"
+    );
+
+    // The multi-point lines commit through finish_polyline: the mode rides
+    // the gesture state onto the node.
+    for (mode, word) in [(LineMode::Curve, "curve"), (LineMode::Bezier, "bezier")] {
+        let mut app = App::new_headless();
+        app.preview = PreviewState::Polyline {
+            points: vec![
+                BezierAnchor {
+                    pos: pos2(10.0, 20.0),
+                    handle_in: None,
+                    handle_out: None,
+                },
+                BezierAnchor {
+                    pos: pos2(40.0, 20.0),
+                    handle_in: None,
+                    handle_out: None,
+                },
+            ],
+            rubber: None,
+            drag: None,
+            color: Color32::BLACK,
+            width: 2.0,
+            mode,
+            caps: LineCaps::default(),
+            clip: None,
+        };
+        app.finish_polyline();
+        let id = app.layers.head().expect("the polyline recorded a node");
+        assert_eq!(
+            app.layers.node(id).expect("in tree").kind,
+            ActionKind::Line(mode),
+            "a {word} polyline's node says {word}"
+        );
+    }
 }

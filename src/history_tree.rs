@@ -35,7 +35,7 @@ use std::collections::HashMap;
 
 use eframe::egui::Color32;
 
-use crate::tools::ShapeKind;
+use crate::tools::{LineMode, ShapeKind};
 
 mod layout;
 
@@ -58,8 +58,13 @@ pub enum ActionKind {
     Pencil,
     Brush,
     Eraser,
-    /// Straight-line drags and curve polylines (one tool, two gestures).
-    Line,
+    /// Line-tool commits. The payload is the DRAWN MODE (owner request
+    /// 2026-12-06): the tree row's icon reads it — the unbent segment for a
+    /// Straight commit, the sharp zigzag for a Curve polyline, the smooth
+    /// emblem for a Bezier — the same marks the Line panel's mode buttons
+    /// draw, and the same distinction the Tool Log's "Line"/"Curve"/
+    /// "Bezier" entries already carry.
+    Line(LineMode),
     /// Rectangle / ellipse commits. The payload is the DRAWN kind (owner
     /// request 2026-12-03): the tree row's icon reads it — a square emblem
     /// for a rectangle commit, a circle one for an ellipse — the same
@@ -103,7 +108,9 @@ impl ActionKind {
             ActionKind::Pencil => "pencil",
             ActionKind::Brush => "brush",
             ActionKind::Eraser => "eraser",
-            ActionKind::Line => "line",
+            ActionKind::Line(LineMode::Straight) => "line",
+            ActionKind::Line(LineMode::Curve) => "curve",
+            ActionKind::Line(LineMode::Bezier) => "bezier",
             ActionKind::Shape(_) => "shape",
             ActionKind::Text => "text",
             ActionKind::Resize => "resize",

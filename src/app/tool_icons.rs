@@ -57,7 +57,7 @@ use eframe::egui::{self, Color32, Context, Id, TextureHandle, TextureId, Texture
 use std::sync::Arc;
 use tiny_skia::{Pixmap, Point, PremultipliedColorU8};
 
-use crate::tools::{ShapeKind, Tool};
+use crate::tools::{LineMode, ShapeKind, Tool};
 
 mod draw;
 
@@ -224,6 +224,11 @@ pub(super) struct Atlas {
     /// at the row size — the tree draws a native [`TREE_ICON_PT`] quad, not a blurred
     /// downscale. The same retain-count reason as every set above.
     pub(super) tree_icons: Vec<TextureHandle>,
+    /// The tree atlas's LINE-MODE trio (owner request 2026-12-06): the
+    /// Straight/Curve/Bezier marks the Line panel's mode buttons draw, at
+    /// [`TREE_ICON_PT`], same order as [`TREE_LINE_ICONS`]. Rasterized in
+    /// the same `ensure` pass.
+    tree_line_icons: [TextureHandle; 3],
     /// The tree atlas's SHAPE-KIND pair (owner request 2026-12-03): the
     /// square and the circle a Shape row draws — the SAME kind-preview
     /// drawings the Shape panel's kind buttons show (`ShapeIcon::Rectangle`
@@ -393,6 +398,28 @@ pub(super) fn ensure(atlas: &mut Option<Atlas>, ctx: &Context, debug_border: boo
     let Ok(tree_shape_icons) = <[TextureHandle; 2]>::try_from(tree_shape_icons) else {
         return;
     };
+    // The tree atlas's line-mode trio (owner request 2026-12-06): the SAME
+    // mode marks the Line panel's buttons draw, at the row size — a line
+    // history row's picture is the button the user drew with.
+    let mut tree_line_icons = Vec::with_capacity(TREE_LINE_ICONS.len());
+    for mode in TREE_LINE_ICONS {
+        let Some(mut pm) = rasterize_line_icon(tree_line_preview(mode), tree_px, text) else {
+            return; // keep the previous atlas; retried next frame
+        };
+        if debug_border {
+            paint_debug_border(&mut pm);
+        }
+        let image = egui::ColorImage::from_rgba_premultiplied([tree_px, tree_px], pm.data());
+        tree_line_icons.push(ctx.load_texture_cached(
+            format!("russet_tree_line_icon_{mode:?}"),
+            Id::unique(format!("russet_tree_line_icon_{mode:?}")),
+            image,
+            TextureOptions::LINEAR,
+        ));
+    }
+    let Ok(tree_line_icons) = <[TextureHandle; 3]>::try_from(tree_line_icons) else {
+        return;
+    };
     *atlas = Some(Atlas {
         key: ppp,
         handles,
@@ -400,6 +427,7 @@ pub(super) fn ensure(atlas: &mut Option<Atlas>, ctx: &Context, debug_border: boo
         line_icons,
         select_icons,
         tree_icons,
+        tree_line_icons,
         tree_shape_icons,
         pipette_cursor: Some(pipette_cursor),
     });
@@ -543,6 +571,33 @@ pub(super) fn tree_shape_texture_id(atlas: &Option<Atlas>, kind: ShapeKind) -> O
     atlas
         .as_ref()
         .and_then(|a| a.tree_shape_icons.get(i))
+        .map(TextureHandle::id)
+}
+
+/// The canonical order of the tree atlas's LINE-MODE trio (owner request
+/// 2026-12-06) — `ensure` and [`tree_line_texture_id`] iterate this array,
+/// so the two always agree.
+const TREE_LINE_ICONS: [LineMode; 3] = [LineMode::Straight, LineMode::Curve, LineMode::Bezier];
+
+/// The Line-panel icon a tree row's mode mark rasterizes from: the SAME
+/// pictures the Line panel's mode buttons draw (owner request 2026-12-06 —
+/// "точно понятно какая именно линия использовалась": a history row's mark
+/// must be the button the user drew with).
+fn tree_line_preview(mode: LineMode) -> LineIcon {
+    match mode {
+        LineMode::Straight => LineIcon::Straight,
+        LineMode::Curve => LineIcon::Curve,
+        LineMode::Bezier => LineIcon::Bezier,
+    }
+}
+
+/// A Line row's mode-mark TextureId — the tree atlas's line trio (owner
+/// request 2026-12-06), if it is ready.
+pub(super) fn tree_line_texture_id(atlas: &Option<Atlas>, mode: LineMode) -> Option<TextureId> {
+    let i = TREE_LINE_ICONS.iter().position(|m| m == &mode)?;
+    atlas
+        .as_ref()
+        .and_then(|a| a.tree_line_icons.get(i))
         .map(TextureHandle::id)
 }
 

@@ -8,11 +8,11 @@
 
 use super::super::{
     ICON_PT, LINE_ICONS, PIPETTE_TIP, SHAPE_ICONS, TOOL_ANGLE, TOOL_INK, TOOLS, TREE_ICON_PT,
-    TREE_SHAPE_ICONS, cursor_bitmap, ensure, icon_transform, paint_debug_border,
+    TREE_LINE_ICONS, TREE_SHAPE_ICONS, cursor_bitmap, ensure, icon_transform, paint_debug_border,
     rasterize_line_icon, rasterize_shape_icon, rasterize_tool_icon, snapped_icon_rect,
-    tree_shape_texture_id, tree_texture_id,
+    tree_line_preview, tree_line_texture_id, tree_shape_texture_id, tree_texture_id,
 };
-use crate::tools::{ShapeKind, Tool};
+use crate::tools::{LineMode, ShapeKind, Tool};
 use eframe::egui::{self, Color32, Context, RawInput, TextureHandle, Theme, Visuals};
 
 #[test]
@@ -87,8 +87,8 @@ fn atlas_rebuilds_only_on_scale_change() {
     ensure(&mut atlas, &ctx, false);
     assert_eq!(
         pass(&ctx),
-        41,
-        "9 tool + 8 shape + 5 line + 7 select + 9 tree + 2 tree-shape icons + egui's font atlas"
+        44,
+        "9 tool + 8 shape + 5 line + 7 select + 9 tree + 3 tree-line + 2 tree-shape icons + egui's font atlas"
     );
     let first = atlas.as_ref().expect("the first ensure builds the atlas");
     assert_eq!(first.key, 1.0);
@@ -108,7 +108,7 @@ fn atlas_rebuilds_only_on_scale_change() {
     ensure(&mut atlas, &ctx, false);
     assert_eq!(
         pass(&ctx),
-        40,
+        43,
         "rebuilt after the scale change (the font atlas only uploads once)"
     );
     let scaled = atlas.as_ref().expect("rebuilt after the scale change");
@@ -207,6 +207,49 @@ fn the_tree_atlas_rasterizes_the_shape_kind_previews() {
     );
 }
 
+/// The tree atlas's line-mode trio (owner request 2026-12-06): the marks a
+/// line history row draws — the Line panel's mode-button pictures at the
+/// ROW size, one texture per drawn mode, the lookup keyed on the same
+/// [`LineMode`] the node payload carries. A straight, a polyline and a
+/// Bezier row must each show the mark of the button the user drew with.
+#[test]
+fn the_tree_atlas_rasterizes_the_line_mode_marks() {
+    let ctx = Context::default();
+    let mut atlas = None;
+    ensure(&mut atlas, &ctx, false);
+    let built = atlas.as_ref().expect("built");
+    for (i, mode) in TREE_LINE_ICONS.iter().enumerate() {
+        let id = tree_line_texture_id(&atlas, *mode).expect("the small texture");
+        assert_eq!(id, built.tree_line_icons[i].id(), "{mode:?}'s row icon");
+        assert_eq!(
+            built.tree_line_icons[i].size(),
+            [TREE_ICON_PT as usize; 2],
+            "the row size at ppp 1, not the 24 pt button raster"
+        );
+    }
+    // The three modes own DISTINCT textures — the whole point of the
+    // request: a row must say WHICH line drew it.
+    let straight = tree_line_texture_id(&atlas, LineMode::Straight).expect("the segment");
+    let curve = tree_line_texture_id(&atlas, LineMode::Curve).expect("the zigzag");
+    let bezier = tree_line_texture_id(&atlas, LineMode::Bezier).expect("the smooth emblem");
+    assert_ne!(straight, curve, "Straight and Curve are different pictures");
+    assert_ne!(curve, bezier, "Curve and Bezier are different pictures");
+    assert_ne!(
+        straight, bezier,
+        "Straight and Bezier are different pictures"
+    );
+    // Each mark carries ink at the row size (the legibility bar the V-check
+    // holds for every atlas cell).
+    for mode in TREE_LINE_ICONS {
+        let pm = rasterize_line_icon(tree_line_preview(mode), TREE_ICON_PT as usize, TOOL_INK)
+            .expect("px is in 1..=256");
+        assert!(
+            pm.pixels().iter().filter(|p| p.alpha() > 0).count() > 8,
+            "the small {mode:?} mark raster is not empty"
+        );
+    }
+}
+
 /// The `--atlas-test` border (owner request 2026-11-21): a STATIC 1 px
 /// black-and-white speckle on the raster's outer ring — one physical pixel
 /// at any size, deterministic, the interior untouched.
@@ -292,6 +335,7 @@ fn atlas_ids_are_one_per_tool() {
         .chain(atlas.shape_icons.iter())
         .chain(atlas.line_icons.iter())
         .chain(atlas.tree_icons.iter())
+        .chain(atlas.tree_line_icons.iter())
         .chain(atlas.tree_shape_icons.iter())
         .map(TextureHandle::id)
         .collect();
@@ -301,8 +345,12 @@ fn atlas_ids_are_one_per_tool() {
     assert_eq!(ids.len(), n, "every icon owns its own texture");
     assert_eq!(
         n,
-        TOOLS.len() * 2 + SHAPE_ICONS.len() + LINE_ICONS.len() + TREE_SHAPE_ICONS.len(),
-        "one texture per tool + its row-size twin, per Shape-panel icon, per Line-panel icon and per tree shape kind"
+        TOOLS.len() * 2
+            + SHAPE_ICONS.len()
+            + LINE_ICONS.len()
+            + TREE_LINE_ICONS.len()
+            + TREE_SHAPE_ICONS.len(),
+        "one texture per tool + its row-size twin, per Shape-panel icon, per Line-panel icon and per tree line-mode / shape-kind set"
     );
 }
 

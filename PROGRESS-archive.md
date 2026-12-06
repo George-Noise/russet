@@ -1,5 +1,52 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-06 — `Feat:` the line rework — Bezier, pre-commit vertex editing, per-end caps, round joins, the preview = the commit's own raster (owner request)
+
+- **What:** the owner's line round, five asks in one pass. (1) VERTEX EDITING before the
+  commit: a press near a placed anchor (or a Bezier handle) grabs it — the pure
+  `preview.rs::grab_at`, handles first, an 8-pt SCREEN radius scaled into canvas units — and
+  the drag moves it live; a moved anchor carries its handles. (2) THE BEZIER joins
+  `LineMode` (the third panel button): click = corner anchor, press–drag = the pen-tool
+  symmetric handle pull (a half-pixel pull stays a corner), the commit rasterizes the cubic
+  chain through the handles (`rasterize_bezier`); Enter/double-click/right-click commit,
+  Esc cancels, Backspace pops. (3) THE ICON SWAP: the polyline mode's old smooth emblem
+  moves to the Bezier button; the polyline carries a NEW sharp zigzag (`draw_polyline_icon`)
+  — the five-icon set dumped and LOOKED at. (4) THE SCREENSHOTS' DEFECTS: the committed
+  corners stroke with `LineJoin::Round` (the miter spikes gone — RED-proven: the spike
+  probe passes under Round, fails under Miter), and the preview now IS the commit's own
+  rasterizer (`polyline_scratch`/`bezier_scratch` — the same path builders, stroke painter,
+  canvas crop and selection mask, uploaded per frame as an overlay texture via the canvas
+  texture's own mapping) — the oversized start circle and the missing end cap cannot recur.
+  (5) PER-END CAPS: `LineCaps` { start, end } (both on = the default look), the panel's
+  "Caps:" row of two checkbox-buttons with icons (left = START, right = END); the commit
+  strokes butt + fills an OUTWARD half-disk per rounded end (never overlaps the body —
+  translucent-safe); a degenerate dot draws nothing when both caps are off (the no-op rule).
+  Durable law: SPEC §3.2's new paragraph; the stamps: the atlas's line set widened
+  [2] → [5].
+- **Files:** `src/tools.rs` (LineMode::Bezier, BezierAnchor, LineCaps, ToolState::line_caps),
+  `src/tools/shapes.rs` (round joins, the caps painter, `rasterize_bezier`, the two
+  scratches), `src/app.rs` (the preview_stroke_tex field), `src/app/preview.rs` (the
+  multi-point state: anchors, `Grab`, the drag FSM, `grab_at`), `src/app/preview/commit.rs`,
+  `src/app/preview/overlay.rs` (the raster preview + the markers), `src/tools.rs` re-exports,
+  `src/app/tool_icons.rs` (+ atlas [5]), `src/app/tool_icons/draw.rs`,
+  `src/app/tool_icons/draw/panels.rs`, `src/app/windows/settings_panel.rs`, the tests
+  (`tools/tests/open_path.rs` NEW, `app/preview/tests.rs`, `tools/tests.rs`,
+  `tools/tests/stroke_size.rs`, `app/tool_icons/tests/{atlas,line_panel}.rs`,
+  `app/windows/tests/settings_panel.rs`), `SPEC.md`, `TIMING.md`,
+  `DEBTS-verification.md`, this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 36 s (453 tests on the
+  `--features mcp` lane, 440 on the default lane, 1 ignored — was 443 mcp / 430 default).
+  +13 net tests: the 6-test `tools/tests/open_path.rs` topic (joins RED-proven under
+  Miter, caps, bezier hull, scratch fidelity ≤ 1 rounding step, the masked scratch), the
+  grab contract, the caps-snapshot commit, the panel's three-button rows, the icon set
+  (the one-geometry rule moved to Bezier, the zigzag's corner box, the cap marks). wasm
+  check green. The icon dump (`--ignored icons_dump`) rendered and LOOKED at: all five
+  line icons read apart at 24 px.
+- **Owner-checks:** V95 born — the line rework click-through (DEBTS-verification.md).
+- **Commit title:** `Feat: the line rework — Bezier mode, vertex editing, per-end caps, round joins, the preview = the commit's own raster`
+ (Compacted 2026-12-05, a twenty-first time: the icon-quad-snap entry moved verbatim to PROGRESS-archive.md; the newest 4 stay.)
+
+
 ### 2026-12-04 — `Assets:` the owner's hand-drawn app-icon SVG lands in assets/ (asset-only round)
 
 - **What:** the owner's 512×512 Inkscape drawing (uploaded as drawing.zip) added to the

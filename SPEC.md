@@ -424,7 +424,16 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
   preview the Shape panel's kind buttons show, rasterized at the row size into
   the tree atlas's two extra entries (`tool_icons.rs::TREE_SHAPE_ICONS`,
   `tree_shape_texture_id`); the word stays the fallback (`paint.rs::row_icon`,
-  `RowIcon`).
+  `RowIcon`). The 2026-12-06 pass does the same for the LINE rows (owner
+  request: "добавить разные иконки на разные линии … чтобы в дереве истории
+  было точно понятно какая именно линия использовалась"): a line commit
+  records its drawn mode (`ActionKind::Line(LineMode)` — the payload, like
+  the Tool Log's "Line"/"Curve"/"Bezier" distinction), and the row draws the
+  Line panel's MODE-BUTTON mark — the unbent segment for Straight, the sharp
+  zigzag for Curve, the smooth emblem for Bezier — rasterized at the row
+  size into the tree atlas's three line entries (`tool_icons.rs::TREE_LINE_ICONS`,
+  `tree_line_texture_id`, the SAME pictures the panel's mode buttons draw via
+  `tree_line_preview`).
   The chip: icon rows pull it in to 6 pt after the emblem ("so there is a bit less space between the icon and the color" — `paint.rs::ICON_CHIP_GAP`, word rows keep
   the 10 pt label gap), and the ERASER row paints none at all — it erases, it does
   not paint ("for some reason the eraser has a color in the history tree — that must not be");
