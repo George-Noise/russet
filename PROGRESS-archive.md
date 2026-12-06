@@ -25,6 +25,46 @@
   `assets/README.md` wording (DEBTS-verification.md).
 - **Commit title:** `Assets: the owner's hand-drawn icon SVG lands in assets/`
 
+### 2026-12-05 — `Fix:` the no-op gesture rule — nothing written on the canvas records no history node (owner request)
+
+- **What:** pencil/brush (and nearly every gesture tool) used to record a history node even
+  when the gesture changed NOTHING — a stray click outside the canvas, a stroke entirely
+  outside it. The rule is now the Fill tool's zero-written-bbox guard (2026-11-23)
+  generalized: a gesture that writes NO pixel of the active layer records no node and no
+  Tool Log row. The paint primitives report their writes honestly (`None` on a no-write
+  rasterization): `draw_segment`'s pencil and `rasterize_smooth_pieces`'s pencil (per-plot
+  write tracking — masked-out plots included), `StrokeWet::composite_region` (the region can
+  still touch the mask's tight bounds with the ink entirely outside it),
+  `rasterize_text` (out-of-bounds glyph pixels — which also fixes the garbage dirty rect
+  the old bbox arithmetic produced for an anchor left of the canvas). The commits gate the
+  node on the write: the freehand release via the new `App::stroke_painted` flag (set by the
+  paint tails, reset with the gesture state), the Line/Shape/Curve commits and the Text
+  commit inside their existing `if let Some(dirty)`, and the Select move's ZERO-OFFSET
+  release (a plain click inside the selection — the lift stamps right back, so it used to
+  record a byte-identical "Selection moved" node). Durable law: SPEC §3.5 step 3, §3.6
+  first bullet, §3.13 Move; the `input.rs` header carries the rule. The MCP pencil stroke
+  still records unconditionally — scripted strokes are deliberate commands and MCP is the
+  owner-closed V8 tool.
+- **Files:** `src/tools.rs` (draw_segment's pencil write tracking), `src/tools/smooth.rs`,
+  `src/tools/wet.rs`, `src/text.rs`, `src/app.rs` (the `stroke_painted` field),
+  `src/app/input.rs`, `src/app/preview/commit.rs`, `src/app/text_tool.rs` (+ its NEW
+  `tests.rs`), `src/app/selection.rs`, the tests (`tools/tests/noop.rs` NEW topic,
+  `app/input/tests.rs`, `app/preview/tests.rs`, `app/selection/tests.rs`,
+  `app/text_tool/tests.rs` NEW, `app/camera/tests/touch_gesture_pass.rs` — the tap-release
+  test marks the press dot's write), `SPEC.md`, `TIMING.md`, `DEBTS-verification.md`, this
+  file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 34 s (443 tests on the
+  `--features mcp` lane, 430 on the default lane, 1 ignored — was 427 mcp / 414 default).
+  +16 tests: the 5-test `tools/tests/noop.rs` topic, 4 input, 3 preview, 1 selection,
+  3 text_tool; 11 of them proven RED on the unfixed tree live, the 5 others pin the
+  unchanged behavior. One existing trail-batching test relaxed: a chunk whose every plot is
+  a dedupe duplicate now returns `None` legitimately (it writes nothing). No wasm check —
+  the diff touches no web-facing code.
+- **Owner-checks:** V94 born — the no-op gesture click-through on Windows/web
+  (DEBTS-verification.md).
+- **Commit title:** `Fix: the no-op gesture rule — nothing written on the canvas records no history node`
+
+
 ### 2026-12-04 — `Assets:` the folder is renamed to assets/made-without-ai/ (the owner's verbatim pick); four checks verified, V8 closed
 
 - **What:** the owner picked the folder name himself — `assets/made-without-ai/`, applied

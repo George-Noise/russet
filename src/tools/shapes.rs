@@ -17,7 +17,10 @@ use super::{
 };
 use crate::selection::Mask;
 use eframe::egui::{Color32, Pos2};
-use tiny_skia::{FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{
+    BlendMode, FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Stroke,
+    Transform,
+};
 
 /// An end's cap anchor: the ENDPOINT with its outward unit tangent (the
 /// half-disk's center and orientation).
@@ -551,6 +554,98 @@ fn shape_dirty_rect(
     padded_rect(min_x, min_y, max_x, max_y, reach, canvas_w, canvas_h)
 }
 
+/// The shape's path between two opposite bounds (the shared builder of the
+/// fill and the silhouette-band bodies).
+fn shape_path(kind: ShapeKind, min_x: f32, min_y: f32, max_x: f32, max_y: f32) -> Option<Path> {
+    let bounds = tiny_skia::Rect::from_xywh(min_x, min_y, max_x - min_x, max_y - min_y)?;
+    let mut builder = PathBuilder::new();
+    match kind {
+        ShapeKind::Rectangle => builder.push_rect(bounds),
+        ShapeKind::Ellipse => builder.push_oval(bounds),
+    }
+    builder.finish()
+}
+
+/// The outline band's reaches relative to the shape's bounds, per placement:
+/// how far the band extends BEYOND the two mouse points (`.0`) and how far it
+/// reaches INWARD (`.1`). The fold-safe silhouette route paints the band as
+/// [the bounds expanded by `.0`] minus [the bounds shrunk by `.1`] — the same
+/// reaches the stroked path's band has on the axes.
+fn band_reaches(width: f32, pos: ShapeOutline) -> (f32, f32) {
+    match pos {
+        ShapeOutline::Center => (width * 0.5, width * 0.5),
+        ShapeOutline::Inside => (0.0, width),
+        ShapeOutline::Outside => (width, 0.0),
+    }
+}
+
+/// Whether the stroker's INNER contour of an ELLIPSE path would fold: the
+/// inward offset by half the width exceeds the flatter end's radius of
+/// curvature (`b²/a`). tiny-skia then renders the folded contour as bogus
+/// rings and lens holes instead of the true band (the owner's small-shape
+/// hole at Size 100, 2026-12-06). Rectangles never fold — straight edges
+/// offset cleanly — so only ellipses are checked.
+fn stroke_folds(sx0: f32, sy0: f32, sx1: f32, sy1: f32, width: f32) -> bool {
+    let (a, b) = (
+        ((sx1 - sx0) * 0.5).max((sy1 - sy0) * 0.5),
+        ((sx1 - sx0) * 0.5).min((sy1 - sy0) * 0.5),
+    );
+    if b <= 0.0 {
+        return true; // a degenerate sliver — the inward offset collapses
+    }
+    b * b / a < width * 0.5
+}
+
+/// The fold-safe outline band (see [`stroke_folds`]): the outer silhouette
+/// filled with the outline color, the inner silhouette cleared, the result
+/// transferred onto `pm` — a scratch sandwich that never touches the
+/// destination's existing content (the fill painted earlier shows through
+/// the cleared hole). Smooth everywhere, exact on the axes and exact for
+/// circles; when the inner reach swallows the bounds the inner silhouette
+/// degenerates and the band becomes the SOLID outer silhouette — the owner's
+/// "no hole at small sizes" (2026-12-06). `ts` is the transform the caller
+/// paints with (identity on the canvas, the dirty-rect shift on a scratch).
+#[allow(clippy::too_many_arguments)] // the flat paint list the gesture carries (same as layers_window.rs)
+fn paint_silhouette_band(
+    pm: &mut Pixmap,
+    ts: Transform,
+    kind: ShapeKind,
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+    width: f32,
+    pos: ShapeOutline,
+    outline: Color32,
+) {
+    let (out, inn) = band_reaches(width, pos);
+    let Some(mut temp) = Pixmap::new(pm.width(), pm.height()) else {
+        return;
+    };
+    if let Some(path) = shape_path(kind, min_x - out, min_y - out, max_x + out, max_y + out) {
+        let mut paint = Paint::default();
+        let [r, g, b, a] = outline.to_srgba_unmultiplied();
+        paint.set_color_rgba8(r, g, b, a);
+        paint.anti_alias = true;
+        temp.fill_path(&path, &paint, FillRule::Winding, ts, None);
+    }
+    if let Some(path) = shape_path(kind, min_x + inn, min_y + inn, max_x - inn, max_y - inn) {
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(0, 0, 0, 0);
+        paint.blend_mode = BlendMode::Clear;
+        paint.anti_alias = true;
+        temp.fill_path(&path, &paint, FillRule::Winding, ts, None);
+    }
+    pm.draw_pixmap(
+        0,
+        0,
+        temp.as_ref(),
+        &PixmapPaint::default(),
+        Transform::identity(),
+        None,
+    );
+}
+
 /// The shape's paint body (fill first, outline over it — the same order on
 /// the direct surface and on the preview scratch; src-over's associativity
 /// keeps the two pixel-identical). The bounds are rebuilt from the two
@@ -571,19 +666,7 @@ fn paint_shape(
 ) {
     let (min_x, max_x) = (from.x.min(to.x), from.x.max(to.x));
     let (min_y, max_y) = (from.y.min(to.y), from.y.max(to.y));
-    let bounds = match tiny_skia::Rect::from_xywh(min_x, min_y, max_x - min_x, max_y - min_y) {
-        Some(b) => b,
-        None => return,
-    };
-    if let Some(fill) = fill {
-        let mut builder = PathBuilder::new();
-        match kind {
-            ShapeKind::Rectangle => builder.push_rect(bounds),
-            ShapeKind::Ellipse => builder.push_oval(bounds),
-        }
-        let Some(path) = builder.finish() else {
-            return;
-        };
+    if let (Some(fill), Some(path)) = (fill, shape_path(kind, min_x, min_y, max_x, max_y)) {
         let mut paint = Paint::default();
         let [r, g, b, a] = fill.to_srgba_unmultiplied();
         paint.set_color_rgba8(r, g, b, a);
@@ -593,17 +676,30 @@ fn paint_shape(
     if let Some(outline) = outline {
         let (sx0, sy0, sx1, sy1) =
             outline_stroke_bounds(min_x, min_y, max_x, max_y, width, outline_pos);
-        // Unreachable None: the bounds were just built from valid extents
-        // and `outline_stroke_bounds` never shrinks a span below 0.1.
-        let Some(stroke_bounds) = tiny_skia::Rect::from_xywh(sx0, sy0, sx1 - sx0, sy1 - sy0) else {
+        // The stroker folds on a tight curvature (the owner's Size-100
+        // small-shape hole): render the band as the silhouette difference
+        // instead — smooth where the stroked path would sprout bogus rings
+        // and lens holes. Rectangles never fold and keep the exact stroked
+        // rendering at every width; fold-free ellipses (the classic widths)
+        // keep the exact stroked rendering too.
+        if kind == ShapeKind::Ellipse && stroke_folds(sx0, sy0, sx1, sy1, width) {
+            paint_silhouette_band(
+                pm,
+                ts,
+                kind,
+                min_x,
+                min_y,
+                max_x,
+                max_y,
+                width,
+                outline_pos,
+                outline,
+            );
             return;
-        };
-        let mut builder = PathBuilder::new();
-        match kind {
-            ShapeKind::Rectangle => builder.push_rect(stroke_bounds),
-            ShapeKind::Ellipse => builder.push_oval(stroke_bounds),
         }
-        let Some(path) = builder.finish() else {
+        // Unreachable None: the bounds were built from valid extents and
+        // `outline_stroke_bounds` never shrinks a span below 0.1.
+        let Some(path) = shape_path(kind, sx0, sy0, sx1, sy1) else {
             return;
         };
         let mut paint = Paint::default();

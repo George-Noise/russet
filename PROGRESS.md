@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the small-shape hole at huge widths — the fold-safe silhouette band (owner report 2026-12-06) | done — full gate green (458 mcp / 445 default, +2 tests); wasm check green | at Size 100 a shape smaller than the band rendered as a ring with a bogus uncovered middle (the owner's screenshot): tiny-skia's stroker FOLDS when the inward offset exceeds the flatter end's curvature radius — the folded inner contour excludes the interior the true band covers; the fix: `shapes.rs::stroke_folds` detects the fold and the band paints through `paint_silhouette_band` — [bounds + reach] minus [bounds − reach], exact for circles/axes, smooth everywhere, SOLID when the band swallows the shape (the owner's "no hole at small sizes"); rects and fold-free ellipses keep the exact stroked rendering (the V53-verified look unchanged); the commit and the preview share the body, so both heal together; V96 amended, re-check pending |
 | Extra: the shape preview joins the commit's own raster — the size-100 ellipse's preview spikes gone (owner request 2026-12-06) | done — full gate green (456 mcp / 443 default, +3 tests); wasm check green | the screenshots' bowtie fans were egui's feathered stroke self-intersecting (the shrunk outline inverting inside the oval at width 100); the fix: the Shape preview runs `tools::shape_scratch` — the SAME fill-then-outline paint body, canvas crop and selection mask the commit runs, uploaded as the overlay texture (the line gestures' 2026-12-05 mechanism, extended); BOTH kinds covered and the diameter-circle flag mirrors the commit's corner conversion; the paint body was extracted (`paint_shape`) so the commit and the preview share one construction; durable law: SPEC §3.2; V96 born |
 | Extra: the line rework — Bezier mode, pre-commit vertex editing, per-end caps, round joins, the preview = the commit's own raster (owner request 2026-12-06) | done — full gate green (453 mcp / 440 default, +13 tests); wasm check green; the icon dump looked at | the screenshots' two defects die by construction: the preview is now the COMMIT'S OWN RASTERIZER (an off-layer scratch uploaded as a texture — same path builders/painter/canvas crop/selection mask), so it cannot differ; the committed corners stroke with `LineJoin::Round` (the miter spikes gone; the Shape rectangle keeps its miter); the Bezier joins `LineMode` (click = corner anchor, press–drag = the symmetric handle pull; Enter/double-click commits); anchors and handles DRAG before the commit (the pure `grab_at`: handles first, 8-pt screen radius); the caps row = two checkbox-buttons (start/end; checked = rounded, unchecked = butt — the outward half-disk fill never overlaps the stroke body, translucent-safe); the icon swap: the Bezier button strokes the tool emblem, the polyline carries a NEW sharp zigzag; durable law: SPEC §3.2; V95 born |
 | Extra: the no-op gesture rule — nothing written on the canvas records no history node (owner request 2026-12-05) | done — full gate green (443 mcp / 430 default, +16 tests, 11 proven RED before the fix) | the Fill tool's zero-written-bbox guard generalized to every gesture: pencil/brush/eraser off-canvas or fully-masked strokes, Line/Shape/Curve no-write drags, out-of-canvas/masked-out Text, the Select move's zero-offset click — all record no node and no Tool Log row now; the paint primitives report their writes honestly (`draw_segment`/`rasterize_smooth_pieces`/`composite_region`/`rasterize_text` return `None` on a no-write), the commits gate on the write; `rasterize_text`'s out-of-bounds bbox tracking (a garbage rect for an off-canvas anchor) fixed on the way; the durable law lives in SPEC §3.5/§3.6/§3.13 + the `input.rs` header; V94 born |
@@ -65,7 +66,7 @@
 | Extra: eframe `persistence` compiled in — saving deliberately NOTHING (owner 2026-11-23) | done — gates + wasm check + two headless storage probes green | the owner asked to enable the framework's persistence while saving as little as possible and to VERIFY what it writes: the feature is ON (Cargo.toml; the lock gains `ron`/`enumn`/`typeid` — three small pure-Rust crates), BOTH automatic channels OFF — `persist_window: false` (main.rs) and `App::persist_egui_memory() -> false` + an explicit empty `App::save` (app.rs, the future home of the first real persisted setting, e.g. the Mouse4/5 opt-in); the measured out-of-the-box content (what we just avoided): with the feature alone a 35-s headless session with a stroke wrote a 5 115-byte `app.ron` — the key `"window"` (OS-window geometry + scale factor) and the key `"egui"` (the WHOLE egui Memory: every floating-window position/pivot/z-order, collapse states, per-widget resize/scroll state, the theme preference, the input options); the shipped config: two 35-s sessions with strokes left the data dir EMPTY (only the startup-created folder remains — `~/.local/share/russet` / `%APPDATA%\Russet\data`, the feature's one unavoidable side effect); the restart probe shows the default layout unchanged; the web lane writes nothing to localStorage (the only writes are gated by the same two switches — eframe web source); +2 pinned tests (`app/tests.rs`: save_writes_nothing over a recording Storage, persist_egui_memory_is_off); docs: SPEC §1 persistence-policy paragraph, AGENTS.md quirk, mouse_side.rs doc; V74 born |
 | Extra: only the Mouse4/Mouse5 choice persists + the Settings window (owner 2026-11-23) | done — gates + driver + the NEW storage probe green | the owner's two orders: "only the Mouse4/Mouse5 choice should persist" and a Settings item in the top panel opening a settings window with the choices described, the ONE dropdown with three options (ask / use / don't use — the wording ours, the meaning his). The mode is now the THREE-way persisted `MouseSideMode` (Ask = the startup default, Always, Never): the modal's Yes/No settle it PERMANENTLY (Yes → Always, No → Never), the ✕ still decides nothing, the dropdown re-opens the question at any time and closes an open modal when leaving Ask; a settled choice lands in the Tool Log. The NEW menu-bar menu **Settings** (after Theme, before Help — Help stays LAST, §3.1) carries ONE item "Settings…" opening the Settings window (SPEC §3.14, the About-window pattern: centered, non-resizable, ✕ + Close close it) — the strong setting label, the ComboBox dropdown (Ask every session / Use for Undo / Redo / Don't use), the CURRENT choice's live description + "The choice is saved between sessions."; new child module `app/settings_window.rs`. The storage (§1 policy): `App::save` writes EXACTLY ONE key `settings/mouse_side_buttons` = the plain string "always"/"never" (no serde — eframe does not re-export it; the zero-dependency hand encoding); choosing Ask back REMOVES the key and only when present (eframe's `remove_string` dirties the file unconditionally, `set_string` only on a value change), so an undecided user keeps a byte-empty storage — NO app.ron at all; `persist_window`/`persist_egui_memory` stay OFF; a missing/corrupt value loads as Ask; eframe calls `save` on its 30-s autosave (which fires from a FRAME — an idle app never saves) and at exit. +15 tests (mouse_side 12→21 split by topic into tests/{machine,persistence,app_routing}.rs per the 300-line guard; NEW app/settings_window/tests.rs ×3 — render + hidden + the log-once; app/tests.rs 2→5 — the save-hook writes exactly the one key, the Ask reset removes it, the startup load applies it); the NEW probe `scripts/gui_settings_check.sh` PASS (A: Yes → the autosave + the exit save write exactly one key "always"; B: restart undoes without re-asking; C: No → "never"; D: both buttons inert on Never; E: an untouched AND an unanswered-killed session write NOTHING; F: the Settings window opens); the visual driver ALL SCENARIOS GREEN; docs: SPEC §1/§3.1/§3.9/§3.14, AGENTS.md (quirk + module map), Cargo.toml comment; V75 born, V73 amended |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 456 green (± `--features mcp`; the default lane 443, 1 ignored) — 2026-12-06, the ellipse-preview fix. wasm check green (`cargo check --target wasm32-unknown-unknown`).
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 458 green (± `--features mcp`; the default lane 445, 1 ignored) — 2026-12-06, the small-shape hole fix. wasm check green (`cargo check --target wasm32-unknown-unknown`).
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -74,6 +75,42 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading.
+
+### 2026-12-06 — `Fix:` the small-shape hole at huge widths — the fold-safe silhouette band (owner report)
+
+- **What:** the owner's re-check of V96 (the size-100 ellipse preview) confirmed the old
+  bowtie fans gone, but a NEW defect surfaced: a shape SMALLER than the stroke band (a
+  circle of diameter < ~100 at Size 100) rendered as a ring with a bogus uncovered middle.
+  The repro probe (a temporary test, since deleted) pinned the mechanism: tiny-skia's
+  stroker FOLDS when the inward offset (half the width) exceeds the flatter end's radius
+  of curvature (`b²/a`) — the folded inner contour then EXCLUDES the interior the true
+  band covers (a d=60 circle must paint solid; it rendered a ring with a ~r20 hole; the
+  wide-ellipse cases sprouted cusp lenses and slit holes; the Outside placement painted
+  bogus bands inside the boundary). Rectangles never fold (the probe's rect stayed solid).
+- **The fix:** `shapes.rs::stroke_folds` detects the fold on the stroke path's bounds;
+  a folded ellipse renders through `paint_silhouette_band` — the band = [the bounds
+  expanded by the placement's outer reach] MINUS [the bounds shrunk by the inner reach],
+  painted on a pm-sized scratch sandwich (fill the outer silhouette, `BlendMode::Clear`
+  the inner, src-over the result) so the fill painted earlier and the canvas content
+  show through the hole untouched. When the inner reach swallows the bounds the inner
+  silhouette degenerates and the band becomes the SOLID outer silhouette — the owner's
+  "no hole at small sizes". Exact for circles and on the axes, smooth everywhere; rects
+  and fold-free ellipses keep the exact stroked rendering (the V53-verified look
+  unchanged at normal widths). The commit and the preview share `paint_shape`, so both
+  heal together.
+- **Files:** `src/tools/shapes.rs` (`shape_path`, `band_reaches`, `stroke_folds`,
+  `paint_silhouette_band`, the fold-aware `paint_shape`), `src/tools/tests/open_path.rs`
+  (+2 tests: the swallow-solid set across the placements, the true-ring preservation at
+  Size 100 and the everyday widths), `SPEC.md`, `TIMING.md`, `DEBTS-verification.md`,
+  this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 40 s (458 tests on the
+  `--features mcp` lane, 445 on the default lane, 1 ignored — was 456/443). wasm check
+  green.
+- **Owner-checks:** V96 AMENDED with the new finding and re-check steps
+  (DEBTS-verification.md); V94, V84, V66 closed this round by the owner's word
+  ("V94, V84, V66 проверил").
+- **Commit title:** `Fix: the small-shape hole at huge widths — the fold-safe silhouette band paints solid`
+
 
 ### 2026-12-06 — `Fix:` the shape preview joins the commit's own raster — the size-100 ellipse's bowtie spikes gone (owner report)
 
@@ -155,42 +192,3 @@
 - **Owner-checks:** V95 born — the line rework click-through (DEBTS-verification.md).
 - **Commit title:** `Feat: the line rework — Bezier mode, vertex editing, per-end caps, round joins, the preview = the commit's own raster`
  (Compacted 2026-12-05, a twenty-first time: the icon-quad-snap entry moved verbatim to PROGRESS-archive.md; the newest 4 stay.)
-
-### 2026-12-05 — `Fix:` the no-op gesture rule — nothing written on the canvas records no history node (owner request)
-
-- **What:** pencil/brush (and nearly every gesture tool) used to record a history node even
-  when the gesture changed NOTHING — a stray click outside the canvas, a stroke entirely
-  outside it. The rule is now the Fill tool's zero-written-bbox guard (2026-11-23)
-  generalized: a gesture that writes NO pixel of the active layer records no node and no
-  Tool Log row. The paint primitives report their writes honestly (`None` on a no-write
-  rasterization): `draw_segment`'s pencil and `rasterize_smooth_pieces`'s pencil (per-plot
-  write tracking — masked-out plots included), `StrokeWet::composite_region` (the region can
-  still touch the mask's tight bounds with the ink entirely outside it),
-  `rasterize_text` (out-of-bounds glyph pixels — which also fixes the garbage dirty rect
-  the old bbox arithmetic produced for an anchor left of the canvas). The commits gate the
-  node on the write: the freehand release via the new `App::stroke_painted` flag (set by the
-  paint tails, reset with the gesture state), the Line/Shape/Curve commits and the Text
-  commit inside their existing `if let Some(dirty)`, and the Select move's ZERO-OFFSET
-  release (a plain click inside the selection — the lift stamps right back, so it used to
-  record a byte-identical "Selection moved" node). Durable law: SPEC §3.5 step 3, §3.6
-  first bullet, §3.13 Move; the `input.rs` header carries the rule. The MCP pencil stroke
-  still records unconditionally — scripted strokes are deliberate commands and MCP is the
-  owner-closed V8 tool.
-- **Files:** `src/tools.rs` (draw_segment's pencil write tracking), `src/tools/smooth.rs`,
-  `src/tools/wet.rs`, `src/text.rs`, `src/app.rs` (the `stroke_painted` field),
-  `src/app/input.rs`, `src/app/preview/commit.rs`, `src/app/text_tool.rs` (+ its NEW
-  `tests.rs`), `src/app/selection.rs`, the tests (`tools/tests/noop.rs` NEW topic,
-  `app/input/tests.rs`, `app/preview/tests.rs`, `app/selection/tests.rs`,
-  `app/text_tool/tests.rs` NEW, `app/camera/tests/touch_gesture_pass.rs` — the tap-release
-  test marks the press dot's write), `SPEC.md`, `TIMING.md`, `DEBTS-verification.md`, this
-  file.
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 34 s (443 tests on the
-  `--features mcp` lane, 430 on the default lane, 1 ignored — was 427 mcp / 414 default).
-  +16 tests: the 5-test `tools/tests/noop.rs` topic, 4 input, 3 preview, 1 selection,
-  3 text_tool; 11 of them proven RED on the unfixed tree live, the 5 others pin the
-  unchanged behavior. One existing trail-batching test relaxed: a chunk whose every plot is
-  a dedupe duplicate now returns `None` legitimately (it writes nothing). No wasm check —
-  the diff touches no web-facing code.
-- **Owner-checks:** V94 born — the no-op gesture click-through on Windows/web
-  (DEBTS-verification.md).
-- **Commit title:** `Fix: the no-op gesture rule — nothing written on the canvas records no history node`

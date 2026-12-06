@@ -441,3 +441,195 @@ fn the_shape_preview_scratch_mirrors_the_degenerate_commit() {
     );
     assert!(none_colors.is_none(), "no colors, no paint");
 }
+
+#[test]
+fn the_small_shape_outline_swallows_the_interior_at_huge_width() {
+    // The owner's hole report (2026-12-06): at Size 100 a shape smaller
+    // than the band rendered as a ring with a bogus uncovered middle —
+    // tiny-skia's folded inner contour excluding the interior the true
+    // band covers. The fold-safe silhouette route paints it SOLID.
+    let mut pm = white(240, 160);
+    rasterize_shape(
+        &mut pm,
+        ShapeKind::Ellipse,
+        pos2(90.0, 50.0),
+        pos2(150.0, 110.0), // a d=60 circle, centered at (120, 80)
+        100.0,
+        Some(Color32::BLACK),
+        None,
+        ShapeOutline::Center,
+        None,
+    )
+    .expect("rasterizes");
+    let center = pm.pixel(120, 80).expect("in bounds");
+    assert!(
+        center.red() < 40,
+        "a d=60 circle at width 100 paints solid, red {}",
+        center.red()
+    );
+    // A d=90 circle — the same swallow (every interior point is within
+    // half the width of the path).
+    let mut pm = white(240, 160);
+    rasterize_shape(
+        &mut pm,
+        ShapeKind::Ellipse,
+        pos2(75.0, 35.0),
+        pos2(165.0, 125.0),
+        100.0,
+        Some(Color32::BLACK),
+        None,
+        ShapeOutline::Center,
+        None,
+    )
+    .expect("rasterizes");
+    let center = pm.pixel(120, 80).expect("in bounds");
+    assert!(
+        center.red() < 40,
+        "a d=90 circle at width 100 paints solid, red {}",
+        center.red()
+    );
+    // A wide ellipse whose smaller dimension fits inside the band — solid
+    // (this is the screenshot's shape class).
+    let mut pm = white(240, 160);
+    rasterize_shape(
+        &mut pm,
+        ShapeKind::Ellipse,
+        pos2(30.0, 40.0),
+        pos2(210.0, 120.0), // 180x80: ry=40 <= 50
+        100.0,
+        Some(Color32::BLACK),
+        None,
+        ShapeOutline::Center,
+        None,
+    )
+    .expect("rasterizes");
+    let center = pm.pixel(120, 80).expect("in bounds");
+    assert!(
+        center.red() < 40,
+        "the 180x80 ellipse at width 100 paints solid, red {}",
+        center.red()
+    );
+    // INSIDE placement: the band lies within the bounds — solid AND nothing
+    // beyond the boundary (the old sliver stroke painted past it and left a
+    // slit in the middle).
+    let mut pm = white(240, 160);
+    rasterize_shape(
+        &mut pm,
+        ShapeKind::Ellipse,
+        pos2(30.0, 40.0),
+        pos2(210.0, 120.0),
+        100.0,
+        Some(Color32::BLACK),
+        None,
+        ShapeOutline::Inside,
+        None,
+    )
+    .expect("rasterizes");
+    let center = pm.pixel(120, 80).expect("in bounds");
+    let above = pm.pixel(120, 35).expect("in bounds");
+    assert!(
+        center.red() < 40,
+        "the Inside band swallows the interior, red {}",
+        center.red()
+    );
+    assert!(
+        above.red() > 220,
+        "the Inside band never paints beyond the boundary, red {}",
+        above.red()
+    );
+    // The rectangle at the same width never folded (the stroked rendering
+    // handles degenerate inner rects) and stays solid.
+    let mut pm = white(240, 160);
+    rasterize_shape(
+        &mut pm,
+        ShapeKind::Rectangle,
+        pos2(30.0, 40.0),
+        pos2(210.0, 120.0),
+        100.0,
+        Some(Color32::BLACK),
+        None,
+        ShapeOutline::Center,
+        None,
+    )
+    .expect("rasterizes");
+    let center = pm.pixel(120, 80).expect("in bounds");
+    assert!(
+        center.red() < 40,
+        "the rect at width 100 paints solid, red {}",
+        center.red()
+    );
+}
+
+#[test]
+fn the_true_ring_survives_when_the_interior_exceeds_the_band() {
+    // The swallow rule must not eat the classic ring: an interior farther
+    // than the band's reach from the path keeps its hole — at Size 100
+    // (a d=120 circle's true hole) and at the everyday widths the panel
+    // ships with (the V53-verified look, unchanged by the silhouette route).
+    let mut pm = white(240, 160);
+    rasterize_shape(
+        &mut pm,
+        ShapeKind::Ellipse,
+        pos2(60.0, 20.0),
+        pos2(180.0, 140.0), // a d=120 circle
+        100.0,
+        Some(Color32::BLACK),
+        None,
+        ShapeOutline::Center,
+        None,
+    )
+    .expect("rasterizes");
+    let center = pm.pixel(120, 80).expect("in bounds");
+    let band = pm.pixel(120, 20).expect("in bounds"); // on the boundary
+    assert!(
+        center.red() > 220,
+        "the d=120 circle keeps its true hole, red {}",
+        center.red()
+    );
+    assert!(
+        band.red() < 40,
+        "the band paints on the boundary, red {}",
+        band.red()
+    );
+    // The everyday width: no fold, the classic ring, pixel-path unchanged.
+    let mut pm = white(240, 160);
+    rasterize_shape(
+        &mut pm,
+        ShapeKind::Ellipse,
+        pos2(60.0, 20.0),
+        pos2(180.0, 140.0),
+        30.0,
+        Some(Color32::BLACK),
+        None,
+        ShapeOutline::Center,
+        None,
+    )
+    .expect("rasterizes");
+    let center = pm.pixel(120, 80).expect("in bounds");
+    assert!(
+        center.red() > 220,
+        "the width-30 ring keeps its hole, red {}",
+        center.red()
+    );
+    // A big ellipse under the Inside placement: the interior farther than
+    // the width from the boundary keeps its smooth hole.
+    let mut pm = white(340, 280);
+    rasterize_shape(
+        &mut pm,
+        ShapeKind::Ellipse,
+        pos2(20.0, 20.0),
+        pos2(320.0, 260.0), // 300x240
+        100.0,
+        Some(Color32::BLACK),
+        None,
+        ShapeOutline::Inside,
+        None,
+    )
+    .expect("rasterizes");
+    let center = pm.pixel(170, 140).expect("in bounds");
+    assert!(
+        center.red() > 220,
+        "the big Inside ellipse keeps its hole, red {}",
+        center.red()
+    );
+}
