@@ -87,8 +87,8 @@ fn atlas_rebuilds_only_on_scale_change() {
     ensure(&mut atlas, &ctx, false);
     assert_eq!(
         pass(&ctx),
-        38,
-        "9 tool + 8 shape + 2 line + 7 select + 9 tree + 2 tree-shape icons + egui's font atlas"
+        41,
+        "9 tool + 8 shape + 5 line + 7 select + 9 tree + 2 tree-shape icons + egui's font atlas"
     );
     let first = atlas.as_ref().expect("the first ensure builds the atlas");
     assert_eq!(first.key, 1.0);
@@ -108,7 +108,7 @@ fn atlas_rebuilds_only_on_scale_change() {
     ensure(&mut atlas, &ctx, false);
     assert_eq!(
         pass(&ctx),
-        37,
+        40,
         "rebuilt after the scale change (the font atlas only uploads once)"
     );
     let scaled = atlas.as_ref().expect("rebuilt after the scale change");

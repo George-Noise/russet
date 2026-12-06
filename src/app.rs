@@ -161,6 +161,12 @@ pub struct App {
     canvas: Canvas,
     canvas_tex: egui::TextureHandle,
     checker_tex: egui::TextureHandle,
+    /// The line gesture's raster PREVIEW texture (owner request
+    /// 2026-12-05): the commit's own rasterizer draws the pending stroke
+    /// into an off-layer scratch each frame and the overlay uploads it
+    /// here — the preview cannot differ from the commit. Starts 1×1
+    /// transparent; resized by the upload every preview frame.
+    preview_stroke_tex: egui::TextureHandle,
     tools: ToolState,
     /// The tool active on the previous frame: switching it cancels any
     /// pending preview gesture or text entry (see `draw_canvas`).
@@ -487,12 +493,18 @@ impl App {
             mipmap_mode: None,
         };
         let checker_tex = ctx.load_texture("checker", checker, checker_options);
+        let preview_stroke_tex = ctx.load_texture(
+            "preview-stroke",
+            egui::ColorImage::new([1, 1], vec![egui::Color32::TRANSPARENT]),
+            checker_options,
+        );
 
         let mut app = Self {
             ctx: ctx.clone(),
             canvas,
             canvas_tex,
             checker_tex,
+            preview_stroke_tex,
             tools: ToolState::new(),
             last_tool: Tool::Pencil,
             layers: LayerStack::new(width, height),

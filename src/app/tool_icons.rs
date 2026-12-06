@@ -208,10 +208,11 @@ pub(super) struct Atlas {
     /// reason as `handles` above — the panel holds nothing, so the ATLAS is
     /// the only owner of these handles).
     pub(super) shape_icons: [TextureHandle; 8],
-    /// The uploaded textures of the Line panel's two buttons, same order
-    /// as [`LINE_ICONS`] (owner request 2026-11-20; the same retain-count
+    /// The uploaded textures of the Line panel's five buttons (the three
+    /// mode marks + the two cap marks, same order as [`LINE_ICONS`];
+    /// owner requests 2026-11-20 and 2026-12-05; the same retain-count
     /// reason as `shape_icons` above).
-    pub(super) line_icons: [TextureHandle; 2],
+    pub(super) line_icons: [TextureHandle; 5],
     /// The uploaded textures of the Select family's seven buttons (the
     /// three mode marks + the four ops), same order as [`SELECT_ICONS`]
     /// (owner requests 2026-11-20 and 2026-11-23 — the wand joined; the
@@ -321,7 +322,7 @@ pub(super) fn ensure(atlas: &mut Option<Atlas>, ctx: &Context, debug_border: boo
             TextureOptions::LINEAR,
         ));
     }
-    let Ok(line_icons) = <[TextureHandle; 2]>::try_from(line_icons) else {
+    let Ok(line_icons) = <[TextureHandle; 5]>::try_from(line_icons) else {
         return;
     };
     // The Select family's seven buttons (owner request 2026-11-20; the
@@ -545,30 +546,50 @@ pub(super) fn tree_shape_texture_id(atlas: &Option<Atlas>, kind: ShapeKind) -> O
         .map(TextureHandle::id)
 }
 
-/// One icon of the Line tool's settings panel (owner request 2026-11-20:
+/// Icons of the Line tool's settings panel (owner request 2026-11-20:
 /// the word "Mode" radio became icon buttons in the Tools window's style —
 /// the same pass that reshaped the Shape panel, "the same in style and
-/// spacing"). Both buttons draw the LINE TOOL's emblem (the mark the
-/// Tools window's Line button strokes — one geometry, the Shape MODE
-/// trio's principle): the Curve choice strokes it EXACTLY as the tool
-/// button does, the Straight choice draws the same stroke UNBENT — the
-/// straight segment between the emblem curve's endpoints.
+/// spacing"). The MODE row: the Straight choice draws the LINE TOOL's
+/// emblem UNBENT (the straight segment between the emblem curve's
+/// endpoints); the Curve choice draws a SHARP zigzag (owner request
+/// 2026-12-05 — the polyline needs its own readable mark now that the
+/// smooth emblem stands for the Bezier); the Bezier choice strokes the
+/// emblem EXACTLY as the tool button does (the old smooth mark — the
+/// owner's swap: "the polyline's icon belongs to the Bezier now"). The
+/// CAP row (owner request 2026-12-05): the two checkbox-buttons' marks —
+/// a line with the ROUNDED end at the START (left button) / at the END
+/// (right button); the checkbox state lives on the button's selected
+/// backdrop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LineIcon {
     Straight,
     Curve,
+    Bezier,
+    CapStart,
+    CapEnd,
 }
 
-/// The Line-panel icons' canonical order — the atlas and the panel's row
+/// The Line-panel icons' canonical order — the atlas and the panel's rows
 /// iterate this array, so the two always agree.
-pub(super) const LINE_ICONS: [LineIcon; 2] = [LineIcon::Straight, LineIcon::Curve];
+pub(super) const LINE_ICONS: [LineIcon; 5] = [
+    LineIcon::Straight,
+    LineIcon::Curve,
+    LineIcon::Bezier,
+    LineIcon::CapStart,
+    LineIcon::CapEnd,
+];
 
-/// The hover tooltip of a Line-panel button: EXACTLY the words the old
-/// word radio showed (owner request 2026-11-20 — the Shape tooltip rule).
+/// The hover tooltips of the Line-panel's buttons: the MODE row keeps the
+/// words the old word radio showed (owner request 2026-11-20 — the Shape
+/// tooltip rule), the Bezier names the curve kind, the CAP row says what
+/// gets rounded.
 pub(super) fn line_icon_label(icon: LineIcon) -> &'static str {
     match icon {
         LineIcon::Straight => "Straight",
-        LineIcon::Curve => "Curve",
+        LineIcon::Curve => "Polyline (sharp corners)",
+        LineIcon::Bezier => "Bezier (smooth curves)",
+        LineIcon::CapStart => "Round start cap — checked = rounded, unchecked = flat",
+        LineIcon::CapEnd => "Round end cap — checked = rounded, unchecked = flat",
     }
 }
 

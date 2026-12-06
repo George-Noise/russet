@@ -1,17 +1,27 @@
 //! The polygon/shape rasterizers behind the Line and Shape tools' commits
 //! (pure code motion, owner-approved 2026-11-21 file-guard split): the
-//! polyline stoker ([`rasterize_polyline`]), the rectangle/ellipse painter
-//! ([`rasterize_shape`]) and the outline-placement math
-//! ([`outline_stroke_bounds`]) shared with the Shape panel's placement
-//! tests. Everything draws through the parent's [`super::paint_clipped`]
-//! pipeline, so an active selection clips these commits the same way it
-//! clips the direct strokes; the dirty-rect helper
-//! ([`dirty_rect_for`]) is shared with [`super::smooth`].
+//! polyline/Bezier stokers ([`rasterize_polyline`] / [`rasterize_bezier`]),
+//! the rectangle/ellipse painter ([`rasterize_shape`]) and the
+//! outline-placement math ([`outline_stroke_bounds`]) shared with the Shape
+//! panel's placement tests. Everything draws through the parent's
+//! [`super::paint_clipped`] pipeline, so an active selection clips these
+//! commits the same way it clips the direct strokes; the dirty-rect helper
+//! ([`dirty_rect_for`]) is shared with [`super::smooth`]. The preview
+//! scratches ([`polyline_scratch`] / [`bezier_scratch`]) run the SAME path
+//! builders and the SAME stroke painter the commit runs, so the on-canvas
+//! preview is the commit's own output (owner request 2026-12-05: the
+//! preview must not differ from the commit).
 
-use super::{DirtyRect, MAX_STROKE_SIZE, ShapeKind, ShapeOutline, paint_clipped};
+use super::{
+    BezierAnchor, DirtyRect, LineCaps, MAX_STROKE_SIZE, ShapeKind, ShapeOutline, paint_clipped,
+};
 use crate::selection::Mask;
 use eframe::egui::{Color32, Pos2};
-use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke};
+use tiny_skia::{FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Stroke, Transform};
+
+/// An end's cap anchor: the ENDPOINT with its outward unit tangent (the
+/// half-disk's center and orientation).
+type CapAnchor = (Pos2, (f32, f32));
 
 /// Padded, canvas-clipped dirty rectangle for a shape whose bounding box
 /// (canvas coordinates, any orientation) was painted with `width`-wide
@@ -24,11 +34,34 @@ pub(crate) fn dirty_rect_for(
     max_y: f32,
     width: f32,
 ) -> Option<DirtyRect> {
+    padded_rect(
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+        width,
+        pixmap.width(),
+        pixmap.height(),
+    )
+}
+
+/// The padding math of [`dirty_rect_for`] against explicit canvas bounds —
+/// shared with the preview scratches (which are canvas-clipped too, so the
+/// preview shows exactly what the commit will keep).
+fn padded_rect(
+    min_x: f32,
+    min_y: f32,
+    max_x: f32,
+    max_y: f32,
+    width: f32,
+    canvas_w: u32,
+    canvas_h: u32,
+) -> Option<DirtyRect> {
     let pad = (width * 0.5).ceil() + 2.0;
     let x0 = (min_x - pad).floor().max(0.0) as u32;
     let y0 = (min_y - pad).floor().max(0.0) as u32;
-    let x1 = (max_x + pad).ceil().min(pixmap.width() as f32) as u32;
-    let y1 = (max_y + pad).ceil().min(pixmap.height() as f32) as u32;
+    let x1 = (max_x + pad).ceil().min(canvas_w as f32) as u32;
+    let y1 = (max_y + pad).ceil().min(canvas_h as f32) as u32;
     if x1 <= x0 || y1 <= y0 {
         return None;
     }
@@ -40,56 +73,241 @@ pub(crate) fn dirty_rect_for(
     })
 }
 
-/// Rasterizes a polyline with round caps and antialiasing (the same look as
-/// the brush). One point draws a dot; two points draw a straight line —
-/// both used by the Line tool to commit its preview (owner request
+/// The bounding box of a point cloud (anchors and control points alike).
+fn extent_of(points: impl Iterator<Item = Pos2>) -> Option<(f32, f32, f32, f32)> {
+    let mut it = points;
+    let first = it.next()?;
+    let mut e = (first.x, first.y, first.x, first.y);
+    for p in it {
+        e = (e.0.min(p.x), e.1.min(p.y), e.2.max(p.x), e.3.max(p.y));
+    }
+    Some(e)
+}
+
+/// A stroke rasterized OFF the layer for the preview overlay: the bitmap
+/// covers the stroke's canvas-clipped dirty rect and carries its canvas
+/// origin — the overlay uploads it as a texture, so the live preview IS
+/// the commit's own rasterizer output (owner request 2026-12-05), canvas
+/// crop and selection clip included.
+pub(crate) struct StrokeScratch {
+    pub pm: Pixmap,
+    pub x: u32,
+    pub y: u32,
+}
+
+/// Normalizes a direction into a unit tuple (`None` when it collapses).
+fn outward_dir(d: eframe::egui::Vec2) -> Option<(f32, f32)> {
+    let len = d.length();
+    (len > 1e-6).then(|| (d.x / len, d.y / len))
+}
+
+/// The START endpoint with its outward unit tangent — away from the first
+/// distinct neighbor (the entry tangent reversed). `None` when every point
+/// collapses onto the first (no direction to hang a cap on).
+fn outward_start(points: &[Pos2]) -> Option<CapAnchor> {
+    let first = *points.first()?;
+    let next = *points
+        .iter()
+        .skip(1)
+        .find(|p| (**p - first).length_sq() > 1e-6)?;
+    Some((first, outward_dir(first - next)?))
+}
+
+/// The END endpoint with its outward unit tangent — away from the last
+/// distinct neighbor.
+fn outward_end(points: &[Pos2]) -> Option<CapAnchor> {
+    let last = *points.last()?;
+    let prev = *points
+        .iter()
+        .rev()
+        .skip(1)
+        .find(|p| (**p - last).length_sq() > 1e-6)?;
+    Some((last, outward_dir(last - prev)?))
+}
+
+/// The outward tangents of a Bezier anchor chain: at the START away from
+/// the segment's leaving control (`handle_out`, falling back to the chord
+/// away from the next anchor when the segment runs straight), at the END
+/// away from the arriving control.
+fn bezier_outward(anchors: &[BezierAnchor]) -> (Option<CapAnchor>, Option<CapAnchor>) {
+    let start = anchors.first().and_then(|a| {
+        let at = a.pos;
+        Some((
+            at,
+            outward_dir(a.pos - a.out_control()).or_else(|| {
+                let next = anchors.get(1)?.pos;
+                outward_dir(at - next)
+            })?,
+        ))
+    });
+    let end = anchors.last().and_then(|a| {
+        let at = a.pos;
+        Some((
+            at,
+            outward_dir(a.pos - a.in_control()).or_else(|| {
+                let prev = anchors.get(anchors.len().checked_sub(2)?)?.pos;
+                outward_dir(at - prev)
+            })?,
+        ))
+    });
+    (start, end)
+}
+
+/// The OPEN-path stroke painter shared by the polyline and the Bezier
+/// commits (direct layer, masked scratch and preview scratch alike):
+/// round JOINS (owner request 2026-12-05 — "smooth at the corners", the
+/// miter spikes are gone) and the per-END caps ([`LineCaps`]). Both caps
+/// on = one `LineCap::Round` stroke (today's look); either/none = a
+/// `LineCap::Butt` stroke plus OUTWARD half-disk fills at the rounded
+/// ends — the cap region lies fully beyond the endpoint (the butt cut
+/// vacates exactly that half), so it never overlaps the stroke body and a
+/// translucent color stays single-blend. `start_dir`/`end_dir` are the
+/// outward unit tangents; a `None` direction leaves that end uncapped.
+#[allow(clippy::too_many_arguments)] // the flat paint list the open-path commit carries
+fn paint_open_stroke(
+    pm: &mut Pixmap,
+    ts: Transform,
+    path: &Path,
+    width: f32,
+    color: Color32,
+    caps: LineCaps,
+    start_dir: Option<CapAnchor>,
+    end_dir: Option<CapAnchor>,
+) {
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(r, g, b, a);
+    paint.anti_alias = true;
+    let line_cap = if caps.start && caps.end {
+        LineCap::Round
+    } else {
+        LineCap::Butt
+    };
+    let stroke = Stroke {
+        width,
+        line_cap,
+        line_join: LineJoin::Round,
+        ..Default::default()
+    };
+    pm.stroke_path(path, &paint, &stroke, ts, None);
+    if caps.start && caps.end {
+        return; // the stroke's own round caps are the caps
+    }
+    let radius = width * 0.5;
+    for (on, dir) in [(caps.start, start_dir), (caps.end, end_dir)] {
+        let Some((at, (dx, dy))) = dir else {
+            continue;
+        };
+        if !on {
+            continue;
+        }
+        // The outward half-disk: a sampled 180° arc (the same few-px chord
+        // idea the ellipse preview samples with) closed by the flat chord
+        // that sits exactly ON the butt cut — coverage partitions at the
+        // chord, nothing double-blends.
+        let mut builder = PathBuilder::new();
+        let steps = 24;
+        for i in 0..=steps {
+            let t = std::f32::consts::PI * i as f32 / steps as f32 - std::f32::consts::FRAC_PI_2;
+            let (c, s) = (t.cos(), t.sin());
+            let x = dx * c - dy * s;
+            let y = dy * c + dx * s;
+            let px = at.x + x * radius;
+            let py = at.y + y * radius;
+            if i == 0 {
+                builder.move_to(px, py);
+            } else {
+                builder.line_to(px, py);
+            }
+        }
+        builder.close();
+        let Some(cap_path) = builder.finish() else {
+            continue;
+        };
+        pm.fill_path(&cap_path, &paint, FillRule::Winding, ts, None);
+    }
+}
+
+/// The dot the degenerate cases draw (every point collapsed): a filled
+/// circle of the stroke diameter — exactly what a round cap leaves. Both
+/// caps OFF draw nothing (a zero-length butt stroke is nothing — the no-op
+/// gesture rule then keeps the commit away).
+fn paint_degenerate_dot(
+    pm: &mut Pixmap,
+    ts: Transform,
+    at: Pos2,
+    width: f32,
+    color: Color32,
+    caps: LineCaps,
+) {
+    if !caps.start && !caps.end {
+        return;
+    }
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    let mut builder = PathBuilder::new();
+    builder.push_circle(at.x, at.y, width * 0.5);
+    let Some(path) = builder.finish() else {
+        return;
+    };
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(r, g, b, a);
+    paint.anti_alias = true;
+    pm.fill_path(&path, &paint, FillRule::Winding, ts, None);
+}
+
+/// Whether the extent collapses to a point in both dimensions.
+fn degenerate(min_x: f32, min_y: f32, max_x: f32, max_y: f32) -> bool {
+    (max_x - min_x) < 0.01 && (max_y - min_y) < 0.01
+}
+
+/// Rasterizes a polyline with ANTIALIASING, round JOINS (owner request
+/// 2026-12-05: smooth corners — the former miter spikes are gone) and the
+/// per-END caps ([`LineCaps`], owner request 2026-12-05). One point draws
+/// a dot — or nothing when both caps are off; two points draw a straight
+/// line — both used by the Line tool to commit its preview (owner request
 /// 2026-11-10). Returns the dirty rectangle.
 pub fn rasterize_polyline(
     pixmap: &mut Pixmap,
     points: &[Pos2],
     width: f32,
     color: Color32,
+    caps: LineCaps,
     clip: Option<&Mask>,
 ) -> Option<DirtyRect> {
     let width = width.clamp(1.0, MAX_STROKE_SIZE);
-    let (&first, rest) = points.split_first()?;
-
-    let mut min_x = first.x;
-    let mut min_y = first.y;
-    let mut max_x = first.x;
-    let mut max_y = first.y;
-    for p in rest {
-        min_x = min_x.min(p.x);
-        min_y = min_y.min(p.y);
-        max_x = max_x.max(p.x);
-        max_y = max_y.max(p.y);
-    }
+    let &first = points.first()?;
+    let (min_x, min_y, max_x, max_y) = extent_of(points.iter().copied())?;
     let dirty = dirty_rect_for(pixmap, min_x, min_y, max_x, max_y, width)?;
 
     // A single point (or a fully degenerate bbox) cannot be stroked:
     // tiny-skia rejects paths whose bounds have zero width/height. Draw a
-    // round dot instead — a filled circle of the brush diameter, which is
-    // exactly what a round cap leaves.
-    if (max_x - min_x) < 0.01 && (max_y - min_y) < 0.01 {
-        let mut builder = PathBuilder::new();
-        builder.push_circle(first.x, first.y, width * 0.5);
-        let path = builder.finish()?;
-        let [r, g, b, a] = color.to_srgba_unmultiplied();
+    // round dot instead — unless both caps are off, when nothing is drawn.
+    if degenerate(min_x, min_y, max_x, max_y) {
+        if !caps.start && !caps.end {
+            return None;
+        }
         return paint_clipped(pixmap, dirty, clip, false, |pm, ts, _| {
-            let mut paint = Paint::default();
-            paint.set_color_rgba8(r, g, b, a);
-            paint.anti_alias = true;
-            pm.fill_path(&path, &paint, FillRule::Winding, ts, None);
+            paint_degenerate_dot(pm, ts, first, width, color, caps);
         });
     }
 
+    let path = polyline_path(points, min_x, min_y, max_x, max_y)?;
+    let (start_dir, end_dir) = (outward_start(points), outward_end(points));
+    paint_clipped(pixmap, dirty, clip, false, |pm, ts, _| {
+        paint_open_stroke(pm, ts, &path, width, color, caps, start_dir, end_dir);
+    })
+}
+
+/// The polyline's stroke path: the point chain, with the FINAL point
+/// nudged by a subpixel epsilon when the chain is perfectly horizontal or
+/// vertical (zero-height/width path bounds, which tiny-skia rejects — far
+/// below one pixel, invisible at any zoom).
+fn polyline_path(points: &[Pos2], min_x: f32, min_y: f32, max_x: f32, max_y: f32) -> Option<Path> {
+    let (&first, rest) = points.split_first()?;
+    let last_index = rest.len().saturating_sub(1);
     let mut builder = PathBuilder::new();
     builder.move_to(first.x, first.y);
-    let last_index = rest.len().saturating_sub(1);
     for (i, p) in rest.iter().enumerate() {
-        // A perfectly horizontal or vertical polyline has zero-height/width
-        // path bounds, which tiny-skia rejects — nudge the final point by a
-        // subpixel epsilon (far below one pixel, invisible at any zoom).
         let (x, y) = if i == last_index && (max_y - min_y) < 0.01 {
             (p.x, p.y + 0.01)
         } else if i == last_index && (max_x - min_x) < 0.01 {
@@ -99,19 +317,180 @@ pub fn rasterize_polyline(
         };
         builder.line_to(x, y);
     }
-    let path = builder.finish()?;
+    builder.finish()
+}
 
-    let [r, g, b, a] = color.to_srgba_unmultiplied();
-    let stroke = Stroke {
-        width,
-        line_cap: LineCap::Round,
-        ..Default::default()
-    };
+/// The Bezier chain's stroke path: one cubic per anchor pair, steered by
+/// the anchors' handles (`None` = the anchor itself, a straight run).
+fn bezier_path(anchors: &[BezierAnchor]) -> Option<Path> {
+    let (&first, rest) = anchors.split_first()?;
+    let mut builder = PathBuilder::new();
+    builder.move_to(first.pos.x, first.pos.y);
+    let mut prev = first;
+    for a in rest {
+        builder.cubic_to(
+            prev.out_control().x,
+            prev.out_control().y,
+            a.in_control().x,
+            a.in_control().y,
+            a.pos.x,
+            a.pos.y,
+        );
+        prev = *a;
+    }
+    builder.finish()
+}
+
+/// The Bezier chain's hull extent: every anchor AND every control point
+/// (the curve stays inside its control hull, so the hull bounds it).
+fn bezier_extent(anchors: &[BezierAnchor]) -> Option<(f32, f32, f32, f32)> {
+    extent_of(
+        anchors
+            .iter()
+            .flat_map(|a| [a.pos, a.in_control(), a.out_control()]),
+    )
+}
+
+/// Rasterizes a Bezier line ([`LineMode::Bezier`], owner request
+/// 2026-12-05): the cubic chain through the anchors' handles, antialiased,
+/// round JOINS, per-END caps ([`LineCaps`]). One anchor draws a dot (or
+/// nothing when both caps are off). Returns the dirty rectangle.
+pub fn rasterize_bezier(
+    pixmap: &mut Pixmap,
+    anchors: &[BezierAnchor],
+    width: f32,
+    color: Color32,
+    caps: LineCaps,
+    clip: Option<&Mask>,
+) -> Option<DirtyRect> {
+    let width = width.clamp(1.0, MAX_STROKE_SIZE);
+    let (&first, _) = anchors.split_first()?;
+    let (min_x, min_y, max_x, max_y) = bezier_extent(anchors)?;
+    let dirty = dirty_rect_for(pixmap, min_x, min_y, max_x, max_y, width)?;
+
+    if degenerate(min_x, min_y, max_x, max_y) {
+        if !caps.start && !caps.end {
+            return None;
+        }
+        return paint_clipped(pixmap, dirty, clip, false, |pm, ts, _| {
+            paint_degenerate_dot(pm, ts, first.pos, width, color, caps);
+        });
+    }
+
+    let path = bezier_path(anchors)?;
+    let (start_dir, end_dir) = bezier_outward(anchors);
     paint_clipped(pixmap, dirty, clip, false, |pm, ts, _| {
-        let mut paint = Paint::default();
-        paint.set_color_rgba8(r, g, b, a);
-        paint.anti_alias = true;
-        pm.stroke_path(&path, &paint, &stroke, ts, None);
+        paint_open_stroke(pm, ts, &path, width, color, caps, start_dir, end_dir);
+    })
+}
+
+/// Rasterizes the stroke into a fresh canvas-clipped bitmap positioned at
+/// the dirty rect's origin — the shared body of the preview scratches (the
+/// commit's own path builders and stroke painter, owner request
+/// 2026-12-05).
+fn build_stroke_scratch(
+    dirty: DirtyRect,
+    paint: impl FnOnce(&mut Pixmap, Transform),
+) -> Option<StrokeScratch> {
+    let mut pm = Pixmap::new(dirty.w.max(1), dirty.h.max(1))?;
+    let ts = Transform::from_translate(-(dirty.x as f32), -(dirty.y as f32));
+    paint(&mut pm, ts);
+    Some(StrokeScratch {
+        pm,
+        x: dirty.x,
+        y: dirty.y,
+    })
+}
+
+/// The selection clip on a preview scratch: the commit transfers only
+/// masked pixels, so the preview must not show paint where the mask is
+/// off — clear every masked-out pixel (the same rule `stamp_masked`
+/// applies at the transfer).
+fn mask_scratch(pm: &mut Pixmap, x: u32, y: u32, clip: Option<&Mask>) {
+    let Some(mask) = clip else {
+        return;
+    };
+    let (w, h) = (pm.width() as i64, pm.height() as i64);
+    let pixels = pm.pixels_mut();
+    for py in 0..h {
+        for px in 0..w {
+            if !mask.get(x as i64 + px, y as i64 + py) {
+                let idx = (py * w + px) as usize;
+                pixels[idx] = tiny_skia::PremultipliedColorU8::from_rgba(0, 0, 0, 0)
+                    .expect("zero color is always valid");
+            }
+        }
+    }
+}
+
+/// The preview scratch of a polyline commit: the SAME path builder, stroke
+/// painter, canvas crop and selection clip the commit runs — rasterized
+/// off the layer for the overlay texture (owner request 2026-12-05).
+pub(crate) fn polyline_scratch(
+    points: &[Pos2],
+    width: f32,
+    color: Color32,
+    caps: LineCaps,
+    canvas: (u32, u32),
+    clip: Option<&Mask>,
+) -> Option<StrokeScratch> {
+    let width = width.clamp(1.0, MAX_STROKE_SIZE);
+    let &first = points.first()?;
+    let (min_x, min_y, max_x, max_y) = extent_of(points.iter().copied())?;
+    let dirty = padded_rect(min_x, min_y, max_x, max_y, width, canvas.0, canvas.1)?;
+    build_stroke_scratch(dirty, |pm, ts| {
+        if degenerate(min_x, min_y, max_x, max_y) {
+            paint_degenerate_dot(pm, ts, first, width, color, caps);
+            return;
+        }
+        let Some(path) = polyline_path(points, min_x, min_y, max_x, max_y) else {
+            return;
+        };
+        paint_open_stroke(
+            pm,
+            ts,
+            &path,
+            width,
+            color,
+            caps,
+            outward_start(points),
+            outward_end(points),
+        );
+    })
+    .map(|mut s| {
+        mask_scratch(&mut s.pm, s.x, s.y, clip);
+        s
+    })
+}
+
+/// The preview scratch of a Bezier commit — the Bezier twin of
+/// [`polyline_scratch`].
+pub(crate) fn bezier_scratch(
+    anchors: &[BezierAnchor],
+    width: f32,
+    color: Color32,
+    caps: LineCaps,
+    canvas: (u32, u32),
+    clip: Option<&Mask>,
+) -> Option<StrokeScratch> {
+    let width = width.clamp(1.0, MAX_STROKE_SIZE);
+    let &first = anchors.first()?;
+    let (min_x, min_y, max_x, max_y) = bezier_extent(anchors)?;
+    let dirty = padded_rect(min_x, min_y, max_x, max_y, width, canvas.0, canvas.1)?;
+    let (start_dir, end_dir) = bezier_outward(anchors);
+    build_stroke_scratch(dirty, |pm, ts| {
+        if degenerate(min_x, min_y, max_x, max_y) {
+            paint_degenerate_dot(pm, ts, first.pos, width, color, caps);
+            return;
+        }
+        let Some(path) = bezier_path(anchors) else {
+            return;
+        };
+        paint_open_stroke(pm, ts, &path, width, color, caps, start_dir, end_dir);
+    })
+    .map(|mut s| {
+        mask_scratch(&mut s.pm, s.x, s.y, clip);
+        s
     })
 }
 
@@ -156,7 +535,9 @@ pub(crate) fn outline_stroke_bounds(
 /// band lies relative to the two mouse points (see [`ShapeOutline`]); the
 /// fill always covers exactly the two points. The Tools window never lets
 /// both colors be `None`; if they are, nothing is drawn. Returns the dirty
-/// rectangle.
+/// rectangle. (The rectangle's corners stay MITER on purpose — the round
+/// joins of the open-path tools are a polyline/Bezier thing; a rectangle
+/// with rounded corners would be a different shape.)
 #[allow(clippy::too_many_arguments)] // the flat paint list the gesture carries (same as layers_window.rs)
 pub fn rasterize_shape(
     pixmap: &mut Pixmap,

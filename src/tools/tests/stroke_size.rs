@@ -8,8 +8,8 @@
 //! from the new band's edge).
 
 use super::super::{
-    MAX_STROKE_SIZE, PencilTrail, ShapeKind, ShapeOutline, SmoothPiece, Tool, draw_segment,
-    rasterize_polyline, rasterize_shape, rasterize_smooth_pieces,
+    LineCaps, MAX_STROKE_SIZE, PencilTrail, ShapeKind, ShapeOutline, SmoothPiece, Tool,
+    draw_segment, rasterize_polyline, rasterize_shape, rasterize_smooth_pieces,
 };
 use eframe::egui::{Color32, pos2};
 use tiny_skia::Pixmap;
@@ -69,6 +69,7 @@ fn line_tool_polyline_honors_a_width_above_100() {
         &[pos2(20.0, 100.0), pos2(280.0, 100.0)],
         200.0,
         Color32::BLACK,
+        LineCaps::default(),
         None,
     )
     .expect("polyline rasterizes");

@@ -20,7 +20,7 @@
 //! file keeps only the shared geometry + the re-exports, so the parent
 //! module's and the tests' paths are unchanged.
 
-use super::{arc_pts, quad_pts, stroke};
+use super::{arc_pts, fill, quad_pts, stroke};
 use eframe::egui::Color32;
 use tiny_skia::{Pixmap, Transform};
 
@@ -62,6 +62,38 @@ fn line_emblem_curve() -> Vec<(f32, f32)> {
 
 fn draw_line(pm: &mut Pixmap, ts: Transform, mono: Color32) {
     stroke(pm, ts, &line_emblem_curve(), false, mono, 1.9);
+}
+
+/// The polyline MODE's new mark (owner request 2026-12-05: the smooth
+/// emblem belongs to the Bezier now, and the polyline needs its own
+/// readable line): a SHARP two-corner zigzag through the same four anchor
+/// region the emblem spans — corners meet at points, unmistakably NOT the
+/// smooth S next to it.
+fn draw_polyline_icon(pm: &mut Pixmap, ts: Transform, mono: Color32) {
+    stroke(
+        pm,
+        ts,
+        &[(4.8, 18.6), (9.2, 8.6), (14.4, 15.2), (19.2, 5.0)],
+        false,
+        mono,
+        1.9,
+    );
+}
+
+/// The START-cap checkbox-button's mark (owner request 2026-12-05): a
+/// horizontal line whose LEFT end carries the round cap (the checked
+/// meaning); the right end stays the plain stroke.
+fn draw_cap_start(pm: &mut Pixmap, ts: Transform, mono: Color32) {
+    stroke(pm, ts, &[(7.0, 12.0), (19.0, 12.0)], false, mono, 1.9);
+    let dot = arc_pts(7.0, 12.0, 3.2, 0.0, 360.0, 32);
+    fill(pm, ts, &dot, mono);
+}
+
+/// The END-cap checkbox-button's mark: the mirror of [`draw_cap_start`].
+fn draw_cap_end(pm: &mut Pixmap, ts: Transform, mono: Color32) {
+    stroke(pm, ts, &[(5.0, 12.0), (17.0, 12.0)], false, mono, 1.9);
+    let dot = arc_pts(17.0, 12.0, 3.2, 0.0, 360.0, 32);
+    fill(pm, ts, &dot, mono);
 }
 
 /// The Shape TOOL's emblem, shared by the Tools window's Shape button and

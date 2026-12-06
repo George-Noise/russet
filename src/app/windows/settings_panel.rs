@@ -318,10 +318,14 @@ pub(super) fn line_settings_ui(
     // grid gap (owner request 2026-11-20), the same setting the Shape rows
     // use.
     ui.spacing_mut().item_spacing.x = TOOL_GRID_GAP;
+    // The MODE row: THREE icon buttons (owner request 2026-12-05 added the
+    // Bezier to the former Straight/Curve pair) — radio semantics, EXACTLY
+    // one active (the enum's own invariant).
     ui.horizontal(|ui| {
         for (mode, icon) in [
             (LineMode::Straight, LineIcon::Straight),
             (LineMode::Curve, LineIcon::Curve),
+            (LineMode::Bezier, LineIcon::Bezier),
         ] {
             let response = icon_button(
                 ui,
@@ -330,19 +334,55 @@ pub(super) fn line_settings_ui(
                 tool_icons::line_icon_label(icon),
                 tools.line_mode == mode,
             );
-            // Radio semantics: clicking a choice selects it — selecting the
-            // already-active one is a no-op, and EXACTLY one of the two is
-            // ever active (the enum's own invariant).
             if response.clicked() {
                 tools.line_mode = mode;
             }
         }
     });
-    if tools.line_mode == LineMode::Curve {
+    // The CAP row (owner request 2026-12-05): the two CHECKBOX-buttons —
+    // the left one rounds the line's START, the right one its END;
+    // checked = a rounded cap, unchecked = the flat butt cut. Two
+    // independent toggles (the four combinations: both rounded = the old
+    // fully-rounded look, start-only, end-only, none), separated from the
+    // mode row by the Shape panel's group gap.
+    ui.add_space(SHAPE_GROUP_GAP);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = TOOL_GRID_GAP;
+        ui.weak("Caps:");
+        let start = icon_button(
+            ui,
+            TOOL_BUTTON_PT,
+            tool_icons::line_texture_id(icons, LineIcon::CapStart),
+            tool_icons::line_icon_label(LineIcon::CapStart),
+            tools.line_caps.start,
+        );
+        if start.clicked() {
+            tools.line_caps.start = !tools.line_caps.start;
+        }
+        let end = icon_button(
+            ui,
+            TOOL_BUTTON_PT,
+            tool_icons::line_texture_id(icons, LineIcon::CapEnd),
+            tool_icons::line_icon_label(LineIcon::CapEnd),
+            tools.line_caps.end,
+        );
+        if end.clicked() {
+            tools.line_caps.end = !tools.line_caps.end;
+        }
+    });
+    match tools.line_mode {
         // Short lines: one long hint stretches the panel (as it once
         // stretched the Tools window — owner request 2026-11-10).
-        ui.weak("Click adds points.");
-        ui.weak("Enter/double-click places, Esc cancels.");
+        LineMode::Curve => {
+            ui.weak("Click adds points. Click a point to drag it.");
+            ui.weak("Enter/double-click places, Esc cancels.");
+        }
+        LineMode::Bezier => {
+            ui.weak("Click places an anchor — drag pulls its handles.");
+            ui.weak("Click a point or a handle to drag it.");
+            ui.weak("Enter/double-click places, Esc cancels.");
+        }
+        LineMode::Straight => {}
     }
 }
 /// The Size block of the settings panel (owner request 2026-11-20): the

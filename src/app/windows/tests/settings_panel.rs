@@ -320,12 +320,16 @@ fn the_line_mode_radio_starts_straight_and_stays_single() {
     let tools = crate::tools::ToolState::new();
     assert_eq!(tools.line_mode, LineMode::Straight);
     // Selecting any radio keeps EXACTLY one active — the click handler is
-    // a plain assignment; assert the handler's exact shape on both.
-    for pick in [LineMode::Straight, LineMode::Curve] {
+    // a plain assignment; assert the handler's exact shape on all three
+    // (owner request 2026-12-05 added the Bezier).
+    for pick in [LineMode::Straight, LineMode::Curve, LineMode::Bezier] {
         let mut tools = crate::tools::ToolState::new();
         tools.line_mode = pick; // the exact assignment the click runs
         assert_eq!(tools.line_mode, pick);
     }
+    // The CAP checkboxes (owner request 2026-12-05) start with BOTH caps
+    // rounded — the fully-rounded look every earlier version drew.
+    assert!(tools.line_caps.start && tools.line_caps.end);
 }
 
 /// The TESTING diameter-circle checkbox (owner request 2026-11-21): the
@@ -424,24 +428,27 @@ fn the_line_rows_render_compact_headless() {
         }
         rect
     }
+    // Owner request 2026-12-05: the mode row holds THREE buttons and a
+    // second row (the two cap checkbox-buttons) sits under it — straight
+    // mode = the two rows only.
     let straight = line_row_rect(LineMode::Straight);
     assert!(
-        straight.height() < 40.0,
-        "straight row height {}",
-        straight.height()
+        straight.width() < 110.0,
+        "straight rows width {}",
+        straight.width()
     );
     assert!(
-        straight.width() < 80.0,
-        "straight row width {}",
-        straight.width()
+        straight.height() > 50.0 && straight.height() < 100.0,
+        "straight rows height {}",
+        straight.height()
     );
     let curve = line_row_rect(LineMode::Curve);
     assert!(
         curve.height() > straight.height(),
-        "the Curve hints must add height under the same row"
+        "the Curve hints must add height under the same rows"
     );
     assert!(
-        curve.height() < 120.0,
+        curve.height() < 160.0,
         "curve rows height {}",
         curve.height()
     );
@@ -499,14 +506,27 @@ fn the_line_panel_buttons_sit_a_tools_grid_gap_apart_horizontally() {
             button_rects(&clipped.shape, &mut rects);
         }
     }
-    // The row: Straight then Curve (the horizontal loop's draw order —
-    // left to right).
-    assert_eq!(rects.len(), 2, "the Line panel's button squares: {rects:?}");
-    let gap = rects[1].left() - rects[0].right();
+    // Owner request 2026-12-05: THREE mode buttons in the first row and
+    // the TWO cap checkbox-buttons in the second (after the group gap) —
+    // every row's in-row gap is the Tools grid gap.
+    assert_eq!(rects.len(), 5, "the Line panel's button squares: {rects:?}");
+    rects.sort_by_key(|r| (r.top().round() as i64, r.left().round() as i64));
+    let (mode_row, cap_row) = rects.split_at(3);
+    for row in [mode_row, cap_row] {
+        let gap = row[1].left() - row[0].right();
+        assert!(
+            (gap - super::super::TOOL_GRID_GAP).abs() < 0.5,
+            "in-row horizontal gap {gap} must be the Tools grid gap {}",
+            super::super::TOOL_GRID_GAP
+        );
+    }
     assert!(
-        (gap - super::super::TOOL_GRID_GAP).abs() < 0.5,
-        "in-row horizontal gap {gap} must be the Tools grid gap {}",
-        super::super::TOOL_GRID_GAP
+        (mode_row[2].left() - mode_row[1].right() - super::super::TOOL_GRID_GAP).abs() < 0.5,
+        "the mode row's second gap too"
+    );
+    assert!(
+        cap_row[0].top() > mode_row[0].bottom(),
+        "the cap row sits BELOW the mode row (the group gap)"
     );
 }
 

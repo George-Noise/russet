@@ -1,0 +1,306 @@
+//! The OPEN-path stroke contract (owner request 2026-12-05): round JOINS
+//! (the screenshots' miter spikes are gone), the per-END caps
+//! ([`LineCaps`] — the panel's two checkbox-buttons), the Bezier chain's
+//! rasterizer, and the preview scratch's fidelity (the preview is the
+//! commit's own raster — same path builders, same stroke painter, canvas
+//! crop and selection clip included).
+
+use super::*;
+use crate::selection::{Mask, Region, Selection};
+use eframe::egui::{Color32, pos2};
+use tiny_skia::Pixmap;
+
+/// A mask selecting the rect between two corners (the clip tests' helper).
+fn rect_mask(w: u32, h: u32, a: (f32, f32), b: (f32, f32)) -> Mask {
+    let mut sel = Selection::default();
+    sel.replace(
+        Some(Region::Rect {
+            a: pos2(a.0, a.1),
+            b: pos2(b.0, b.1),
+        }),
+        w,
+        h,
+    );
+    sel.build_mask(w, h).expect("the rect is never empty")
+}
+
+/// A white 64×64 canvas (the New document's initial layer).
+fn white(w: u32, h: u32) -> Pixmap {
+    let mut pm = Pixmap::new(w, h).expect("the pixmap builds");
+    let px = tiny_skia::PremultipliedColorU8::from_rgba(255, 255, 255, 255).expect("opaque white");
+    for p in pm.pixels_mut() {
+        *p = px;
+    }
+    pm
+}
+
+/// The maximum per-channel difference between two pixmaps (the AA
+/// double-rounding tolerance of the scratch route: one rounding step).
+fn max_diff(a: &Pixmap, b: &Pixmap) -> i32 {
+    assert_eq!(a.width(), b.width());
+    assert_eq!(a.height(), b.height());
+    a.pixels()
+        .iter()
+        .zip(b.pixels().iter())
+        .map(|(x, y)| {
+            (x.red() as i32 - y.red() as i32)
+                .abs()
+                .max((x.green() as i32 - y.green() as i32).abs())
+                .max((x.blue() as i32 - y.blue() as i32).abs())
+                .max((x.alpha() as i32 - y.alpha() as i32).abs())
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+#[test]
+fn a_polyline_corner_joins_round_the_miter_spike_is_gone() {
+    // An L-corner at (50, 10): the miter's outer spike used to reach
+    // ~(54, 6); the round join keeps the corner inside the radius-4 arc —
+    // the spike region (53, 7) sits 4.24 from the corner center, beyond
+    // the arc, unreachable by either segment's body.
+    // A TRANSPARENT canvas: alpha carries the painted/unpainted probe (a
+    // white canvas is alpha-255 everywhere — the pixel lesson the input
+    // tests already learned).
+    let mut pm = Pixmap::new(64, 64).expect("the pixmap builds");
+    let dirty = rasterize_polyline(
+        &mut pm,
+        &[pos2(20.0, 10.0), pos2(50.0, 10.0), pos2(50.0, 40.0)],
+        8.0,
+        Color32::BLACK,
+        LineCaps::default(),
+        None,
+    );
+    assert!(dirty.is_some(), "the corner line rasterizes");
+    // The miter tip's box (x 53..54, y 6..7 — beyond the round join's
+    // arc, inside the wedge the old miter filled solid): count the
+    // SATURATED pixels — the round join leaves only sub-128 AA fringe
+    // there, the miter filled it 255.
+    let spike = (6..=7u32)
+        .map(|y| {
+            (53..=54u32)
+                .filter(|&x| pm.pixel(x, y).expect("in bounds").alpha() > 128)
+                .count()
+        })
+        .sum::<usize>();
+    assert_eq!(spike, 0, "the round join leaves the miter tip region empty");
+    assert!(
+        pm.pixel(52, 8).expect("in bounds").alpha() > 0,
+        "the corner arc itself paints"
+    );
+}
+
+#[test]
+fn the_end_caps_follow_the_two_checkboxes() {
+    // A horizontal line (20,20)→(80,20), width 8: a rounded cap reaches 4
+    // beyond its endpoint, a flat butt cut reaches nothing.
+    let cases = [
+        (true, true, "both rounded — today's look"),
+        (false, true, "start flat, end rounded"),
+        (true, false, "start rounded, end flat"),
+        (false, false, "both flat"),
+    ];
+    for (start, end, what) in cases {
+        let mut pm = Pixmap::new(100, 40).expect("the pixmap builds");
+        rasterize_polyline(
+            &mut pm,
+            &[pos2(20.0, 20.0), pos2(80.0, 20.0)],
+            8.0,
+            Color32::BLACK,
+            LineCaps { start, end },
+            None,
+        );
+        // The line body paints in every combination.
+        assert!(
+            pm.pixel(50, 20).expect("in bounds").alpha() > 0,
+            "{what}: the body paints"
+        );
+        // 2 px beyond each endpoint: inside a rounded cap's 4-px reach,
+        // beyond a flat butt cut.
+        assert_eq!(
+            pm.pixel(18, 20).expect("in bounds").alpha(),
+            if start { 255 } else { 0 },
+            "{what}: the start end"
+        );
+        assert_eq!(
+            pm.pixel(82, 20).expect("in bounds").alpha(),
+            if end { 255 } else { 0 },
+            "{what}: the end end"
+        );
+    }
+}
+
+#[test]
+fn a_degenerate_dot_draws_nothing_with_both_caps_off() {
+    let mut pm = white(20, 20);
+    let dirty = rasterize_polyline(
+        &mut pm,
+        &[pos2(10.0, 10.0)],
+        6.0,
+        Color32::BLACK,
+        LineCaps {
+            start: false,
+            end: false,
+        },
+        None,
+    );
+    // The no-op gesture rule: a zero-length butt stroke writes nothing.
+    assert!(dirty.is_none(), "no write, no dirty rect");
+    let dirty = rasterize_polyline(
+        &mut pm,
+        &[pos2(10.0, 10.0)],
+        6.0,
+        Color32::BLACK,
+        LineCaps::default(),
+        None,
+    );
+    assert!(dirty.is_some(), "a dot with the caps on still draws");
+}
+
+#[test]
+fn a_bezier_chain_rasterizes_its_cubic_hull() {
+    // Two anchors: a plain corner at (10,30) and (50,30) with the incoming
+    // handle at (30,50) — the cubic's midpoint lands at (22.5, 37.5)
+    // (pulled DOWN below the chord, the handle steers it there).
+    let anchors = [
+        crate::tools::BezierAnchor::plain(pos2(10.0, 30.0)),
+        crate::tools::BezierAnchor {
+            pos: pos2(50.0, 30.0),
+            handle_in: Some(pos2(30.0, 50.0)),
+            handle_out: None,
+        },
+    ];
+    let mut pm = Pixmap::new(64, 64).expect("the pixmap builds");
+    let dirty = rasterize_bezier(
+        &mut pm,
+        &anchors,
+        4.0,
+        Color32::BLACK,
+        LineCaps::default(),
+        None,
+    );
+    assert!(dirty.is_some(), "the curve rasterizes");
+    let painted_near = |x: u32, y: u32| {
+        (0..4).any(|dy| {
+            (0..4).any(|dx| pm.pixel(x + dx, y + dy).map(|p| p.alpha()).unwrap_or(0) > 100)
+        })
+    };
+    assert!(
+        painted_near(21, 36),
+        "the cubic passes through its computed midpoint (22.5, 37.5)"
+    );
+    // The straight chord between the anchors stays CLEAR (the curve dips
+    // away from it — the same box the handle pulled the curve out of).
+    assert!(
+        pm.pixel(30, 30).expect("in bounds").alpha() == 0,
+        "the chord midpoint is empty: the curve bends toward the handle"
+    );
+}
+
+#[test]
+fn the_preview_scratch_matches_the_commit_within_one_rounding_step() {
+    // The fidelity contract (owner request 2026-12-05): the overlay
+    // texture IS the commit's rasterizer output — blending the scratch
+    // over the white canvas reproduces the committed pixels up to the one
+    // 8-bit rounding step the scratch's intermediate quantization costs.
+    let points = [
+        pos2(12.0, 10.0),
+        pos2(40.0, 12.0),
+        pos2(30.0, 44.0),
+        pos2(8.0, 30.0),
+    ];
+    let committed = {
+        let mut pm = white(64, 64);
+        rasterize_polyline(
+            &mut pm,
+            &points,
+            6.0,
+            Color32::from_rgb(120, 40, 90),
+            LineCaps::default(),
+            None,
+        )
+        .expect("the commit rasterizes");
+        pm
+    };
+    let from_scratch = {
+        let mut pm = white(64, 64);
+        let scratch = polyline_scratch(
+            &points,
+            6.0,
+            Color32::from_rgb(120, 40, 90),
+            LineCaps::default(),
+            (64, 64),
+            None,
+        )
+        .expect("the scratch rasterizes");
+        // src-over the scratch onto the canvas at its origin (what the
+        // egui texture blend does on display).
+        let (w, h) = (pm.width() as usize, pm.height() as usize);
+        for sy in 0..scratch.pm.height() as usize {
+            for sx in 0..scratch.pm.width() as usize {
+                let src = scratch.pm.pixels()[sy * scratch.pm.width() as usize + sx];
+                let (x, y) = (scratch.x as usize + sx, scratch.y as usize + sy);
+                if x >= w || y >= h {
+                    continue;
+                }
+                let dst = pm.pixels_mut()[y * w + x];
+                let mix = |s: u8, d: u8| {
+                    (s as u16 + ((d as u16 * (255 - src.alpha() as u16)) + 127) / 255) as u8
+                };
+                let out = tiny_skia::PremultipliedColorU8::from_rgba(
+                    mix(src.red(), dst.red()),
+                    mix(src.green(), dst.green()),
+                    mix(src.blue(), dst.blue()),
+                    mix(src.alpha(), dst.alpha()),
+                )
+                .expect("valid blend");
+                pm.pixels_mut()[y * w + x] = out;
+            }
+        }
+        pm
+    };
+    let diff = max_diff(&committed, &from_scratch);
+    assert!(
+        diff <= 1,
+        "the preview scratch reproduces the commit (one AA rounding step): {diff}"
+    );
+}
+
+#[test]
+fn the_preview_scratch_applies_the_selection_clip() {
+    // The commit transfers only masked pixels; the scratch must show the
+    // same clip (the preview cannot show paint the commit will never put
+    // down).
+    let mask = rect_mask(64, 64, (0.0, 0.0), (30.0, 64.0));
+    let points = [pos2(10.0, 20.0), pos2(54.0, 20.0)];
+    let committed = {
+        let mut pm = white(64, 64);
+        rasterize_polyline(
+            &mut pm,
+            &points,
+            6.0,
+            Color32::BLACK,
+            LineCaps::default(),
+            Some(&mask),
+        )
+        .expect("the clipped commit rasterizes");
+        pm
+    };
+    let scratch = polyline_scratch(
+        &points,
+        6.0,
+        Color32::BLACK,
+        LineCaps::default(),
+        (64, 64),
+        Some(&mask),
+    )
+    .expect("the scratch rasterizes");
+    // Beyond the mask's right edge the commit is untouched — and so is
+    // the scratch (alpha 0 there).
+    let beyond = scratch
+        .pm
+        .pixel(40 - scratch.x, 20 - scratch.y)
+        .expect("in bounds");
+    assert_eq!(beyond.alpha(), 0, "the masked-out side stays empty");
+    let _ = committed;
+}

@@ -4,6 +4,7 @@ use eframe::egui::pos2;
 
 mod clip;
 mod noop;
+mod open_path;
 mod stroke_size;
 
 fn line_points(x0: i64, y0: i64, x1: i64, y1: i64) -> Vec<(i64, i64)> {
@@ -81,6 +82,7 @@ fn polyline_draws_a_line() {
         &[pos2(2.0, 10.2), pos2(17.0, 10.0)],
         2.0,
         Color32::BLACK,
+        LineCaps::default(),
         None,
     );
     assert!(dirty.is_some());
@@ -115,6 +117,7 @@ fn polyline_handles_perfectly_horizontal_line() {
         &[pos2(2.0, 10.0), pos2(17.0, 10.0)],
         1.0,
         Color32::BLACK,
+        LineCaps::default(),
         None,
     );
     assert!(dirty.is_some());
@@ -126,7 +129,15 @@ fn polyline_handles_perfectly_horizontal_line() {
 fn polyline_single_point_draws_a_dot() {
     let mut pixmap = Pixmap::new(20, 20).expect("20x20 pixmap");
     assert!(
-        rasterize_polyline(&mut pixmap, &[pos2(10.0, 10.0)], 1.0, Color32::BLACK, None).is_some()
+        rasterize_polyline(
+            &mut pixmap,
+            &[pos2(10.0, 10.0)],
+            1.0,
+            Color32::BLACK,
+            LineCaps::default(),
+            None
+        )
+        .is_some()
     );
     // A width-1 dot straddles the pixel grid: a 2×2 block of partial
     // coverage (the brush's round-cap look).
@@ -137,7 +148,17 @@ fn polyline_single_point_draws_a_dot() {
 #[test]
 fn empty_polyline_draws_nothing() {
     let mut pixmap = Pixmap::new(20, 20).expect("20x20 pixmap");
-    assert!(rasterize_polyline(&mut pixmap, &[], 1.0, Color32::BLACK, None).is_none());
+    assert!(
+        rasterize_polyline(
+            &mut pixmap,
+            &[],
+            1.0,
+            Color32::BLACK,
+            LineCaps::default(),
+            None
+        )
+        .is_none()
+    );
     assert!(pixmap.pixels().iter().all(|c| c.alpha() == 0));
 }
 

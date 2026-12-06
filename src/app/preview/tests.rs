@@ -400,6 +400,7 @@ fn a_line_commit_confines_to_the_selection() {
         2.0,
         ShapeOutline::Center,
         false,
+        LineCaps::default(),
         Some(&mask),
     );
     for x in [20, 26, 33] {
@@ -444,6 +445,7 @@ fn a_shape_commit_confines_to_the_selection() {
         2.0,
         ShapeOutline::Center,
         false,
+        LineCaps::default(),
         Some(&mask),
     );
     assert_eq!(
@@ -481,6 +483,7 @@ fn a_line_commit_fully_outside_the_canvas_records_no_node() {
         2.0,
         ShapeOutline::Center,
         false,
+        LineCaps::default(),
         None,
     );
     assert_eq!(
@@ -509,6 +512,7 @@ fn a_line_commit_on_the_canvas_still_records_its_node() {
         2.0,
         ShapeOutline::Center,
         false,
+        LineCaps::default(),
         None,
     );
     assert_ne!(app.layers.head(), head_before, "the line records its node");
@@ -544,6 +548,7 @@ fn a_shape_commit_fully_masked_out_records_no_node() {
         2.0,
         ShapeOutline::Center,
         false,
+        LineCaps::default(),
         Some(&mask),
     );
     assert_eq!(
@@ -559,5 +564,91 @@ fn a_shape_commit_fully_masked_out_records_no_node() {
             .expect("in bounds"),
         before,
         "outside the selection the canvas stays untouched",
+    );
+}
+
+/// The vertex-editing grab (owner request 2026-12-05): a press near an
+/// existing piece grabs it instead of adding a point — HANDLES first
+/// (they hang off the curve on thin guides), then the nearest ANCHOR,
+/// nothing beyond the radius. The pure [`grab_at`] decides.
+#[test]
+fn a_press_grabs_the_nearest_handle_then_anchor_within_radius() {
+    let anchors = [
+        BezierAnchor::plain(pos2(10.0, 30.0)),
+        BezierAnchor {
+            pos: pos2(50.0, 30.0),
+            handle_in: Some(pos2(30.0, 50.0)),
+            handle_out: Some(pos2(60.0, 10.0)),
+        },
+    ];
+    // Exactly on the second anchor: the VERTEX.
+    assert_eq!(
+        grab_at(&anchors, pos2(50.0, 30.0), 6.0),
+        Some(Grab::Vertex(1))
+    );
+    // Near the outgoing handle (within the radius, closer than the
+    // anchor): the HANDLE wins.
+    assert_eq!(
+        grab_at(&anchors, pos2(59.0, 11.0), 6.0),
+        Some(Grab::HandleOut(1))
+    );
+    // Near the incoming handle.
+    assert_eq!(
+        grab_at(&anchors, pos2(31.0, 49.0), 6.0),
+        Some(Grab::HandleIn(1))
+    );
+    // Outside every radius: nothing grabbed — the press adds a point.
+    assert_eq!(grab_at(&anchors, pos2(25.0, 20.0), 6.0), None);
+    // A plain anchor carries no handles: nothing to grab but the vertex.
+    assert_eq!(
+        grab_at(&anchors, pos2(11.0, 31.0), 6.0),
+        Some(Grab::Vertex(0))
+    );
+}
+
+/// The straight line's commit rides the CAP snapshot (owner request
+/// 2026-12-05): both caps off draws the body only — nothing beyond the
+/// endpoints.
+#[test]
+fn a_straight_commit_follows_the_cap_snapshot() {
+    let mut app = App::new_headless();
+    let head_before = app.layers.head();
+    app.commit_drag(
+        DragKind::Line,
+        pos2(20.0, 20.0),
+        pos2(80.0, 20.0),
+        Some(Color32::BLACK),
+        None,
+        8.0,
+        ShapeOutline::Center,
+        false,
+        LineCaps {
+            start: false,
+            end: false,
+        },
+        None,
+    );
+    assert_ne!(app.layers.head(), head_before, "the line records");
+    // The headless canvas is WHITE (alpha 255 everywhere) — the RED
+    // channel carries the painted/unpainted probe (black ink paints r 0).
+    assert_eq!(
+        app.layers
+            .active()
+            .pixmap()
+            .pixel(22, 20)
+            .expect("in bounds")
+            .red(),
+        0,
+        "both caps off: the body starts at the endpoint..."
+    );
+    assert_eq!(
+        app.layers
+            .active()
+            .pixmap()
+            .pixel(14, 20)
+            .expect("in bounds")
+            .red(),
+        255,
+        "...and nothing lands beyond it (no round cap)"
     );
 }

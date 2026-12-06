@@ -9,7 +9,10 @@ mod smooth;
 pub use smooth::{PencilTrail, SmoothPiece, SmoothStroke, pencil_pixel, rasterize_smooth_pieces};
 mod shapes;
 
-pub(crate) use shapes::{dirty_rect_for, rasterize_polyline, rasterize_shape};
+pub(crate) use shapes::{
+    StrokeScratch, bezier_scratch, dirty_rect_for, polyline_scratch, rasterize_bezier,
+    rasterize_polyline, rasterize_shape,
+};
 mod wet;
 
 pub use wet::StrokeWet;
@@ -94,6 +97,66 @@ pub enum LineMode {
     Straight,
     /// Click to add vertices; Enter/double-click commits, Esc cancels.
     Curve,
+    /// Click-to-place Bezier anchors (owner request 2026-12-05): a press–
+    /// drag on empty canvas pulls the new anchor's symmetric handle pair
+    /// out; the curve between two anchors is the cubic through their
+    /// handles. Anchors and handles DRAG before the commit (the same
+    /// vertex-editing the polyline got); Enter/double-click commits,
+    /// Esc cancels.
+    Bezier,
+}
+
+/// One anchor of a Bezier line ([`LineMode::Bezier`]): the on-curve point
+/// plus its OPTIONAL control handles — `None` = the curve runs straight
+/// into the anchor (a corner). `handle_out` steers the segment LEAVING
+/// this anchor, `handle_in` the segment ARRIVING at it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BezierAnchor {
+    pub pos: Pos2,
+    pub handle_in: Option<Pos2>,
+    pub handle_out: Option<Pos2>,
+}
+
+impl BezierAnchor {
+    /// A plain (corner) anchor: no handles, the curve meets it straight.
+    pub fn plain(pos: Pos2) -> Self {
+        Self {
+            pos,
+            handle_in: None,
+            handle_out: None,
+        }
+    }
+
+    /// The control point of the cubic segment LEAVING this anchor (its
+    /// `handle_out`, or the anchor itself when the segment runs straight
+    /// into the next anchor).
+    pub fn out_control(&self) -> Pos2 {
+        self.handle_out.unwrap_or(self.pos)
+    }
+
+    /// The control point of the cubic segment ARRIVING at this anchor.
+    pub fn in_control(&self) -> Pos2 {
+        self.handle_in.unwrap_or(self.pos)
+    }
+}
+
+/// Per-END cap choice of the open-path line tools (owner request
+/// 2026-12-05: the magnetized Line panel's two cap checkboxes — the left
+/// one rounds the line's START, the right one its END; unchecked = a flat
+/// butt cut). Both on = today's fully-rounded look (the default).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineCaps {
+    pub start: bool,
+    pub end: bool,
+}
+
+impl Default for LineCaps {
+    fn default() -> Self {
+        Self {
+            start: true,
+            end: true,
+        }
+    }
 }
 
 /// Sub-mode of the [`Tool::Shape`] tool (owner request 2026-11-10).
@@ -154,6 +217,11 @@ pub struct ToolState {
     pub primary: Color32,
     pub secondary: Color32,
     pub line_mode: LineMode,
+    /// The per-END cap choice of the open-path line tools (owner request
+    /// 2026-12-05): the magnetized Line panel's two checkboxes — the left
+    /// rounds the line's START, the right one its END. Both on (the
+    /// default) = the fully-rounded look every earlier version drew.
+    pub line_caps: LineCaps,
     pub shape_kind: ShapeKind,
     /// How shapes paint — exactly one of Fill / Outline / Fill+Outline
     /// (owner request 2026-11-20: the former `shape_fill`/`shape_outline`
@@ -198,6 +266,7 @@ impl ToolState {
             primary: Color32::BLACK,
             secondary: Color32::WHITE,
             line_mode: LineMode::Straight,
+            line_caps: LineCaps::default(),
             shape_kind: ShapeKind::Rectangle,
             shape_paint: ShapePaint::Outline,
             shape_outline: ShapeOutline::Center,

@@ -12,7 +12,10 @@ use eframe::egui::{Color32, Pos2};
 
 use super::{App, DragKind, PreviewState, diameter_rect, shape_record_colors};
 use crate::history_tree::ActionKind;
-use crate::tools::{ShapeKind, ShapeOutline, rasterize_polyline, rasterize_shape};
+use crate::tools::{
+    LineCaps, LineMode, ShapeKind, ShapeOutline, rasterize_bezier, rasterize_polyline,
+    rasterize_shape,
+};
 
 impl App {
     /// Commits a finished drag: straight line, rectangle or ellipse. The
@@ -29,6 +32,7 @@ impl App {
         width: f32,
         outline_pos: ShapeOutline,
         diameter: bool,
+        caps: LineCaps,
         clip: Option<&crate::selection::Mask>,
     ) {
         match kind {
@@ -36,12 +40,14 @@ impl App {
                 let Some(color) = outline else {
                     return;
                 };
-                // A click without movement draws a dot (round cap).
+                // A click without movement draws a dot (round cap — or
+                // nothing when both caps are off, the no-op rule).
                 let dirty = rasterize_polyline(
                     self.layers.active_mut().pixmap_mut(),
                     &[start, current],
                     width,
                     color,
+                    caps,
                     clip,
                 );
                 // The no-op gesture rule (owner request 2026-12-05): the
@@ -95,39 +101,72 @@ impl App {
         }
     }
 
-    /// Commits the pending polyline (curve) and logs it.
+    /// Commits the pending multi-point line (the Curve polyline or the
+    /// Bezier) and logs it.
     pub(super) fn finish_polyline(&mut self) {
         let state = std::mem::take(&mut self.preview);
         let PreviewState::Polyline {
             mut points,
             color,
             width,
+            mode,
+            caps,
             clip,
             ..
         } = state
         else {
             return;
         };
-        // Double-click commits after adding a duplicate vertex — drop it.
+        // Double-click commits after adding a duplicate vertex — drop it
+        // (the anchor equality covers the plain double-added corner).
         points.dedup();
         if points.is_empty() {
             return;
         }
-        let dirty = rasterize_polyline(
-            self.layers.active_mut().pixmap_mut(),
-            &points,
-            width,
-            color,
-            clip.as_ref(),
-        );
         // The no-op gesture rule (owner request 2026-12-05): the node and
         // its Tool Log row ride the WRITE.
+        let (dirty, label) = match mode {
+            LineMode::Curve => (
+                rasterize_polyline(
+                    self.layers.active_mut().pixmap_mut(),
+                    &points.iter().map(|a| a.pos).collect::<Vec<_>>(),
+                    width,
+                    color,
+                    caps,
+                    clip.as_ref(),
+                ),
+                "Curve",
+            ),
+            LineMode::Bezier => (
+                rasterize_bezier(
+                    self.layers.active_mut().pixmap_mut(),
+                    &points,
+                    width,
+                    color,
+                    caps,
+                    clip.as_ref(),
+                ),
+                "Bezier",
+            ),
+            // Unreachable: the Straight mode never builds a Polyline state.
+            LineMode::Straight => (
+                rasterize_polyline(
+                    self.layers.active_mut().pixmap_mut(),
+                    &points.iter().map(|a| a.pos).collect::<Vec<_>>(),
+                    width,
+                    color,
+                    caps,
+                    clip.as_ref(),
+                ),
+                "Line",
+            ),
+        };
         if let Some(dirty) = dirty {
             self.composite_dirty(dirty.x, dirty.y, dirty.w, dirty.h);
             self.sync_texture(dirty.x, dirty.y, dirty.w, dirty.h);
             self.dirty = true;
             self.record_active_action(ActionKind::Line, color, None);
-            self.action_log.push("Curve");
+            self.action_log.push(label);
         }
     }
 }

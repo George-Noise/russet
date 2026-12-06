@@ -1,5 +1,30 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-04 — `Assets:` the owner's hand-drawn app-icon SVG lands in assets/ (asset-only round)
+
+- **What:** the owner's 512×512 Inkscape drawing (uploaded as drawing.zip) added to the
+  repo BYTE-IDENTICAL as `assets/icon.svg` — the future APPLICATION icon; no code
+  consumes it and none was written (the owner's explicit scope for this round: no build,
+  no tests, no icon-wiring code — that is a later task). The NEW top-level `assets/`
+  directory carries `assets/README.md`, the durable provenance marker the owner asked
+  for: the image is HAND-DRAWN BY THE OWNER — a human drawing, NOT AI-generated — and no
+  tooling may regenerate or redraw it (any edit to these files is the owner's own hand
+  edit). The directory itself is born PENDING the owner's sign-off (the AGENTS.md
+  no-new-top-level-dirs rule) — V93.
+- **Files:** `assets/icon.svg` (NEW, byte-identical, sha256 b3b50c6e…),
+  `assets/README.md` (NEW, the human-authorship marker), `DEBTS-verification.md` (V93
+  born), `PROGRESS-archive.md` (the seventh-pass entry moved verbatim — this file's
+  compaction), this file.
+- **Verified:** `bash scripts/rules.sh` — HARD RULES GREEN (grep-level). NO cargo/build/
+  test command ran, on the OWNER'S explicit order for this round (nothing gets built and
+  nothing gets tested; the diff carries no Rust/Cargo/web content, so the cargo gates
+  have nothing to see); the verification stamp below keeps its 2026-12-03 state on
+  purpose. Delivery: `bash scripts/deliver.sh origin/master` — both byte-compares MATCH,
+  sizes + sha256 printed in the reply (base a44a133).
+- **Owner-checks:** V93 born — approve the NEW top-level `assets/` directory and the
+  `assets/README.md` wording (DEBTS-verification.md).
+- **Commit title:** `Assets: the owner's hand-drawn icon SVG lands in assets/`
+
 ### 2026-12-03 — `Fix:` the icon quads snap to the physical pixel grid — the fractional-scale blur gone (owner request)
 
 - **What:** egui's tessellator rounds TEXT and rect shapes to the physical pixel grid but

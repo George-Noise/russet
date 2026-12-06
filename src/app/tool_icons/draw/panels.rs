@@ -9,8 +9,8 @@
 
 use super::super::{arc_pts, fill, icon_transform, stroke};
 use super::{
-    EMBLEM_RECT, SHAPE_PREVIEW_FILL, SQUARE_PTS, draw_line, draw_select_lasso, draw_select_rect,
-    emblem_circle,
+    EMBLEM_RECT, SHAPE_PREVIEW_FILL, SQUARE_PTS, draw_cap_end, draw_cap_start, draw_line,
+    draw_polyline_icon, draw_select_lasso, draw_select_rect, emblem_circle,
 };
 use crate::tools::{ShapeKind, ShapeOutline};
 use eframe::egui::Color32;
@@ -237,7 +237,10 @@ pub(in crate::app::tool_icons) fn rasterize_line_icon(
     let ts = icon_transform(px, 0.0);
     match icon {
         LineIcon::Straight => draw_line_straight(&mut pm, ts, text),
-        LineIcon::Curve => draw_line(&mut pm, ts, text),
+        LineIcon::Curve => draw_polyline_icon(&mut pm, ts, text),
+        LineIcon::Bezier => draw_line(&mut pm, ts, text),
+        LineIcon::CapStart => draw_cap_start(&mut pm, ts, text),
+        LineIcon::CapEnd => draw_cap_end(&mut pm, ts, text),
     }
     Some(pm)
 }
