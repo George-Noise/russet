@@ -1,5 +1,42 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-06 — `Fix:` the small-shape hole at huge widths — the fold-safe silhouette band (owner report)
+
+- **What:** the owner's re-check of V96 (the size-100 ellipse preview) confirmed the old
+  bowtie fans gone, but a NEW defect surfaced: a shape SMALLER than the stroke band (a
+  circle of diameter < ~100 at Size 100) rendered as a ring with a bogus uncovered middle.
+  The repro probe (a temporary test, since deleted) pinned the mechanism: tiny-skia's
+  stroker FOLDS when the inward offset (half the width) exceeds the flatter end's radius
+  of curvature (`b²/a`) — the folded inner contour then EXCLUDES the interior the true
+  band covers (a d=60 circle must paint solid; it rendered a ring with a ~r20 hole; the
+  wide-ellipse cases sprouted cusp lenses and slit holes; the Outside placement painted
+  bogus bands inside the boundary). Rectangles never fold (the probe's rect stayed solid).
+- **The fix:** `shapes.rs::stroke_folds` detects the fold on the stroke path's bounds;
+  a folded ellipse renders through `paint_silhouette_band` — the band = [the bounds
+  expanded by the placement's outer reach] MINUS [the bounds shrunk by the inner reach],
+  painted on a pm-sized scratch sandwich (fill the outer silhouette, `BlendMode::Clear`
+  the inner, src-over the result) so the fill painted earlier and the canvas content
+  show through the hole untouched. When the inner reach swallows the bounds the inner
+  silhouette degenerates and the band becomes the SOLID outer silhouette — the owner's
+  "no hole at small sizes". Exact for circles and on the axes, smooth everywhere; rects
+  and fold-free ellipses keep the exact stroked rendering (the V53-verified look
+  unchanged at normal widths). The commit and the preview share `paint_shape`, so both
+  heal together.
+- **Files:** `src/tools/shapes.rs` (`shape_path`, `band_reaches`, `stroke_folds`,
+  `paint_silhouette_band`, the fold-aware `paint_shape`), `src/tools/tests/open_path.rs`
+  (+2 tests: the swallow-solid set across the placements, the true-ring preservation at
+  Size 100 and the everyday widths), `SPEC.md`, `TIMING.md`, `DEBTS-verification.md`,
+  this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 40 s (458 tests on the
+  `--features mcp` lane, 445 on the default lane, 1 ignored — was 456/443). wasm check
+  green.
+- **Owner-checks:** V96 AMENDED with the new finding and re-check steps
+  (DEBTS-verification.md); V94, V84, V66 closed this round by the owner's word
+  ("V94, V84, V66 проверил").
+- **Commit title:** `Fix: the small-shape hole at huge widths — the fold-safe silhouette band paints solid`
+
+
+
 ### 2026-12-06 — `Feat:` the history tree says WHICH line drew it — the drawn mode's icon per Line row (owner request)
 
 - **What:** the owner's follow-up to the Line rework: the history tree's line rows all

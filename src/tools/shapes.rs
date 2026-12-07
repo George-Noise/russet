@@ -24,8 +24,6 @@ use tiny_skia::{
 
 /// An end's cap anchor: the ENDPOINT with its outward unit tangent (the
 /// half-disk's center and orientation).
-type CapAnchor = (Pos2, (f32, f32));
-
 /// Padded, canvas-clipped dirty rectangle for a shape whose bounding box
 /// (canvas coordinates, any orientation) was painted with `width`-wide
 /// strokes — same padding rule as [`draw_segment`].
@@ -98,36 +96,6 @@ pub(crate) struct StrokeScratch {
     pub y: u32,
 }
 
-/// Normalizes a direction into a unit tuple (`None` when it collapses).
-fn outward_dir(d: eframe::egui::Vec2) -> Option<(f32, f32)> {
-    let len = d.length();
-    (len > 1e-6).then(|| (d.x / len, d.y / len))
-}
-
-/// The START endpoint with its outward unit tangent — away from the first
-/// distinct neighbor (the entry tangent reversed). `None` when every point
-/// collapses onto the first (no direction to hang a cap on).
-fn outward_start(points: &[Pos2]) -> Option<CapAnchor> {
-    let first = *points.first()?;
-    let next = *points
-        .iter()
-        .skip(1)
-        .find(|p| (**p - first).length_sq() > 1e-6)?;
-    Some((first, outward_dir(first - next)?))
-}
-
-/// The END endpoint with its outward unit tangent — away from the last
-/// distinct neighbor.
-fn outward_end(points: &[Pos2]) -> Option<CapAnchor> {
-    let last = *points.last()?;
-    let prev = *points
-        .iter()
-        .rev()
-        .skip(1)
-        .find(|p| (**p - last).length_sq() > 1e-6)?;
-    Some((last, outward_dir(last - prev)?))
-}
-
 /// The Bezier chain flattened into the POLYLINE's own representation — a
 /// point chain (each cubic sampled into straight chords, the anchors
 /// landing on their samples exactly). The caps scheme NEEDS this: the
@@ -179,47 +147,31 @@ fn flatten_bezier(anchors: &[BezierAnchor]) -> Option<Vec<Pos2>> {
 /// miter spikes are gone) and the per-END caps ([`LineCaps`]).
 ///
 /// Both caps on = one `LineCap::Round` stroke; both off = one
-/// `LineCap::Butt` stroke — the trivial single-paint looks. ONE cap = a
-/// `LineCap::Butt` stroke plus the rounded end's OUTWARD half-disk, with
-/// the two paints' COVERAGE ADDED UP (the owner's two reports of
-/// 2026-12-06 drove the scheme):
-///
-/// 1. The single-cap WEDGE ("когда выбран только один Cap то происходит
-///    какой-то белый зазор между Cap и линией"): the disk and the stroke
-///    partition coverage at the shared butt plane, so a pixel straddling
-///    the plane must read c1 + c2 = 1 — two SEQUENTIAL source-over paints
-///    leave it at 0.75 and a translucent seam shows through. The paints
-///    land on a transparent SCRATCH instead, the disk with
-///    [`BlendMode::Plus`] (premultiplied coverage saturates to the
-///    union), and the finished coverage transfers to the layer in ONE
-///    step — a translucent color still blends with the canvas exactly
-///    once. The Bezier is FLATTENED first (`flatten_bezier`), so the
-///    stroke's butt plane and the disk's chord are derived from the SAME
-///    point chain and coincide exactly (the stroker's own chord and the
-///    curve's derivative used to fan apart).
-/// 2. The returning-segment CUT ("отключение Cap обрезает и то что не
-///    следовало бы" — a kinked line whose second segment comes back): the
-///    intermediate round-stroke + half-plane CLIP scheme ate the body
-///    BEYOND the cap zone wherever another segment passed behind the
-///    plane. The butt cut trims only the path's own end — a returning
-///    segment is never touched — and the disk paints ONLY the half-disk
-///    beyond the plane, so no clip masks exist anywhere.
-///
-/// The scratch covers the stroke's own bbox padded by the cap radius, in
-/// the pixmap's device space (ts is a translate there). A `None`
-/// direction on a rounded end (a fully collapsed neighbor — unreachable
-/// for a non-degenerate stroke, see `outward_*`) simply skips the disk:
-/// the end stays a butt cut.
-#[allow(clippy::too_many_arguments)] // the flat paint list the open-path commit carries
+/// `LineCap::Butt` stroke — the trivial single-paint looks. ONE cap = ONE
+/// `FillRule::Winding` fill of the stroke's own SILHOUETTE
+/// (`open_silhouette_path`): the chain's stroke is EXACTLY the union of
+/// the segments' half-width rectangles (their ends are the butt cuts) and
+/// half-width disks (the round joins at the inner vertices, the cap disk
+/// at the rounded end), and winding merges the overlaps into one
+/// coverage — the cap disk and the butt plane ADD UP (a pixel straddling
+/// the plane reads c1 + c2 = 1), so the owner's two reports of
+/// 2026-12-06 stay fixed: no single-cap wedge, no returning-segment cut
+/// (a butt cut only trims the path's own end, and no clip masks exist),
+/// a translucent color still blends exactly once. The paint runs
+/// DIRECTLY on the layer — the owner's speed report 2026-12-07 ("теперь
+/// алгоритм когда один из Cap выключен очень неэффективен"): the V99
+/// one-cap lane zeroed a bbox-sized scratch, stroked it, disked it and
+/// blitted the whole box back EVERY frame; the silhouette is one fill and
+/// no intermediate buffer at all. The Bezier stays FLATTENED first
+/// (`flatten_bezier`): the chain is what both the stroke and the
+/// silhouette derive from, so the planes coincide by construction.
 fn paint_open_stroke(
     pm: &mut Pixmap,
     ts: Transform,
-    path: &Path,
+    points: &[Pos2],
     width: f32,
     color: Color32,
     caps: LineCaps,
-    start_dir: Option<CapAnchor>,
-    end_dir: Option<CapAnchor>,
 ) {
     let [r, g, b, a] = color.to_srgba_unmultiplied();
     let mut paint = Paint::default();
@@ -229,94 +181,94 @@ fn paint_open_stroke(
     let both = caps.start && caps.end;
     let neither = !caps.start && !caps.end;
     if both || neither {
-        // The trivial looks: one paint, no scratch.
+        // The trivial looks: one stroke, no silhouette work.
+        let Some(path) = chain_path(points) else {
+            return;
+        };
         let stroke = Stroke {
             width,
             line_cap: if both { LineCap::Round } else { LineCap::Butt },
             line_join: LineJoin::Round,
             ..Default::default()
         };
-        pm.stroke_path(path, &paint, &stroke, ts, None);
+        pm.stroke_path(&path, &paint, &stroke, ts, None);
         return;
     }
 
-    // ONE cap: the butt stroke and the rounded end's half-disk share a
-    // transparent scratch, their coverages ADD UP on it, and the union
-    // transfers to the layer as one paint.
-    let b = path.bounds();
-    let pad = width * 0.5 + 2.0;
-    let x0 = ((b.left() + ts.tx - pad).floor().max(0.0) as u32).min(pm.width().saturating_sub(1));
-    let y0 = ((b.top() + ts.ty - pad).floor().max(0.0) as u32).min(pm.height().saturating_sub(1));
-    let x1 = ((b.right() + ts.tx + pad)
-        .ceil()
-        .min(pm.width() as f32)
-        .max(0.0) as u32)
-        .clamp(x0 + 1, pm.width());
-    let y1 = ((b.bottom() + ts.ty + pad)
-        .ceil()
-        .min(pm.height() as f32)
-        .max(0.0) as u32)
-        .clamp(y0 + 1, pm.height());
-    let mut scratch = Pixmap::new(x1 - x0, y1 - y0).expect("the scratch builds");
-    // Device space minus the scratch's origin (ts stays a translate).
-    let ts_scr = Transform::from_row(
-        ts.sx,
-        ts.kx,
-        ts.ky,
-        ts.sy,
-        ts.tx - x0 as f32,
-        ts.ty - y0 as f32,
-    );
-    let stroke = Stroke {
-        width,
-        line_cap: LineCap::Butt,
-        line_join: LineJoin::Round,
-        ..Default::default()
+    // ONE cap: the whole shape is ONE fill of the silhouette.
+    let Some(path) = open_silhouette_path(points, caps, width) else {
+        return;
     };
-    scratch.stroke_path(path, &paint, &stroke, ts_scr, None);
+    pm.fill_path(&path, &paint, FillRule::Winding, ts, None);
+}
 
+/// The ONE-cap open path as a single-fill silhouette (see
+/// [`paint_open_stroke`]): every chain segment contributes its half-width
+/// rectangle (⊥ the chord, its ends exactly at the endpoints — the butt
+/// cuts), every INNER point contributes its half-width disk (the round
+/// join the chain's own stroke would make), and every CAPPED end
+/// contributes the cap disk (its far half is the cap, its near half is
+/// covered by the body). `FillRule::Winding` unions the overlapping
+/// subpaths into one coverage — including a self-crossing chain's. The
+/// disks are wound the same direction as the rectangles (`push_disk`) —
+/// opposite windings would zero the overlap.
+fn open_silhouette_path(points: &[Pos2], caps: LineCaps, width: f32) -> Option<Path> {
     let radius = width * 0.5;
-    let mut cap_paint = paint.clone();
-    cap_paint.blend_mode = BlendMode::Plus; // premultiplied coverage ADDS
-    for (on, dir) in [(caps.start, start_dir), (caps.end, end_dir)] {
-        let Some((at, (dx, dy))) = dir else {
-            continue;
-        };
-        if !on {
-            continue;
+    let mut builder = PathBuilder::new();
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let d = b - a;
+        let len = d.length();
+        if len <= f32::EPSILON {
+            continue; // a collapsed segment: the joint disks cover it
         }
-        // The outward half-disk: a sampled 180° arc closed by the flat
-        // chord that sits exactly ON the butt cut — the two coverages
-        // partition at the chord and ADD to a full pixel.
-        let mut builder = PathBuilder::new();
-        let steps = 24;
-        for i in 0..=steps {
-            let t = std::f32::consts::PI * i as f32 / steps as f32 - std::f32::consts::FRAC_PI_2;
-            let (c, s) = (t.cos(), t.sin());
-            let x = dx * c - dy * s;
-            let y = dy * c + dx * s;
-            let px = at.x + x * radius;
-            let py = at.y + y * radius;
-            if i == 0 {
-                builder.move_to(px, py);
-            } else {
-                builder.line_to(px, py);
-            }
-        }
+        let (px, py) = (-d.y / len * radius, d.x / len * radius);
+        builder.move_to(a.x + px, a.y + py);
+        builder.line_to(b.x + px, b.y + py);
+        builder.line_to(b.x - px, b.y - py);
+        builder.line_to(a.x - px, a.y - py);
         builder.close();
-        let Some(cap_path) = builder.finish() else {
-            continue;
-        };
-        scratch.fill_path(&cap_path, &cap_paint, FillRule::Winding, ts_scr, None);
     }
-    pm.draw_pixmap(
-        x0 as i32,
-        y0 as i32,
-        scratch.as_ref(),
-        &PixmapPaint::default(),
-        Transform::identity(),
-        None,
-    );
+    // The inner vertices' round joins.
+    let inner = points.iter().skip(1).take(points.len().saturating_sub(2));
+    for &p in inner {
+        push_disk(&mut builder, p, radius);
+    }
+    // The cap disks (a full disk; the body covers its near half).
+    if caps.start {
+        let &first = points.first()?;
+        push_disk(&mut builder, first, radius);
+    }
+    if caps.end {
+        let &last = points.last()?;
+        push_disk(&mut builder, last, radius);
+    }
+    builder.finish()
+}
+
+/// A full disk as a sampled closed subpath, wound the SAME direction as
+/// the segments' rectangles (the rectangles run `a+perp → b+perp →
+/// b−perp → a−perp` — a NEGATIVE shoelace in screen space — so the disk
+/// walks its circle with DECREASING angle). The direction MATTERS: a
+/// disk wound opposite to the rectangles zeroes the winding where they
+/// overlap and punches holes into the coverage (the seam detector caught
+/// it on the horizontal one-cap line; the four-combination probe pinned
+/// rect-as-is + decreasing-angle disks as the only hole-free pairing).
+fn push_disk(builder: &mut PathBuilder, at: Pos2, radius: f32) {
+    // 48 chords: the chord sag stays ~r/500 (~0.03 px at width 30) —
+    // indistinguishable from the stroker's own arc.
+    let steps = 48;
+    for i in 0..=steps {
+        let t = 2.0 * std::f32::consts::PI * (steps - i) as f32 / steps as f32;
+        let px = at.x + t.cos() * radius;
+        let py = at.y + t.sin() * radius;
+        if i == 0 {
+            builder.move_to(px, py);
+        } else {
+            builder.line_to(px, py);
+        }
+    }
+    builder.close();
 }
 
 /// The dot the degenerate cases draw (every point collapsed): a filled
@@ -384,10 +336,8 @@ pub fn rasterize_polyline(
 
     let mut pts = points.to_vec();
     nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
-    let path = chain_path(&pts)?;
-    let (start_dir, end_dir) = (outward_start(&pts), outward_end(&pts));
     paint_clipped(pixmap, dirty, clip, false, |pm, ts, _| {
-        paint_open_stroke(pm, ts, &path, width, color, caps, start_dir, end_dir);
+        paint_open_stroke(pm, ts, &pts, width, color, caps);
     })
 }
 
@@ -458,10 +408,8 @@ pub fn rasterize_bezier(
 
     let mut pts = flatten_bezier(anchors)?;
     nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
-    let path = chain_path(&pts)?;
-    let (start_dir, end_dir) = (outward_start(&pts), outward_end(&pts));
     paint_clipped(pixmap, dirty, clip, false, |pm, ts, _| {
-        paint_open_stroke(pm, ts, &path, width, color, caps, start_dir, end_dir);
+        paint_open_stroke(pm, ts, &pts, width, color, caps);
     })
 }
 
@@ -526,19 +474,7 @@ pub(crate) fn polyline_scratch(
         }
         let mut pts = points.to_vec();
         nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
-        let Some(path) = chain_path(&pts) else {
-            return;
-        };
-        paint_open_stroke(
-            pm,
-            ts,
-            &path,
-            width,
-            color,
-            caps,
-            outward_start(&pts),
-            outward_end(&pts),
-        );
+        paint_open_stroke(pm, ts, &pts, width, color, caps);
     })
     .map(|mut s| {
         mask_scratch(&mut s.pm, s.x, s.y, clip);
@@ -567,19 +503,7 @@ pub(crate) fn bezier_scratch(
         }
         let mut pts = flatten_bezier(anchors).expect("the chain flattens");
         nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
-        let Some(path) = chain_path(&pts) else {
-            return;
-        };
-        paint_open_stroke(
-            pm,
-            ts,
-            &path,
-            width,
-            color,
-            caps,
-            outward_start(&pts),
-            outward_end(&pts),
-        );
+        paint_open_stroke(pm, ts, &pts, width, color, caps);
     })
     .map(|mut s| {
         mask_scratch(&mut s.pm, s.x, s.y, clip);

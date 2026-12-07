@@ -1,18 +1,14 @@
-//! The per-END caps' seam contract (owner report 2026-12-06: "когда
-//! выбран только один Cap то происходит какой-то белый зазор между Cap и
-//! линией, когда выбраны все 2 Cap то нормально всё"): a rounded end
-//! whose OTHER end is butt-cut used to leave a WEDGE of unpainted canvas
-//! between the stroke body and the cap. The old scheme painted the shape
-//! TWICE — a `LineCap::Butt` stroke plus an outward half-disk fill per
-//! rounded end — and the two cut planes only coincided for polylines: a
-//! Bezier's butt cut follows the FLATTENER's last chord, while the cap
-//! tangent follows the curve's END DERIVATIVE, so the planes met at the
-//! endpoint and fanned apart across the stroke width. The fix paints ONE
-//! `LineCap::Round` stroke and clips every uncapped end with a half-plane
-//! sitting exactly on that end's cap plane (`paint_open_stroke` +
-//! `end_trim_clip`) — one continuous coverage, no seam, no wedge, and a
-//! translucent color still blends exactly once.
-//!
+//! The per-END caps' contract (owner reports 2026-12-06: the single-cap
+//! WEDGE, "когда выбран только один Cap то происходит какой-то белый
+//! зазор между Cap и линией", and the returning-segment CUT, "отключение
+//! Cap обрезает и то что не следовало бы"). The shape is ONE coverage:
+//! both caps on = a `LineCap::Round` stroke, both off = a `LineCap::Butt`
+//! stroke, ONE cap = the stroke's own SILHOUETTE filled in one pass — the
+//! segments' half-width rectangles plus the joints' and the cap's
+//! half-width disks, `FillRule::Winding` unioning the overlaps, so the
+//! cap disk and the butt plane add up to a full pixel and the paint runs
+//! directly on the layer (no scratch, the owner's speed report
+//! 2026-12-07).
 //! The detector: an interior pixel whose luminance is neither the ink nor
 //! the paper, with BOTH orthogonal probes (2, 4 and 6 px away) at the
 //! ink level — a gray seam or a white gap STRADDLED by painted body. An
@@ -407,5 +403,86 @@ fn the_caps_never_eat_the_body() {
                 "{name} [{what}]: the caps ate the body at {eaten:?}"
             );
         }
+    }
+}
+
+/// The one-cap SILHOUETTE is the stroke's own shape: outside BOTH ends'
+/// cap zones it matches the all-caps stroke pixel-for-pixel (up to
+/// antialias jitter — the cap edges themselves are built by different
+/// rasterizer paths, the stroker's arc against the polygonal disk, and
+/// may jitter within the zones), so the flat cut replaces the round cap
+/// and NOTHING ELSE moves.
+#[test]
+fn the_one_cap_silhouette_matches_the_all_caps_stroke() {
+    let width = 30.0_f32;
+    let cases: [(&str, Vec<eframe::egui::Pos2>); 3] = [
+        ("straight", vec![pos2(40.0, 70.0), pos2(160.0, 50.0)]),
+        (
+            "returning_kink",
+            vec![pos2(30.0, 30.0), pos2(170.0, 30.0), pos2(100.0, 90.0)],
+        ),
+        (
+            "owners_kink",
+            vec![pos2(40.0, 30.0), pos2(180.0, 70.0), pos2(90.0, 110.0)],
+        ),
+    ];
+    for (name, points) in &cases {
+        let mut base = white(210, 140);
+        rasterize_polyline(
+            &mut base,
+            points,
+            width,
+            Color32::BLACK,
+            LineCaps {
+                start: true,
+                end: true,
+            },
+            None,
+        )
+        .expect("paints");
+        let mut var = white(210, 140);
+        rasterize_polyline(
+            &mut var,
+            points,
+            width,
+            Color32::BLACK,
+            LineCaps {
+                start: false,
+                end: true,
+            },
+            None,
+        )
+        .expect("paints");
+        let (start, end) = (points[0], *points.last().expect("non-empty"));
+        let zone = width * 0.5 + 2.0;
+        // The joints' AA rings: the stroke draws its round joins as
+        // stroker arcs, the silhouette as sampled disks — the edges
+        // jitter by fractions of a pixel there (same radius, different
+        // rasterizer path), so the ring may read differently while the
+        // SHAPE is identical.
+        let ring_lo = width * 0.5 - 1.5;
+        let ring_hi = width * 0.5 + 2.5;
+        let vertices = &points[1..points.len().saturating_sub(1)];
+        let mut moved_outside = Vec::new();
+        for y in 0..140u32 {
+            for x in 0..210u32 {
+                let lb = ink_level(&base, x as i32, y as i32) as i32;
+                let lv = ink_level(&var, x as i32, y as i32) as i32;
+                let d_start = (x as f32 - start.x).hypot(y as f32 - start.y);
+                let d_end = (x as f32 - end.x).hypot(y as f32 - end.y);
+                let near_end = d_start <= zone || d_end <= zone;
+                let on_a_joint_ring = vertices.iter().any(|v| {
+                    let d = (x as f32 - v.x).hypot(y as f32 - v.y);
+                    (ring_lo..=ring_hi).contains(&d)
+                });
+                if (lb - lv).abs() > 4 && !near_end && !on_a_joint_ring {
+                    moved_outside.push((x, y, lb, lv));
+                }
+            }
+        }
+        assert!(
+            moved_outside.is_empty(),
+            "{name}: the silhouette moves pixels outside the ends' cap zones and the joints' AA rings: {moved_outside:?}"
+        );
     }
 }

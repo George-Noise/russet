@@ -11,7 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
-| Extra: the returning-segment cut fix — butt stroke + cap half-disk with COVERAGE ADDED, no clips (owner report 2026-12-06, one screenshot) | done — full gate green (466 mcp / 453 default, +1 test); wasm check green | a kinked line / Bezier whose second segment comes back lost body wherever it passed behind an uncapped end's cut plane: the V98 half-plane clips were INFINITE (a measured 143 px of a 30-wide stroke died headlessly). The scheme reworked: both caps on / both off = the trivial single paints (Round / Butt); ONE cap = a Butt stroke plus the rounded end's outward half-disk on a transparent SCRATCH with `BlendMode::Plus` (premultiplied coverage saturates to the union: the shared butt plane reads c1 + c2 = 1 — no seam, no double blend), transferred to the layer in one step; the Bezier stays FLATTENED first (`flatten_bezier` — the stroke path and the cap tangents share one chain, the planes coincide by construction). The clip painter (`end_trim_clip`) is gone. +1 test (`the_caps_never_eat_the_body`: both-caps raster minus every partial-caps variant must differ only within the cap radius — over the returning kink, the owner's kink, the curved Bezier and a returning Bezier); durable law: SPEC §4.x caps rewritten; V99 born |
+| Extra: the one-cap SPEED pass — the single-cap shape paints as ONE silhouette fill, no scratch (owner report 2026-12-07) | done — full gate green (467 mcp / 454 default, +1 test) | a kinked line / Bezier whose second segment comes back lost body wherever it passed behind an uncapped end's cut plane: the V98 half-plane clips were INFINITE (a measured 143 px of a 30-wide stroke died headlessly). The scheme reworked: both caps on / both off = the trivial single paints (Round / Butt); ONE cap = a Butt stroke plus the rounded end's outward half-disk on a transparent SCRATCH with `BlendMode::Plus` (premultiplied coverage saturates to the union: the shared butt plane reads c1 + c2 = 1 — no seam, no double blend), transferred to the layer in one step; the Bezier stays FLATTENED first (`flatten_bezier` — the stroke path and the cap tangents share one chain, the planes coincide by construction). The clip painter (`end_trim_clip`) is gone. +1 test (`the_caps_never_eat_the_body`: both-caps raster minus every partial-caps variant must differ only within the cap radius — over the returning kink, the owner's kink, the curved Bezier and a returning Bezier); durable law: SPEC §4.x caps rewritten; V99 born |
 | Extra: the single-cap wedge fix (owner report 2026-12-06, two screenshots) | superseded by the returning-segment fix the same day — its seam tests stay green under the union scheme; V98 re-check stays valid |
 | Extra: the history tree's line rows draw their drawn mode's icon — straight / curve / Bezier marks (owner request 2026-12-06) | done — full gate green (460 mcp / 447 default, +2 tests); wasm check green | the tree row could not say WHICH line drew it — all three modes collapsed into one `ActionKind::Line` emblem; the fix mirrors the Shape-kind payload of 2026-12-03: `ActionKind::Line(LineMode)` (Straight/Curve/Bezier), the row draws the Line panel's MODE-BUTTON mark (the unbent segment / the sharp zigzag / the smooth emblem) from the tree atlas's new trio (`TREE_LINE_ICONS`, `tree_line_texture_id`, `tree_line_preview` — the SAME pictures the panel buttons draw), the Tool Log's Line/Curve/Bezier words and the fallback labels carry the same distinction; the write sites carry the mode (the straight drag = Straight by construction, the polyline commit = the gesture's mode); +2 tests (the atlas trio: distinct textures, row size, ink; the write-side mode-on-node pin), the atlas count pins updated (41→44 uploads, the rebuild 40→43); durable law: SPEC §3.6; V97 born |
 | Extra: the small-shape hole at huge widths — the fold-safe silhouette band (owner report 2026-12-06) | done — full gate green (458 mcp / 445 default, +2 tests); wasm check green | at Size 100 a shape smaller than the band rendered as a ring with a bogus uncovered middle (the owner's screenshot): tiny-skia's stroker FOLDS when the inward offset exceeds the flatter end's curvature radius — the folded inner contour excludes the interior the true band covers; the fix: `shapes.rs::stroke_folds` detects the fold and the band paints through `paint_silhouette_band` — [bounds + reach] minus [bounds − reach], exact for circles/axes, smooth everywhere, SOLID when the band swallows the shape (the owner's "no hole at small sizes"); rects and fold-free ellipses keep the exact stroked rendering (the V53-verified look unchanged); the commit and the preview share the body, so both heal together; V96 amended, re-check pending |
@@ -69,7 +69,7 @@
 | Extra: eframe `persistence` compiled in — saving deliberately NOTHING (owner 2026-11-23) | done — gates + wasm check + two headless storage probes green | the owner asked to enable the framework's persistence while saving as little as possible and to VERIFY what it writes: the feature is ON (Cargo.toml; the lock gains `ron`/`enumn`/`typeid` — three small pure-Rust crates), BOTH automatic channels OFF — `persist_window: false` (main.rs) and `App::persist_egui_memory() -> false` + an explicit empty `App::save` (app.rs, the future home of the first real persisted setting, e.g. the Mouse4/5 opt-in); the measured out-of-the-box content (what we just avoided): with the feature alone a 35-s headless session with a stroke wrote a 5 115-byte `app.ron` — the key `"window"` (OS-window geometry + scale factor) and the key `"egui"` (the WHOLE egui Memory: every floating-window position/pivot/z-order, collapse states, per-widget resize/scroll state, the theme preference, the input options); the shipped config: two 35-s sessions with strokes left the data dir EMPTY (only the startup-created folder remains — `~/.local/share/russet` / `%APPDATA%\Russet\data`, the feature's one unavoidable side effect); the restart probe shows the default layout unchanged; the web lane writes nothing to localStorage (the only writes are gated by the same two switches — eframe web source); +2 pinned tests (`app/tests.rs`: save_writes_nothing over a recording Storage, persist_egui_memory_is_off); docs: SPEC §1 persistence-policy paragraph, AGENTS.md quirk, mouse_side.rs doc; V74 born |
 | Extra: only the Mouse4/Mouse5 choice persists + the Settings window (owner 2026-11-23) | done — gates + driver + the NEW storage probe green | the owner's two orders: "only the Mouse4/Mouse5 choice should persist" and a Settings item in the top panel opening a settings window with the choices described, the ONE dropdown with three options (ask / use / don't use — the wording ours, the meaning his). The mode is now the THREE-way persisted `MouseSideMode` (Ask = the startup default, Always, Never): the modal's Yes/No settle it PERMANENTLY (Yes → Always, No → Never), the ✕ still decides nothing, the dropdown re-opens the question at any time and closes an open modal when leaving Ask; a settled choice lands in the Tool Log. The NEW menu-bar menu **Settings** (after Theme, before Help — Help stays LAST, §3.1) carries ONE item "Settings…" opening the Settings window (SPEC §3.14, the About-window pattern: centered, non-resizable, ✕ + Close close it) — the strong setting label, the ComboBox dropdown (Ask every session / Use for Undo / Redo / Don't use), the CURRENT choice's live description + "The choice is saved between sessions."; new child module `app/settings_window.rs`. The storage (§1 policy): `App::save` writes EXACTLY ONE key `settings/mouse_side_buttons` = the plain string "always"/"never" (no serde — eframe does not re-export it; the zero-dependency hand encoding); choosing Ask back REMOVES the key and only when present (eframe's `remove_string` dirties the file unconditionally, `set_string` only on a value change), so an undecided user keeps a byte-empty storage — NO app.ron at all; `persist_window`/`persist_egui_memory` stay OFF; a missing/corrupt value loads as Ask; eframe calls `save` on its 30-s autosave (which fires from a FRAME — an idle app never saves) and at exit. +15 tests (mouse_side 12→21 split by topic into tests/{machine,persistence,app_routing}.rs per the 300-line guard; NEW app/settings_window/tests.rs ×3 — render + hidden + the log-once; app/tests.rs 2→5 — the save-hook writes exactly the one key, the Ask reset removes it, the startup load applies it); the NEW probe `scripts/gui_settings_check.sh` PASS (A: Yes → the autosave + the exit save write exactly one key "always"; B: restart undoes without re-asking; C: No → "never"; D: both buttons inert on Never; E: an untouched AND an unanswered-killed session write NOTHING; F: the Settings window opens); the visual driver ALL SCENARIOS GREEN; docs: SPEC §1/§3.1/§3.9/§3.14, AGENTS.md (quirk + module map), Cargo.toml comment; V75 born, V73 amended |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 466 green (± `--features mcp`; the default lane 453, 1 ignored) — 2026-12-06, the returning-segment cut fix. wasm check green (`cargo check --target wasm32-unknown-unknown`).
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 467 green (± `--features mcp`; the default lane 454, 1 ignored) — 2026-12-07, the one-cap speed pass. No wasm run: the diff touches nothing web-facing (the wasm-check economy rule).
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -78,6 +78,47 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading.
+
+### 2026-12-07 — `Perf:` the one-cap lane paints its silhouette in ONE fill — no scratch round-trip (owner report)
+
+- **What:** the owner confirmed the V99 fix and reported the cost ("Последнего бага
+  нет, но теперь алгоритм когда один из Cap выключен очень неэффективен, нужно
+  сделать чтобы работало быстро"). The V99 one-cap lane built a padded bbox
+  scratch, zeroed it, stroked the butt body into it, filled the cap disk in
+  `BlendMode::Plus` and blitted the whole box back to the layer EVERY frame —
+  measured **353 ms** per 100-segment width-24 line on the gates lane (the
+  preview is per-frame).
+- **The fix:** ONE cap = ONE `FillRule::Winding` fill of the stroke's own
+  SILHOUETTE built from the same point chain: the segments' half-width
+  rectangles (their ends are the butt cuts) + the joints' and the cap's
+  half-width disks — winding unions the overlaps, the cap disk and the butt
+  plane add up to a full pixel, the translucent one-blend law holds, and the
+  paint runs DIRECTLY on the layer. Measured **85 us** in the same bench —
+  4.1x faster, the same speed class as the both-caps stroke (83 us). The
+  `outward_*` tangent helpers and the V99 scratch painter are gone (the
+  silhouette needs full disks, not tangents); `flatten_bezier` stays (the
+  chain is what both the stroke and the silhouette derive from).
+- **Two laws pinned on the way** (the seam detector caught the second): the
+  disks MUST be wound the same direction as the rectangles (rect-as-is +
+  decreasing-angle disks — a four-combination probe pinned the only hole-free
+  pairing; `PathBuilder::push_circle` is wound opposite and would punch
+  holes), and the disks carry 48 chords (sag ~r/500 vs the stroker's arc).
+  Both live in `shapes.rs::push_disk` / SPEC §3.x.
+- **Files:** `src/tools/shapes.rs`, `src/tools/tests/caps_seam.rs` (+1 durable
+  test: `the_one_cap_silhouette_matches_the_all_caps_stroke` — the one-cap
+  silhouette equals the all-caps stroke outside the ends' cap zones and the
+  joints' AA rings; the module doc rewritten from the V98 clip story to the
+  silhouette story), `SPEC.md` (§3.x PER-END CAPS law rewritten), `TIMING.md`,
+  `DEBTS-verification.md` (V100), this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 41 s (467 tests on
+  the `--features mcp` lane, 454 on the default lane, 1 ignored — was
+  466/453). No wasm run (nothing web-facing). Sprite V-check: the owner's
+  kink with one cap and a returning Bezier read solid — no holes, no seams.
+- **Owner-checks:** V100 born (the click-through: long one-cap strokes follow
+  the pointer with no extra lag; the look is unchanged; V99's re-check still
+  holds).
+- **Commit title:** `Perf: the one-cap lane paints its silhouette in ONE fill — no scratch round-trip`
+
 
 ### 2026-12-06 — `Fix:` the returning-segment cut — the caps paint a butt stroke plus an added-coverage half-disk, no clips (owner report)
 
@@ -146,40 +187,4 @@
 - **Owner-checks:** V98 born (the click-through: one cap each side, the curved Bezier,
   the both-flat rectangle, the translucent seam).
 - **Commit title:** `Fix: the single-cap wedge — one round stroke, the uncapped ends cut at their cap plane`
-
-
-### 2026-12-06 — `Fix:` the small-shape hole at huge widths — the fold-safe silhouette band (owner report)
-
-- **What:** the owner's re-check of V96 (the size-100 ellipse preview) confirmed the old
-  bowtie fans gone, but a NEW defect surfaced: a shape SMALLER than the stroke band (a
-  circle of diameter < ~100 at Size 100) rendered as a ring with a bogus uncovered middle.
-  The repro probe (a temporary test, since deleted) pinned the mechanism: tiny-skia's
-  stroker FOLDS when the inward offset (half the width) exceeds the flatter end's radius
-  of curvature (`b²/a`) — the folded inner contour then EXCLUDES the interior the true
-  band covers (a d=60 circle must paint solid; it rendered a ring with a ~r20 hole; the
-  wide-ellipse cases sprouted cusp lenses and slit holes; the Outside placement painted
-  bogus bands inside the boundary). Rectangles never fold (the probe's rect stayed solid).
-- **The fix:** `shapes.rs::stroke_folds` detects the fold on the stroke path's bounds;
-  a folded ellipse renders through `paint_silhouette_band` — the band = [the bounds
-  expanded by the placement's outer reach] MINUS [the bounds shrunk by the inner reach],
-  painted on a pm-sized scratch sandwich (fill the outer silhouette, `BlendMode::Clear`
-  the inner, src-over the result) so the fill painted earlier and the canvas content
-  show through the hole untouched. When the inner reach swallows the bounds the inner
-  silhouette degenerates and the band becomes the SOLID outer silhouette — the owner's
-  "no hole at small sizes". Exact for circles and on the axes, smooth everywhere; rects
-  and fold-free ellipses keep the exact stroked rendering (the V53-verified look
-  unchanged at normal widths). The commit and the preview share `paint_shape`, so both
-  heal together.
-- **Files:** `src/tools/shapes.rs` (`shape_path`, `band_reaches`, `stroke_folds`,
-  `paint_silhouette_band`, the fold-aware `paint_shape`), `src/tools/tests/open_path.rs`
-  (+2 tests: the swallow-solid set across the placements, the true-ring preservation at
-  Size 100 and the everyday widths), `SPEC.md`, `TIMING.md`, `DEBTS-verification.md`,
-  this file.
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 40 s (458 tests on the
-  `--features mcp` lane, 445 on the default lane, 1 ignored — was 456/443). wasm check
-  green.
-- **Owner-checks:** V96 AMENDED with the new finding and re-check steps
-  (DEBTS-verification.md); V94, V84, V66 closed this round by the owner's word
-  ("V94, V84, V66 проверил").
-- **Commit title:** `Fix: the small-shape hole at huge widths — the fold-safe silhouette band paints solid`
 
