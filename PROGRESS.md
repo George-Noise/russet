@@ -11,7 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
-| Extra: the one-cap SPEED pass — the single-cap shape paints as ONE silhouette fill, no scratch (owner report 2026-12-07) | done — full gate green (467 mcp / 454 default, +1 test) | a kinked line / Bezier whose second segment comes back lost body wherever it passed behind an uncapped end's cut plane: the V98 half-plane clips were INFINITE (a measured 143 px of a 30-wide stroke died headlessly). The scheme reworked: both caps on / both off = the trivial single paints (Round / Butt); ONE cap = a Butt stroke plus the rounded end's outward half-disk on a transparent SCRATCH with `BlendMode::Plus` (premultiplied coverage saturates to the union: the shared butt plane reads c1 + c2 = 1 — no seam, no double blend), transferred to the layer in one step; the Bezier stays FLATTENED first (`flatten_bezier` — the stroke path and the cap tangents share one chain, the planes coincide by construction). The clip painter (`end_trim_clip`) is gone. +1 test (`the_caps_never_eat_the_body`: both-caps raster minus every partial-caps variant must differ only within the cap radius — over the returning kink, the owner's kink, the curved Bezier and a returning Bezier); durable law: SPEC §4.x caps rewritten; V99 born |
+| Extra: the Bezier speed + caps pass — the silhouette folds the chain into low-sag chords; the caps never paint over an uncapped plane (owner report 2026-12-07) | done — full gate green (469 mcp / 456 default, +2 tests) |
 | Extra: the single-cap wedge fix (owner report 2026-12-06, two screenshots) | superseded by the returning-segment fix the same day — its seam tests stay green under the union scheme; V98 re-check stays valid |
 | Extra: the history tree's line rows draw their drawn mode's icon — straight / curve / Bezier marks (owner request 2026-12-06) | done — full gate green (460 mcp / 447 default, +2 tests); wasm check green | the tree row could not say WHICH line drew it — all three modes collapsed into one `ActionKind::Line` emblem; the fix mirrors the Shape-kind payload of 2026-12-03: `ActionKind::Line(LineMode)` (Straight/Curve/Bezier), the row draws the Line panel's MODE-BUTTON mark (the unbent segment / the sharp zigzag / the smooth emblem) from the tree atlas's new trio (`TREE_LINE_ICONS`, `tree_line_texture_id`, `tree_line_preview` — the SAME pictures the panel buttons draw), the Tool Log's Line/Curve/Bezier words and the fallback labels carry the same distinction; the write sites carry the mode (the straight drag = Straight by construction, the polyline commit = the gesture's mode); +2 tests (the atlas trio: distinct textures, row size, ink; the write-side mode-on-node pin), the atlas count pins updated (41→44 uploads, the rebuild 40→43); durable law: SPEC §3.6; V97 born |
 | Extra: the small-shape hole at huge widths — the fold-safe silhouette band (owner report 2026-12-06) | done — full gate green (458 mcp / 445 default, +2 tests); wasm check green | at Size 100 a shape smaller than the band rendered as a ring with a bogus uncovered middle (the owner's screenshot): tiny-skia's stroker FOLDS when the inward offset exceeds the flatter end's curvature radius — the folded inner contour excludes the interior the true band covers; the fix: `shapes.rs::stroke_folds` detects the fold and the band paints through `paint_silhouette_band` — [bounds + reach] minus [bounds − reach], exact for circles/axes, smooth everywhere, SOLID when the band swallows the shape (the owner's "no hole at small sizes"); rects and fold-free ellipses keep the exact stroked rendering (the V53-verified look unchanged); the commit and the preview share the body, so both heal together; V96 amended, re-check pending |
@@ -69,7 +69,7 @@
 | Extra: eframe `persistence` compiled in — saving deliberately NOTHING (owner 2026-11-23) | done — gates + wasm check + two headless storage probes green | the owner asked to enable the framework's persistence while saving as little as possible and to VERIFY what it writes: the feature is ON (Cargo.toml; the lock gains `ron`/`enumn`/`typeid` — three small pure-Rust crates), BOTH automatic channels OFF — `persist_window: false` (main.rs) and `App::persist_egui_memory() -> false` + an explicit empty `App::save` (app.rs, the future home of the first real persisted setting, e.g. the Mouse4/5 opt-in); the measured out-of-the-box content (what we just avoided): with the feature alone a 35-s headless session with a stroke wrote a 5 115-byte `app.ron` — the key `"window"` (OS-window geometry + scale factor) and the key `"egui"` (the WHOLE egui Memory: every floating-window position/pivot/z-order, collapse states, per-widget resize/scroll state, the theme preference, the input options); the shipped config: two 35-s sessions with strokes left the data dir EMPTY (only the startup-created folder remains — `~/.local/share/russet` / `%APPDATA%\Russet\data`, the feature's one unavoidable side effect); the restart probe shows the default layout unchanged; the web lane writes nothing to localStorage (the only writes are gated by the same two switches — eframe web source); +2 pinned tests (`app/tests.rs`: save_writes_nothing over a recording Storage, persist_egui_memory_is_off); docs: SPEC §1 persistence-policy paragraph, AGENTS.md quirk, mouse_side.rs doc; V74 born |
 | Extra: only the Mouse4/Mouse5 choice persists + the Settings window (owner 2026-11-23) | done — gates + driver + the NEW storage probe green | the owner's two orders: "only the Mouse4/Mouse5 choice should persist" and a Settings item in the top panel opening a settings window with the choices described, the ONE dropdown with three options (ask / use / don't use — the wording ours, the meaning his). The mode is now the THREE-way persisted `MouseSideMode` (Ask = the startup default, Always, Never): the modal's Yes/No settle it PERMANENTLY (Yes → Always, No → Never), the ✕ still decides nothing, the dropdown re-opens the question at any time and closes an open modal when leaving Ask; a settled choice lands in the Tool Log. The NEW menu-bar menu **Settings** (after Theme, before Help — Help stays LAST, §3.1) carries ONE item "Settings…" opening the Settings window (SPEC §3.14, the About-window pattern: centered, non-resizable, ✕ + Close close it) — the strong setting label, the ComboBox dropdown (Ask every session / Use for Undo / Redo / Don't use), the CURRENT choice's live description + "The choice is saved between sessions."; new child module `app/settings_window.rs`. The storage (§1 policy): `App::save` writes EXACTLY ONE key `settings/mouse_side_buttons` = the plain string "always"/"never" (no serde — eframe does not re-export it; the zero-dependency hand encoding); choosing Ask back REMOVES the key and only when present (eframe's `remove_string` dirties the file unconditionally, `set_string` only on a value change), so an undecided user keeps a byte-empty storage — NO app.ron at all; `persist_window`/`persist_egui_memory` stay OFF; a missing/corrupt value loads as Ask; eframe calls `save` on its 30-s autosave (which fires from a FRAME — an idle app never saves) and at exit. +15 tests (mouse_side 12→21 split by topic into tests/{machine,persistence,app_routing}.rs per the 300-line guard; NEW app/settings_window/tests.rs ×3 — render + hidden + the log-once; app/tests.rs 2→5 — the save-hook writes exactly the one key, the Ask reset removes it, the startup load applies it); the NEW probe `scripts/gui_settings_check.sh` PASS (A: Yes → the autosave + the exit save write exactly one key "always"; B: restart undoes without re-asking; C: No → "never"; D: both buttons inert on Never; E: an untouched AND an unanswered-killed session write NOTHING; F: the Settings window opens); the visual driver ALL SCENARIOS GREEN; docs: SPEC §1/§3.1/§3.9/§3.14, AGENTS.md (quirk + module map), Cargo.toml comment; V75 born, V73 amended |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 467 green (± `--features mcp`; the default lane 454, 1 ignored) — 2026-12-07, the one-cap speed pass. No wasm run: the diff touches nothing web-facing (the wasm-check economy rule).
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 469 green (± `--features mcp`; the default lane 456, 1 ignored) — 2026-12-07, the Bezier speed + caps pass. No wasm run: the diff touches nothing web-facing (the wasm-check economy rule).
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -78,6 +78,46 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading.
+
+### 2026-12-07 — `Perf+Fix:` the Bezier silhouette folds its chain and the caps stop painting over the uncapped planes (owner report)
+
+- **What:** the owner reported BOTH on Bezier ("очень медленно работает алгоритм
+  в безье и при этом не работает отключение Cap в безье если хотя бы один Cap
+  включён"). Root cause of BOTH was one: the V100 silhouette kept a half-width
+  disk PER FLUTTER SAMPLE (up to 128 per cubic) — a ~40-thousand-node path
+  priced at ~55 ms per frame on the gates lane, and every disk near an
+  uncapped end REACHED OVER the butt plane, painting a round cap where the
+  checkbox says butt (the polyline never showed it: its points are far apart).
+- **The fix:** the silhouette FOLDS the chain into chords with a hard sag
+  budget (max deviation of the group's samples from the group's chord ≤ 0.15 px
+  — the edge stays ON the stroker's edge): one half-width rectangle per chord
+  group, the smooth joints bridged by the rectangles' own extension to the
+  neighbors' edge crossing (`r·tan(θ/2)` + 0.25 px, both chords read FORWARD),
+  disks only at the steep joints (>25°) and the capped ends; the Bezier's
+  dirty rect now comes from the FLATTENED chain, not the anchors and handles
+  (a far-pulled handle must not inflate the preview scratch). Along the way:
+  a fill-cost probe (a one-rect fill of a 1600×800 box costs 4.6 ms on the
+  gates lane — the bbox is the base price, every subpath adds ~50 us) and a
+  REVERSED-CHORD bug in the extension formula (I passed `-d` where the next
+  group's forward chord belongs: `θ` read as `π − θ`, `tan` exploded to ~1e16,
+  the rectangles stretched across the coordinate space — 52 ms frames).
+- **Numbers:** the 6-cubic one-cap Bezier bench: 55 ms (V100) → **14.8 ms**
+  (3.7×); the Bezier is no longer the slowest stroke lane. Also fixed in
+  passing: the V100 log entry said "µs" where milliseconds were meant.
+- **Files:** `src/tools/shapes.rs` (`open_silhouette_path` folded, `push_disk`
+  48→24 chords, `rasterize_bezier`/`bezier_scratch` extent by the chain,
+  `bezier_extent` deleted), `src/tools/tests/caps_seam.rs` (+2 durable tests:
+  `the_bezier_uncapped_end_stays_a_butt_cut`,
+  `the_uncapped_end_stays_butt_with_a_short_first_segment`), `SPEC.md`
+  (§3.x law rewritten), `TIMING.md`, `DEBTS-verification.md` (V101), this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 42 s (469 tests on
+  the `--features mcp` lane, 456 default, 1 ignored — was 467/454). No wasm
+  run (nothing web-facing). Sprite V-check: an S-curve with one cap — exact
+  flat butt cut on the uncapped side, a clean cap disk on the other, no seams.
+- **Owner-checks:** V101 born (the click-through: the Bezier drag lag, the cap
+  toggles on a Bezier, long handles).
+- **Commit title:** `Perf+Fix: the Bezier silhouette folds its chain and the caps stop painting over the uncapped planes`
+
 
 ### 2026-12-07 — `Perf:` the one-cap lane paints its silhouette in ONE fill — no scratch round-trip (owner report)
 
@@ -93,8 +133,8 @@
   rectangles (their ends are the butt cuts) + the joints' and the cap's
   half-width disks — winding unions the overlaps, the cap disk and the butt
   plane add up to a full pixel, the translucent one-blend law holds, and the
-  paint runs DIRECTLY on the layer. Measured **85 us** in the same bench —
-  4.1x faster, the same speed class as the both-caps stroke (83 us). The
+  paint runs DIRECTLY on the layer. Measured **85 ms** in the same bench —
+  4.1x faster, the same speed class as the both-caps stroke (83 ms). The
   `outward_*` tangent helpers and the V99 scratch painter are gone (the
   silhouette needs full disks, not tangents); `flatten_bezier` stays (the
   chain is what both the stroke and the silhouette derive from).

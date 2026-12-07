@@ -486,3 +486,123 @@ fn the_one_cap_silhouette_matches_the_all_caps_stroke() {
         );
     }
 }
+
+/// The Bezier's UNCAPPED end stays an exact butt cut with one cap on: the
+/// silhouette's joint coverage must not reach over the end's cap plane (a
+/// sample every couple of pixels used to spill its disks over the plane
+/// and paint a round cap where the checkbox says butt — the owner's
+/// report 2026-12-07).
+#[test]
+fn the_bezier_uncapped_end_stays_a_butt_cut() {
+    let width = 30.0_f32;
+    let anchors = vec![
+        BezierAnchor {
+            pos: pos2(60.0, 110.0),
+            handle_in: None,
+            handle_out: Some(pos2(140.0, 30.0)),
+        },
+        BezierAnchor {
+            pos: pos2(200.0, 110.0),
+            handle_in: Some(pos2(140.0, 190.0)),
+            handle_out: None,
+        },
+    ];
+
+    let mut var = white(260, 220);
+    rasterize_bezier(
+        &mut var,
+        &anchors,
+        width,
+        Color32::BLACK,
+        LineCaps {
+            start: false,
+            end: true,
+        },
+        None,
+    )
+    .expect("paints");
+    let mut base = white(260, 220);
+    rasterize_bezier(
+        &mut base,
+        &anchors,
+        width,
+        Color32::BLACK,
+        LineCaps {
+            start: true,
+            end: true,
+        },
+        None,
+    )
+    .expect("paints");
+
+    // The probe points sit just over the START cap plane — the plane ⊥
+    // the chain's first chord (it runs toward the first anchor's handle:
+    // (80,-80) → unit (0.707,-0.707)), 3..11 px past it, straddled across
+    // the stroke width: every probe is BEYOND the plane (white for the
+    // butt cut) yet INSIDE the round cap's radius (dark for all caps).
+    let start = pos2(60.0, 110.0);
+    let u = eframe::egui::vec2(0.707, -0.707);
+    let n = eframe::egui::vec2(-u.y, u.x);
+    for over in [3.0_f32, 7.0, 11.0] {
+        for side in [-10.0_f32, 0.0, 10.0] {
+            let p = start - u * over + n * side;
+            let lv = ink_level(&var, p.x as i32, p.y as i32);
+            assert!(
+                lv >= 240,
+                "one-cap Bezier paints over the uncapped START plane at ({:.1}, {:.1}): {}",
+                p.x,
+                p.y,
+                lv
+            );
+            let lb = ink_level(&base, p.x as i32, p.y as i32);
+            assert!(
+                lb <= 60,
+                "all-caps Bezier lost its START cap at ({:.1}, {:.1}): {}",
+                p.x,
+                p.y,
+                lb
+            );
+        }
+    }
+}
+
+/// A short first segment ending in a steep kink must not turn the
+/// uncapped end into a cap either: the kink's join disk reaches over the
+/// plane exactly as the stroker's round join would, but the SILHOUETTE's
+/// rectangle ends stay exact (the owner's report on Bezier; the same law
+/// must hold for the polyline with a stub segment).
+#[test]
+fn the_uncapped_end_stays_butt_with_a_short_first_segment() {
+    let width = 30.0_f32;
+    let points = vec![pos2(30.0, 30.0), pos2(36.0, 42.0), pos2(120.0, 140.0)];
+    let mut var = white(210, 200);
+    rasterize_polyline(
+        &mut var,
+        &points,
+        width,
+        Color32::BLACK,
+        LineCaps {
+            start: false,
+            end: true,
+        },
+        None,
+    )
+    .expect("paints");
+    // Over the START plane: the endpoint (30,30), the chord is (6,12) →
+    // unit (0.447, 0.894); probes 3..11 px past the plane, straddled.
+    let u = eframe::egui::vec2(0.447, 0.894);
+    let n = eframe::egui::vec2(-u.y, u.x);
+    for over in [3.0_f32, 7.0, 11.0] {
+        for side in [-10.0_f32, 0.0, 10.0] {
+            let p = pos2(30.0, 30.0) - u * over + n * side;
+            let lv = ink_level(&var, p.x as i32, p.y as i32);
+            assert!(
+                lv >= 240,
+                "the stub-segment kink paints over the uncapped START plane at ({:.1}, {:.1}): {}",
+                p.x,
+                p.y,
+                lv
+            );
+        }
+    }
+}

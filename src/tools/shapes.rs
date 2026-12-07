@@ -203,36 +203,163 @@ fn paint_open_stroke(
 }
 
 /// The ONE-cap open path as a single-fill silhouette (see
-/// [`paint_open_stroke`]): every chain segment contributes its half-width
-/// rectangle (⊥ the chord, its ends exactly at the endpoints — the butt
-/// cuts), every INNER point contributes its half-width disk (the round
-/// join the chain's own stroke would make), and every CAPPED end
-/// contributes the cap disk (its far half is the cap, its near half is
-/// covered by the body). `FillRule::Winding` unions the overlapping
-/// subpaths into one coverage — including a self-crossing chain's. The
-/// disks are wound the same direction as the rectangles (`push_disk`) —
-/// opposite windings would zero the overlap.
+/// [`paint_open_stroke`]): the chain's samples are FOLDED into chords
+/// whose sag stays under [`MAX_CHORD_SAG`] px (the strip ⊥ the group's
+/// chord covers the group's samples exactly as a per-sample strip would —
+/// the silhouette's edge stays on the stroker's edge), every group
+/// contributes ONE half-width rectangle (⊥ its chord), every STEEP inner
+/// joint (a turn steeper than [`KINK_ANGLE`]) contributes its half-width
+/// disk (the round join the chain's own stroke would make), and every
+/// CAPPED end contributes the cap disk (its far half is the cap, its near
+/// half is covered by the body). `FillRule::Winding` unions the
+/// overlapping subpaths into one coverage — including a self-crossing
+/// chain's. The disks are wound the same direction as the rectangles
+/// (`push_disk`) — opposite windings would zero the overlap.
+///
+/// The SMOOTH joints need no disks: each rectangle grows toward its
+/// smooth joint by exactly the distance at which the neighbors' OUTER
+/// edges meet on the joint's bisector (`r·tan(θ/2)`, plus a quarter
+/// pixel of antialias margin), so the wedge-shaped gap between the edges
+/// is closed by the rectangles themselves. This is what keeps the path
+/// LIGHT: the gates lane charges ~50 us PER PATH SUBPATH (a one-rect fill
+/// of a 1600×800 box costs 4.6 ms — measured 2026-12-07), so a Bezier
+/// chain with a sample every couple of pixels is priced by its SUBPATH
+/// count, not its length: a disk per sample (the V100 scheme) built a
+/// ~40-thousand-node path and took 55 ms per frame; per-sample rectangles
+/// (the V100 fix's first cut) still took ~19 ms for 768 subpaths. The
+/// fold keeps the SAME coverage at ~1/3 the subpaths. Per-sample geometry
+/// also SPILLED OVER the butt plane at the uncapped ends — a disk or a
+/// strip centered a couple of pixels from the end reaches over it and
+/// paints a round cap where the checkbox says butt (the owner's report
+/// 2026-12-07: "не работает отключение Cap в безье если хотя бы один Cap
+/// включён"). With the fold the uncapped ends stay exact butt cuts (a
+/// rectangle end exactly at the endpoint, ⊥ its chord), and a steep
+/// joint's disk may reach over an uncapped plane exactly as the stroker's
+/// round JOIN would — that overhang is the body's own join, not a cap.
 fn open_silhouette_path(points: &[Pos2], caps: LineCaps, width: f32) -> Option<Path> {
+    const KINK_ANGLE: f32 = 0.4363; // 25 degrees
+    const JOINT_ANGLE: f32 = 0.2094; // 12 degrees
     let radius = width * 0.5;
+    let n = points.len();
+    if n < 2 {
+        return None;
+    }
+
+    // Fold the samples into chords: group [i, j] is valid while its sag
+    // (the max deviation of the group's inner samples from the group's
+    // chord) stays under MAX_CHORD_SAG, the chord stays short, and the
+    // turn INTO the next sample stays under JOINT_ANGLE (a smoother-than-
+    // 12° joint is bridged by the rectangles' extension; steeper turns
+    // stop the group and get a disk). The sag budget pins the silhouette's
+    // edge to the stroker's edge — the fold must not reshape the stroke.
+    let mut groups: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < n - 1 {
+        let mut j = i + 1;
+        while j < n - 1 {
+            let chord = points[j + 1] - points[i];
+            let len = chord.length();
+            if len > 16.0 {
+                break;
+            }
+            let u = chord / len;
+            let mut dev = 0.0_f32;
+            for p in &points[i + 1..=j] {
+                let v = *p - points[i];
+                dev = dev.max((v - u * v.dot(u)).length());
+            }
+            if dev > MAX_CHORD_SAG {
+                break;
+            }
+            let next = points[j + 1] - points[j];
+            let nlen = next.length();
+            if nlen > 1e-6 {
+                let cos = (u.dot(next) / nlen).clamp(-1.0, 1.0);
+                if cos.acos() > JOINT_ANGLE {
+                    break;
+                }
+            }
+            j += 1;
+        }
+        groups.push((i, j));
+        i = j;
+    }
+    // The steep joints: per-SAMPLE turn steeper than KINK_ANGLE (a real
+    // kink — a polyline vertex or a handle-driven cusp).
+    let mut kink = vec![false; n];
+    for k in 1..n - 1 {
+        let (d0, d1) = (points[k] - points[k - 1], points[k + 1] - points[k]);
+        let (l0, l1) = (d0.length(), d1.length());
+        if l0 < 1e-6 || l1 < 1e-6 {
+            kink[k] = true;
+            continue;
+        }
+        let cos = (d0.dot(d1) / (l0 * l1)).clamp(-1.0, 1.0);
+        if cos.acos() > KINK_ANGLE {
+            kink[k] = true;
+        }
+    }
+
     let mut builder = PathBuilder::new();
-    for pair in points.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
+    for g in 0..groups.len() {
+        let (i, j) = groups[g];
+        let (a, b) = (points[i], points[j]);
         let d = b - a;
         let len = d.length();
         if len <= f32::EPSILON {
-            continue; // a collapsed segment: the joint disks cover it
+            continue; // a collapsed group: the joint disks cover it
         }
-        let (px, py) = (-d.y / len * radius, d.x / len * radius);
-        builder.move_to(a.x + px, a.y + py);
-        builder.line_to(b.x + px, b.y + py);
-        builder.line_to(b.x - px, b.y - py);
-        builder.line_to(a.x - px, a.y - py);
+        let t = d / len;
+        let (px, py) = (-t.y * radius, t.x * radius);
+        // The extension at each end: the distance at which the NEXT
+        // group's outer edge meets this one's on the joint's bisector —
+        // zero at the outer ends (the butt cut stays exact; a capped
+        // end's disk paints over it anyway).
+        let prev_ext = |k: usize| -> f32 {
+            // the turn INTO group g at its start point (between the
+            // previous group's chord and this one's)
+            if g == 0 || kink[groups[g - 1].1] {
+                return 0.0;
+            }
+            let (d0, d1) = (points[k] - points[groups[g - 1].0], d);
+            let (l0, l1) = (d0.length(), d.length());
+            if l0 < 1e-6 {
+                return 0.0;
+            }
+            let cos = (d0.dot(d1) / (l0 * l1)).clamp(-1.0, 1.0);
+            radius * (cos.acos() / 2.0).tan() + 0.25
+        };
+        let da = if i == 0 { 0.0 } else { prev_ext(i) };
+        let db = if j == n - 1 || (g + 1 < groups.len() && kink[j]) {
+            0.0
+        } else {
+            // the turn OUT of group g at its end point — BOTH chords read
+            // FORWARD (the next group's chord vs this one's): a reversed
+            // chord reads as pi - theta and explodes tan(theta/2) to
+            // ~1e16, stretching the rectangle across the coordinate space
+            // (the fill then hammers a giant bbox — the 52 ms frame the
+            // bench caught).
+            let (d0, d1) = (points[groups[g + 1].1] - points[j], d);
+            let (l0, l1) = (d0.length(), d.length());
+            if l0 < 1e-6 {
+                0.0
+            } else {
+                let cos = (d0.dot(d1) / (l0 * l1)).clamp(-1.0, 1.0);
+                radius * (cos.acos() / 2.0).tan() + 0.25
+            }
+        };
+        let (a2, b2) = (a - t * da, b + t * db);
+        builder.move_to(a2.x + px, a2.y + py);
+        builder.line_to(b2.x + px, b2.y + py);
+        builder.line_to(b2.x - px, b2.y - py);
+        builder.line_to(a2.x - px, a2.y - py);
         builder.close();
     }
-    // The inner vertices' round joins.
-    let inner = points.iter().skip(1).take(points.len().saturating_sub(2));
-    for &p in inner {
-        push_disk(&mut builder, p, radius);
+    // The steep joints' round joins.
+    for k in 1..n - 1 {
+        if kink[k] {
+            push_disk(&mut builder, points[k], radius);
+        }
     }
     // The cap disks (a full disk; the body covers its near half).
     if caps.start {
@@ -246,6 +373,12 @@ fn open_silhouette_path(points: &[Pos2], caps: LineCaps, width: f32) -> Option<P
     builder.finish()
 }
 
+/// The fold's sag budget, px: the max deviation of a group's inner
+/// samples from the group's chord. Half a sixth of a pixel — far under
+/// the antialias half-tone, the silhouette's edge stays ON the stroker's
+/// edge.
+const MAX_CHORD_SAG: f32 = 0.15;
+
 /// A full disk as a sampled closed subpath, wound the SAME direction as
 /// the segments' rectangles (the rectangles run `a+perp → b+perp →
 /// b−perp → a−perp` — a NEGATIVE shoelace in screen space — so the disk
@@ -255,9 +388,10 @@ fn open_silhouette_path(points: &[Pos2], caps: LineCaps, width: f32) -> Option<P
 /// it on the horizontal one-cap line; the four-combination probe pinned
 /// rect-as-is + decreasing-angle disks as the only hole-free pairing).
 fn push_disk(builder: &mut PathBuilder, at: Pos2, radius: f32) {
-    // 48 chords: the chord sag stays ~r/500 (~0.03 px at width 30) —
-    // indistinguishable from the stroker's own arc.
-    let steps = 48;
+    // 24 chords: the chord sag stays ~r/230 (~0.13 px at width 30) —
+    // under the antialias half-tone, indistinguishable from the stroker's
+    // own arc; each disk is 50 path nodes, and disks are priced per node.
+    let steps = 24;
     for i in 0..=steps {
         let t = 2.0 * std::f32::consts::PI * (steps - i) as f32 / steps as f32;
         let px = at.x + t.cos() * radius;
@@ -370,16 +504,6 @@ fn nudge_degenerate_chain(points: &mut [Pos2], min_x: f32, min_y: f32, max_x: f3
     }
 }
 
-/// The Bezier chain's hull extent: every anchor AND every control point
-/// (the curve stays inside its control hull, so the hull bounds it).
-fn bezier_extent(anchors: &[BezierAnchor]) -> Option<(f32, f32, f32, f32)> {
-    extent_of(
-        anchors
-            .iter()
-            .flat_map(|a| [a.pos, a.in_control(), a.out_control()]),
-    )
-}
-
 /// Rasterizes a Bezier line ([`LineMode::Bezier`], owner request
 /// 2026-12-05): the cubic chain through the anchors' handles, antialiased,
 /// round JOINS, per-END caps ([`LineCaps`]). One anchor draws a dot (or
@@ -394,7 +518,13 @@ pub fn rasterize_bezier(
 ) -> Option<DirtyRect> {
     let width = width.clamp(1.0, MAX_STROKE_SIZE);
     let (&first, _) = anchors.split_first()?;
-    let (min_x, min_y, max_x, max_y) = bezier_extent(anchors)?;
+    // The extent comes from the FLATTENED chain, not from the anchors and
+    // handles: the curve always lives inside the handles' hull, but a
+    // handle pulled far off the curve would inflate the dirty rect (and
+    // the preview scratch that crops it) with a band the stroke never
+    // touches — the owner's drag-lag on long-handle Beziers.
+    let mut pts = flatten_bezier(anchors)?;
+    let (min_x, min_y, max_x, max_y) = extent_of(pts.iter().copied())?;
     let dirty = dirty_rect_for(pixmap, min_x, min_y, max_x, max_y, width)?;
 
     if degenerate(min_x, min_y, max_x, max_y) {
@@ -406,7 +536,6 @@ pub fn rasterize_bezier(
         });
     }
 
-    let mut pts = flatten_bezier(anchors)?;
     nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
     paint_clipped(pixmap, dirty, clip, false, |pm, ts, _| {
         paint_open_stroke(pm, ts, &pts, width, color, caps);
@@ -494,14 +623,16 @@ pub(crate) fn bezier_scratch(
 ) -> Option<StrokeScratch> {
     let width = width.clamp(1.0, MAX_STROKE_SIZE);
     let &first = anchors.first()?;
-    let (min_x, min_y, max_x, max_y) = bezier_extent(anchors)?;
+    // The same flattened-chain extent as the commit (a far-pulled handle
+    // must not inflate the preview scratch).
+    let mut pts = flatten_bezier(anchors).expect("the chain flattens");
+    let (min_x, min_y, max_x, max_y) = extent_of(pts.iter().copied())?;
     let dirty = padded_rect(min_x, min_y, max_x, max_y, width, canvas.0, canvas.1)?;
     build_stroke_scratch(dirty, |pm, ts| {
         if degenerate(min_x, min_y, max_x, max_y) {
             paint_degenerate_dot(pm, ts, first.pos, width, color, caps);
             return;
         }
-        let mut pts = flatten_bezier(anchors).expect("the chain flattens");
         nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
         paint_open_stroke(pm, ts, &pts, width, color, caps);
     })
