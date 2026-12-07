@@ -22,7 +22,7 @@ use eframe::egui::{Color32, pos2};
 use tiny_skia::Pixmap;
 
 /// A white 200×130 canvas (the black ink reads against it).
-fn white(w: u32, h: u32) -> Pixmap {
+pub(crate) fn white(w: u32, h: u32) -> Pixmap {
     let mut pm = Pixmap::new(w, h).expect("the pixmap builds");
     let px = tiny_skia::PremultipliedColorU8::from_rgba(255, 255, 255, 255).expect("opaque white");
     for p in pm.pixels_mut() {
@@ -34,7 +34,7 @@ fn white(w: u32, h: u32) -> Pixmap {
 /// The ink level of a pixel: its red channel (the black-on-white rasters
 /// here stay neutral; premultiplied gray = the SAME value in every
 /// channel, the alpha is already folded in).
-fn ink_level(pm: &Pixmap, x: i32, y: i32) -> u8 {
+pub(crate) fn ink_level(pm: &Pixmap, x: i32, y: i32) -> u8 {
     if x < 0 || y < 0 || x >= pm.width() as i32 || y >= pm.height() as i32 {
         return 255; // off-canvas = the paper
     }
@@ -46,7 +46,7 @@ fn ink_level(pm: &Pixmap, x: i32, y: i32) -> u8 {
 /// cover seams of any slope: a shallow seam is left at ±6, a steep one at
 /// ±2. An AA edge always has the paper within the probe on ONE side —
 /// only a two-paint seam or an unpainted wedge is straddled by ink.
-fn interior_seam_pixels(pm: &Pixmap) -> Vec<(u32, u32, u8)> {
+pub(crate) fn interior_seam_pixels(pm: &Pixmap) -> Vec<(u32, u32, u8)> {
     let w = pm.width() as i32;
     let h = pm.height() as i32;
     let axes = [(2, 0i32), (0, 2), (4, 0), (0, 4), (6, 0), (0, 6)];

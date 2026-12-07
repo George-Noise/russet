@@ -20,6 +20,7 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-07 | the mode-churn fix round on a recycled sandbox: the delivery artifacts had carried 175 pure-mode hunks (the clone came up +x everywhere) and the owner's git reported every file modified with unchanged content; deliver.sh gained the mode normalization + three guards; the sandbox recycle ALSO reset the worktree mid-round — the V103 edits replayed from the session history, the toolchain reinstalled in-session, the full gate (cold lane) | verify.sh ≈4 min (cold gates lane after the recycle) | observed from the gate output ≈ |
 | 2026-12-07 | the stubby-dash round: cap half-disks + the stubby pin; the full gate | verify.sh **43 s** | observed from the gate output ≈ |
 | 2026-12-07 | the Bezier speed round: the fold + extension-bisector silhouette, the fill-cost probes (1-rect bbox base 4.6 ms, ~50 us per subpath), the reversed-chord fix; the full gate | verify.sh **42 s** | observed from the gate output ≈ |
 | 2026-12-07 | the one-cap speed round on a recycled sandbox: rustup + the pinned 1.99.1 toolchain in-session (sandbox_check --warm), the sprite diagnostics and the winding-combination probe, the full gate | verify.sh **41 s** | observed from the gate output ≈ |

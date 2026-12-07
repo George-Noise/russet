@@ -165,8 +165,21 @@ pub struct App {
     /// 2026-12-05): the commit's own rasterizer draws the pending stroke
     /// into an off-layer scratch each frame and the overlay uploads it
     /// here — the preview cannot differ from the commit. Starts 1×1
-    /// transparent; resized by the upload every preview frame.
+    /// transparent; resized by the upload every preview frame. Now the
+    /// multi-calque preview's LIVE TAIL only (owner request 2026-12-07).
     preview_stroke_tex: egui::TextureHandle,
+    /// The multi-calque preview's FROZEN layer textures (owner request
+    /// 2026-12-07): the pending line's stable prefix (and, while a middle
+    /// node/handle is grabbed, its suffix) as canvas-resolution caches —
+    /// rendered once per click / grab start, drawn every frame without a
+    /// re-render. Starts 1×1 transparent.
+    preview_prefix_tex: egui::TextureHandle,
+    preview_suffix_tex: egui::TextureHandle,
+    /// The frozen layers' plan state ([`preview::LineLayers`]): the split
+    /// plan, the junction specs and the cached rects. `None` = no pending
+    /// polyline, the split doesn't apply (translucent ink, a collapsed
+    /// tail), or the plan moved and the next frame rebuilds.
+    line_layers: Option<preview::LineLayers>,
     tools: ToolState,
     /// The tool active on the previous frame: switching it cancels any
     /// pending preview gesture or text entry (see `draw_canvas`).
@@ -492,6 +505,16 @@ impl App {
             wrap_mode: egui::TextureWrapMode::Repeat,
             mipmap_mode: None,
         };
+        let preview_prefix_tex = ctx.load_texture(
+            "preview-frozen-prefix",
+            egui::ColorImage::new([1, 1], vec![egui::Color32::TRANSPARENT]),
+            checker_options,
+        );
+        let preview_suffix_tex = ctx.load_texture(
+            "preview-frozen-suffix",
+            egui::ColorImage::new([1, 1], vec![egui::Color32::TRANSPARENT]),
+            checker_options,
+        );
         let checker_tex = ctx.load_texture("checker", checker, checker_options);
         let preview_stroke_tex = ctx.load_texture(
             "preview-stroke",
@@ -505,6 +528,9 @@ impl App {
             canvas_tex,
             checker_tex,
             preview_stroke_tex,
+            preview_prefix_tex,
+            preview_suffix_tex,
+            line_layers: None,
             tools: ToolState::new(),
             last_tool: Tool::Pencil,
             layers: LayerStack::new(width, height),

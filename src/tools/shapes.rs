@@ -18,8 +18,7 @@ use super::{
 use crate::selection::Mask;
 use eframe::egui::{Color32, Pos2};
 use tiny_skia::{
-    BlendMode, FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Stroke,
-    Transform,
+    BlendMode, FillRule, LineCap, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform,
 };
 
 /// An end's cap anchor: the ENDPOINT with its outward unit tangent (the
@@ -106,8 +105,11 @@ pub(crate) struct StrokeScratch {
 /// curve's derivative. A fully collapsed cubic (a duplicated anchor —
 /// double-click commits drop it, but the chain may still carry one) adds
 /// no points; a point-shaped cubic with far handles still draws.
+/// `pub(crate)`: the multi-calque preview flattens its PARTIAL anchor
+/// windows through the same sampler, so a layer's chain starts and ends
+/// on its window's anchors exactly like the whole chain does.
 const BEZIER_FLATTEN_CHORD: f32 = 4.0;
-fn flatten_bezier(anchors: &[BezierAnchor]) -> Option<Vec<Pos2>> {
+pub(crate) fn flatten_bezier(anchors: &[BezierAnchor]) -> Option<Vec<Pos2>> {
     let (&first, rest) = anchors.split_first()?;
     let mut pts = Vec::with_capacity(rest.len() * 33 + 1);
     pts.push(first.pos);
@@ -141,20 +143,45 @@ fn flatten_bezier(anchors: &[BezierAnchor]) -> Option<Vec<Pos2>> {
     Some(pts)
 }
 
-/// The OPEN-path stroke painter shared by the polyline and the Bezier
-/// commits (direct layer, masked scratch and preview scratch alike):
-/// round JOINS (owner request 2026-12-05 — "smooth at the corners", the
-/// miter spikes are gone) and the per-END caps ([`LineCaps`]).
+/// The junction end of a PARTIAL open chain (the multi-calque line
+/// preview's frozen-prefix / tail / suffix split, owner request
+/// 2026-12-07): the chain butts at the shared anchor and the OTHER side's
+/// sample-step direction there is all this side needs to extend its body
+/// across the joint. Both sides of a junction receive the SAME pair of
+/// steps (each passes its own to the other), so both compute the same
+/// turn angle and their extensions meet on the same bisector; exactly
+/// ONE side (`disk_mine` — the static one) draws the junction's full
+/// disk, which keeps the split union gap-free at ANY turn angle even
+/// where the extensions stop.
+#[derive(Clone, Copy)]
+pub(crate) struct Junction {
+    /// The other side's forward sample-step at the shared anchor: for an
+    /// `open_end` junction the step LEAVING it (the neighbor continues
+    /// forward), for an `open_start` junction the step ARRIVING at it.
+    pub step: eframe::egui::Vec2,
+    /// This side draws the junction disk (the full half-width circle at
+    /// the shared anchor).
+    pub disk_mine: bool,
+}
+
+/// The open-path stroke painter shared by the polyline and the Bezier
+/// commits (direct layer, masked scratch and preview scratch alike) and
+/// by the multi-calque preview's partial chains: antialiased, round JOINS
+/// (owner request 2026-12-05 — "smooth at the corners", the miter spikes
+/// are gone) and the per-END caps ([`LineCaps`]).
 ///
-/// Both caps on = one `LineCap::Round` stroke; both off = one
-/// `LineCap::Butt` stroke — the trivial single-paint looks. ONE cap = ONE
-/// `FillRule::Winding` fill of the stroke's own SILHOUETTE
-/// (`open_silhouette_path`): the chain's stroke is EXACTLY the union of
-/// the segments' half-width rectangles (their ends are the butt cuts) and
-/// half-width disks (the round joins at the inner vertices, the cap disk
-/// at the rounded end), and winding merges the overlaps into one
-/// coverage — the cap disk and the butt plane ADD UP (a pixel straddling
-/// the plane reads c1 + c2 = 1), so the owner's two reports of
+/// EVERY caps combination paints as ONE `FillRule::Winding` fill of the
+/// stroke's own SILHOUETTE ([`open_silhouette_path`]) — one kitchen for
+/// cap and no-cap alike (owner request 2026-12-07, "нужно рисовать без
+/// Cap и с Cap в одном месте, чтобы меньше плодить разного кода"): the
+/// library stroker lane is gone entirely (it could not do per-END caps,
+/// and it folds on tight curvature — the small-shape hole of 2026-12-06
+/// was its work). The chain's stroke is EXACTLY the union of the
+/// segments' half-width rectangles (their ends are the butt cuts) and
+/// half-width disks (the round joins at the inner vertices, the cap
+/// half-disks at the rounded ends), and winding merges the overlaps into
+/// one coverage — the cap disk and the butt plane ADD UP (a pixel
+/// straddling the plane reads c1 + c2 = 1), so the owner's two reports of
 /// 2026-12-06 stay fixed: no single-cap wedge, no returning-segment cut
 /// (a butt cut only trims the path's own end, and no clip masks exist),
 /// a translucent color still blends exactly once. The paint runs
@@ -165,6 +192,7 @@ fn flatten_bezier(anchors: &[BezierAnchor]) -> Option<Vec<Pos2>> {
 /// no intermediate buffer at all. The Bezier stays FLATTENED first
 /// (`flatten_bezier`): the chain is what both the stroke and the
 /// silhouette derive from, so the planes coincide by construction.
+#[allow(clippy::too_many_arguments)] // the chain's flat paint spec (junction pair + caps + ink)
 fn paint_open_stroke(
     pm: &mut Pixmap,
     ts: Transform,
@@ -172,31 +200,15 @@ fn paint_open_stroke(
     width: f32,
     color: Color32,
     caps: LineCaps,
+    open_start: Option<Junction>,
+    open_end: Option<Junction>,
 ) {
     let [r, g, b, a] = color.to_srgba_unmultiplied();
     let mut paint = Paint::default();
     paint.set_color_rgba8(r, g, b, a);
     paint.anti_alias = true;
 
-    let both = caps.start && caps.end;
-    let neither = !caps.start && !caps.end;
-    if both || neither {
-        // The trivial looks: one stroke, no silhouette work.
-        let Some(path) = chain_path(points) else {
-            return;
-        };
-        let stroke = Stroke {
-            width,
-            line_cap: if both { LineCap::Round } else { LineCap::Butt },
-            line_join: LineJoin::Round,
-            ..Default::default()
-        };
-        pm.stroke_path(&path, &paint, &stroke, ts, None);
-        return;
-    }
-
-    // ONE cap: the whole shape is ONE fill of the silhouette.
-    let Some(path) = open_silhouette_path(points, caps, width) else {
+    let Some(path) = open_silhouette_path(points, caps, width, open_start, open_end) else {
         return;
     };
     pm.fill_path(&path, &paint, FillRule::Winding, ts, None);
@@ -236,14 +248,35 @@ fn paint_open_stroke(
 /// rectangle end exactly at the endpoint, ⊥ its chord), and a steep
 /// joint's disk may reach over an uncapped plane exactly as the stroker's
 /// round JOIN would — that overhang is the body's own join, not a cap.
-fn open_silhouette_path(points: &[Pos2], caps: LineCaps, width: f32) -> Option<Path> {
-    const KINK_ANGLE: f32 = 0.4363; // 25 degrees
+fn open_silhouette_path(
+    points: &[Pos2],
+    caps: LineCaps,
+    width: f32,
+    open_start: Option<Junction>,
+    open_end: Option<Junction>,
+) -> Option<Path> {
     const JOINT_ANGLE: f32 = 0.2094; // 12 degrees
     let radius = width * 0.5;
     let n = points.len();
     if n < 2 {
         return None;
     }
+
+    // The junction ends (the multi-calque preview's partial chains): the
+    // extension the junction's smooth turn needs, computed ONCE — both
+    // sides of a junction derive it from the SAME fixed step pair, so
+    // their extensions meet on the same bisector exactly as the fold's
+    // own group-boundary extensions do. ZERO at a kink-steep turn (the
+    // junction disk covers that wedge) and at a real line end (the butt
+    // cut stays exact).
+    let first_step = points[1] - points[0];
+    let last_step = points[n - 1] - points[n - 2];
+    let start_ext = open_start
+        .map(|j| junction_ext(j.step, first_step, radius))
+        .unwrap_or(0.0);
+    let end_ext = open_end
+        .map(|j| junction_ext(last_step, j.step, radius))
+        .unwrap_or(0.0);
 
     // Fold the samples into chords: group [i, j] is valid while its sag
     // (the max deviation of the group's inner samples from the group's
@@ -317,8 +350,13 @@ fn open_silhouette_path(points: &[Pos2], caps: LineCaps, width: f32) -> Option<P
         // end's disk paints over it anyway).
         let prev_ext = |k: usize| -> f32 {
             // the turn INTO group g at its start point (between the
-            // previous group's chord and this one's)
-            if g == 0 || kink[groups[g - 1].1] {
+            // previous group's chord and this one's); the chain's own
+            // start extends only for a junction (the neighbor's body
+            // continues there) — a real end stays a butt cut
+            if g == 0 {
+                return start_ext;
+            }
+            if kink[groups[g - 1].1] {
                 return 0.0;
             }
             let (d0, d1) = (points[k] - points[groups[g - 1].0], d);
@@ -329,8 +367,13 @@ fn open_silhouette_path(points: &[Pos2], caps: LineCaps, width: f32) -> Option<P
             let cos = (d0.dot(d1) / (l0 * l1)).clamp(-1.0, 1.0);
             radius * (cos.acos() / 2.0).tan() + 0.25
         };
-        let da = if i == 0 { 0.0 } else { prev_ext(i) };
-        let db = if j == n - 1 || (g + 1 < groups.len() && kink[j]) {
+        let da = if i == 0 { start_ext } else { prev_ext(i) };
+        let db = if j == n - 1 {
+            // the chain's own end: a junction extends it, a real end
+            // keeps its exact butt cut (a capped end's half-disk paints
+            // over it anyway)
+            end_ext
+        } else if g + 1 < groups.len() && kink[j] {
             0.0
         } else {
             // the turn OUT of group g at its end point — BOTH chords read
@@ -361,17 +404,35 @@ fn open_silhouette_path(points: &[Pos2], caps: LineCaps, width: f32) -> Option<P
             push_disk(&mut builder, points[k], radius);
         }
     }
+    // The junction disks (the multi-calque preview's split chains): ONE
+    // full half-width disk at a junction anchor, drawn by the static side
+    // (`disk_mine`) — the union of the two butt-cut strips and the disk
+    // is the true round join at ANY turn angle, so the split preview
+    // never opens a gap where the whole-chain stroke is continuous (the
+    // extensions above bridge the SMOOTH turns; the disk bridges the
+    // rest). It also stands in for a static side that rendered nothing
+    // (a fully collapsed sub-chain): its body is no strips, only disks,
+    // and they all sit on the shared anchor.
+    if open_start.is_some_and(|j| j.disk_mine) {
+        push_disk(&mut builder, points[0], radius);
+    }
+    if open_end.is_some_and(|j| j.disk_mine) {
+        push_disk(&mut builder, points[n - 1], radius);
+    }
     // The cap HALF-disks: a semicircle bulging outward past the end's cap
     // plane, closed by the chord ON the plane — the plane coincides with
     // the body's own butt cut there, and one fill sums the plane coverage
-    // to one. The outward direction is the chord of the END group (the
-    // same plane the body's rectangle ends on — by construction, not by
-    // coincidence). A FULL disk painted the near half too: harmless on a
-    // body longer than the radius (the body covered it), but on a dash
-    // SHORTER than the half-width the far half reached over the OPPOSITE
-    // uncapped plane and painted a round bulge past the flat cut — the
-    // "something crooked" of the owner's stubby-dash report 2026-12-07.
-    if caps.start {
+    // to one. A JUNCTION end carries no cap (the cap belongs to the real
+    // line end, which lives on the other side of the junction or at the
+    // whole chain's far end). The outward direction is the chord of the
+    // END group (the same plane the body's rectangle ends on — by
+    // construction, not by coincidence). A FULL disk painted the near
+    // half too: harmless on a body longer than the radius (the body
+    // covered it), but on a dash SHORTER than the half-width the far half
+    // reached over the OPPOSITE uncapped plane and painted a round bulge
+    // past the flat cut — the "something crooked" of the owner's
+    // stubby-dash report 2026-12-07.
+    if caps.start && open_start.is_none() {
         let &first = points.first()?;
         push_cap_disk(
             &mut builder,
@@ -380,7 +441,7 @@ fn open_silhouette_path(points: &[Pos2], caps: LineCaps, width: f32) -> Option<P
             cap_outward(&groups, 0, points, -1.0),
         );
     }
-    if caps.end {
+    if caps.end && open_end.is_none() {
         let &last = points.last()?;
         push_cap_disk(
             &mut builder,
@@ -412,13 +473,65 @@ fn cap_outward(
     eframe::egui::vec2(outward.x, outward.y)
 }
 
-/// The cap as a HALF-disk: 12 chords over the semicircle (the chord sag
-/// stays ~r/230, ~0.13 px at width 30), wound the same direction as the
-/// rectangles (`push_disk`'s decreasing-angle convention — the flat chord
-/// closes the subpath), bulging outward past the cap plane.
+/// The junction's bisector extension (the same math the fold's smooth
+/// group boundaries use): the distance at which this side's outer edge
+/// meets the OTHER side's on the junction's bisector. The pair
+/// `(arriving, leaving)` is the two fixed sample-steps at the shared
+/// anchor in their own chains' forward directions; ZERO at a turn
+/// steeper than [`KINK_ANGLE`] (the junction disk covers that wedge) or
+/// a collapsed step (a coincident run: the neighbor has no body there,
+/// only its disk). The proportional extra margin covers the gap the
+/// fold's own chord steering can leave: a group's chord may point up to
+/// its sag budget (~2.2° at a fully-loaded chord) away from the fixed
+/// step this math reads, and an under-closed wedge is the one artifact
+/// this scheme must never show.
+fn junction_ext(arriving: eframe::egui::Vec2, leaving: eframe::egui::Vec2, radius: f32) -> f32 {
+    let (l0, l1) = (arriving.length(), leaving.length());
+    if l0 < 1e-6 || l1 < 1e-6 {
+        return 0.0;
+    }
+    let cos = (arriving.dot(leaving) / (l0 * l1)).clamp(-1.0, 1.0);
+    if cos.acos() > KINK_ANGLE {
+        0.0
+    } else {
+        radius * (cos.acos() / 2.0).tan() + radius * 0.08 + 0.25
+    }
+}
+
+/// The chord count of a sampled disk so the chord sag stays under
+/// [`DISK_CHORD_SAG`] px at ANY radius — the owner's angularity report
+/// 2026-12-07 ("ненастоящий круг... выглядит угловато"): the fixed chord
+/// counts went visibly polygonal once a manually-typed size passed 100
+/// (the width clamps at [`MAX_STROKE_SIZE`], so the radius is unbounded
+/// in practice). A chord subtending Δ sags `r·(1−cos(Δ/2))`; a full
+/// disk's chords subtend τ/steps, a half-disk's π/steps. The floor keeps
+/// tiny disks smooth for free (their sag is sub-hundredth px anyway);
+/// the 512 ceiling keeps even the hugest radius's sag at ~0.1 px.
+const DISK_CHORD_SAG: f32 = 0.1;
+fn disk_steps(radius: f32, half: bool) -> usize {
+    let arc = if half {
+        std::f32::consts::PI
+    } else {
+        std::f32::consts::TAU
+    };
+    let d_angle = 2.0 * (1.0 - DISK_CHORD_SAG / radius.max(DISK_CHORD_SAG)).acos();
+    ((arc / d_angle).ceil() as usize).clamp(10, 512)
+}
+
+/// Test accessor for the disk sampler's chord-count rule (the parity
+/// tests pin the sag contract against radii up to the width clamp).
+#[cfg(test)]
+pub(crate) fn disk_steps_for_test(radius: f32, half: bool) -> usize {
+    disk_steps(radius, half)
+}
+
+/// The cap as a HALF-disk (the chord count follows the radius —
+/// [`disk_steps`]), wound the same direction as the rectangles
+/// (`push_disk`'s decreasing-angle convention — the flat chord closes the
+/// subpath), bulging outward past the cap plane.
 fn push_cap_disk(builder: &mut PathBuilder, at: Pos2, radius: f32, outward: eframe::egui::Vec2) {
     let angle = outward.y.atan2(outward.x);
-    let steps = 12;
+    let steps = disk_steps(radius, true);
     let start = angle + std::f32::consts::FRAC_PI_2;
     let end = angle - std::f32::consts::FRAC_PI_2;
     for i in 0..=steps {
@@ -440,6 +553,11 @@ fn push_cap_disk(builder: &mut PathBuilder, at: Pos2, radius: f32, outward: efra
 /// edge.
 const MAX_CHORD_SAG: f32 = 0.15;
 
+/// The kink threshold: a per-SAMPLE turn steeper than this (25 degrees)
+/// is a real kink — a polyline vertex or a handle-driven cusp — and gets
+/// its own round-join disk instead of the rectangles' bisector extension.
+const KINK_ANGLE: f32 = 0.4363;
+
 /// A full disk as a sampled closed subpath, wound the SAME direction as
 /// the segments' rectangles (the rectangles run `a+perp → b+perp →
 /// b−perp → a−perp` — a NEGATIVE shoelace in screen space — so the disk
@@ -449,10 +567,11 @@ const MAX_CHORD_SAG: f32 = 0.15;
 /// it on the horizontal one-cap line; the four-combination probe pinned
 /// rect-as-is + decreasing-angle disks as the only hole-free pairing).
 fn push_disk(builder: &mut PathBuilder, at: Pos2, radius: f32) {
-    // 24 chords: the chord sag stays ~r/230 (~0.13 px at width 30) —
-    // under the antialias half-tone, indistinguishable from the stroker's
-    // own arc; each disk is 50 path nodes, and disks are priced per node.
-    let steps = 24;
+    // The chord count follows the radius ([`disk_steps`]) — the sag stays
+    // under [`DISK_CHORD_SAG`] px at any size, so a join or a junction
+    // disk reads as a true circle even at a manually-typed width in the
+    // hundreds.
+    let steps = disk_steps(radius, false);
     for i in 0..=steps {
         let t = 2.0 * std::f32::consts::PI * (steps - i) as f32 / steps as f32;
         let px = at.x + t.cos() * radius;
@@ -532,21 +651,44 @@ pub fn rasterize_polyline(
     let mut pts = points.to_vec();
     nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
     paint_clipped(pixmap, dirty, clip, false, |pm, ts, _| {
-        paint_open_stroke(pm, ts, &pts, width, color, caps);
+        paint_open_stroke(pm, ts, &pts, width, color, caps, None, None);
     })
 }
 
-/// The point chain's stroke path: straight segments through the points —
-/// the SAME chain the cap tangents are derived from (`outward_*`), which
-/// is the whole point of the caps scheme (the two cut planes must agree).
-fn chain_path(points: &[Pos2]) -> Option<Path> {
-    let (&first, rest) = points.split_first()?;
-    let mut builder = PathBuilder::new();
-    builder.move_to(first.x, first.y);
-    for p in rest {
-        builder.line_to(p.x, p.y);
+/// Rasterizes a PARTIAL open chain into a fresh canvas-clipped bitmap
+/// positioned at its own dirty rect — the multi-calque line preview's
+/// layer builder (frozen prefix / tail / suffix, owner request
+/// 2026-12-07). The same painter the commit runs, with the chain's two
+/// junction ends carrying their [`Junction`] specs; a junction end never
+/// carries a cap. A chain whose extent collapses draws NOTHING (the
+/// caller falls back to the whole-chain scratch, whose degenerate branch
+/// owns the dot).
+#[allow(clippy::too_many_arguments)] // the chain's flat paint spec (junction pair + caps + ink)
+pub(crate) fn open_chain_scratch(
+    points: &[Pos2],
+    width: f32,
+    color: Color32,
+    caps: LineCaps,
+    canvas: (u32, u32),
+    clip: Option<&Mask>,
+    open_start: Option<Junction>,
+    open_end: Option<Junction>,
+) -> Option<StrokeScratch> {
+    let width = width.clamp(1.0, MAX_STROKE_SIZE);
+    let (min_x, min_y, max_x, max_y) = extent_of(points.iter().copied())?;
+    if degenerate(min_x, min_y, max_x, max_y) {
+        return None;
     }
-    builder.finish()
+    let dirty = padded_rect(min_x, min_y, max_x, max_y, width, canvas.0, canvas.1)?;
+    let mut pts = points.to_vec();
+    nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
+    build_stroke_scratch(dirty, |pm, ts| {
+        paint_open_stroke(pm, ts, &pts, width, color, caps, open_start, open_end);
+    })
+    .map(|mut s| {
+        mask_scratch(&mut s.pm, s.x, s.y, clip);
+        s
+    })
 }
 
 /// Nudges the chain's FINAL point by a subpixel epsilon when the chain is
@@ -599,7 +741,7 @@ pub fn rasterize_bezier(
 
     nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
     paint_clipped(pixmap, dirty, clip, false, |pm, ts, _| {
-        paint_open_stroke(pm, ts, &pts, width, color, caps);
+        paint_open_stroke(pm, ts, &pts, width, color, caps, None, None);
     })
 }
 
@@ -664,7 +806,7 @@ pub(crate) fn polyline_scratch(
         }
         let mut pts = points.to_vec();
         nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
-        paint_open_stroke(pm, ts, &pts, width, color, caps);
+        paint_open_stroke(pm, ts, &pts, width, color, caps, None, None);
     })
     .map(|mut s| {
         mask_scratch(&mut s.pm, s.x, s.y, clip);
@@ -695,7 +837,7 @@ pub(crate) fn bezier_scratch(
             return;
         }
         nudge_degenerate_chain(&mut pts, min_x, min_y, max_x, max_y);
-        paint_open_stroke(pm, ts, &pts, width, color, caps);
+        paint_open_stroke(pm, ts, &pts, width, color, caps, None, None);
     })
     .map(|mut s| {
         mask_scratch(&mut s.pm, s.x, s.y, clip);

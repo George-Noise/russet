@@ -21,7 +21,10 @@
 mod colors;
 mod commit;
 mod geometry;
+mod layers;
 mod overlay;
+
+pub(super) use layers::LineLayers;
 
 use geometry::{diameter_guides, diameter_rect, proportional_current};
 

@@ -9,9 +9,11 @@ mod smooth;
 pub use smooth::{PencilTrail, SmoothPiece, SmoothStroke, pencil_pixel, rasterize_smooth_pieces};
 mod shapes;
 
+#[cfg(test)]
+pub(crate) use shapes::disk_steps_for_test;
 pub(crate) use shapes::{
-    StrokeScratch, bezier_scratch, dirty_rect_for, polyline_scratch, rasterize_bezier,
-    rasterize_polyline, rasterize_shape, shape_scratch,
+    Junction, StrokeScratch, bezier_scratch, dirty_rect_for, flatten_bezier, open_chain_scratch,
+    polyline_scratch, rasterize_bezier, rasterize_polyline, rasterize_shape, shape_scratch,
 };
 mod wet;
 
@@ -588,4 +590,4 @@ fn bresenham_line(x0: i64, y0: i64, x1: i64, y1: i64, mut plot: impl FnMut(i64, 
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

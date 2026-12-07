@@ -18,10 +18,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, pos2};
 
 use super::{App, DragKind, Grab, PreviewState, diameter_guides, diameter_rect};
-use crate::tools::{
-    BezierAnchor, LineCaps, LineMode, ShapeOutline, StrokeScratch, bezier_scratch,
-    polyline_scratch, shape_scratch,
-};
+use crate::tools::{BezierAnchor, LineCaps, LineMode, ShapeOutline, StrokeScratch, shape_scratch};
 
 /// The gesture pieces a preview frame needs, cloned small so the &mut
 /// texture upload below never fights the state borrow.
@@ -29,6 +26,7 @@ struct LineSnapshot {
     points: Vec<BezierAnchor>,
     rubber: Option<Pos2>,
     pulling: bool,
+    grab: Option<Grab>,
     color: Color32,
     width: f32,
     mode: LineMode,
@@ -43,6 +41,21 @@ struct DragSnapshot {
     width: f32,
     outline_pos: ShapeOutline,
     diameter: bool,
+}
+
+/// The rubber-anchor visibility rule (owner request 2026-12-07): the
+/// presumed place of the NEXT node does not paint while an EXISTING node
+/// or handle is grabbed — it would sit on the pointer and hide the
+/// dragged piece ("он мешает видеть перетаскиваемое"). A fresh Bezier
+/// pull keeps the pre-existing suppression (the pulled handles already
+/// curve; a straight rubber would show a segment that never commits).
+/// Pure — the layers tests pin it.
+pub(super) fn rubber_paints(mode: LineMode, pulling: bool, grab: Option<Grab>) -> bool {
+    (mode == LineMode::Curve || !pulling)
+        && !matches!(
+            grab,
+            Some(Grab::Vertex(_)) | Some(Grab::HandleOut(_)) | Some(Grab::HandleIn(_))
+        )
 }
 
 impl App {
@@ -92,6 +105,7 @@ impl App {
                 points: points.clone(),
                 rubber: *rubber,
                 pulling: matches!(drag, Some(Grab::NewPull(_))),
+                grab: *drag,
                 color: *color,
                 width: *width,
                 mode: *mode,
@@ -109,6 +123,7 @@ impl App {
                 points: vec![BezierAnchor::plain(*start), BezierAnchor::plain(*current)],
                 rubber: None,
                 pulling: false,
+                grab: None,
                 // The straight line always carries an outline color (the
                 // state's own invariant); no color = no preview.
                 color: c,
@@ -142,41 +157,32 @@ impl App {
         };
 
         if let Some(line) = line {
-            // The raster preview (owner request 2026-12-05) — the
-            // polyline strokes its point chain plus the rubber anchor;
-            // the Bezier strokes its cubic chain (the rubber joins the
-            // preview as the plain corner anchor a click would place —
-            // EXCEPT while a fresh pull is in flight, when the last
-            // anchor's own handles already curve and a straight rubber
-            // would show a segment that never commits).
-            let mut anchors = line.points.clone();
-            if let Some(r) = line.rubber
-                && (line.mode == LineMode::Curve || !line.pulling)
-            {
-                anchors.push(BezierAnchor::plain(r));
-            }
-            if !anchors.is_empty() {
-                let canvas = (self.canvas.width, self.canvas.height);
+            // The rubber joins the paint only by the visibility rule (the
+            // owner's 2026-12-07 grab suppression + the fresh-pull rule).
+            let rubber_paints_pos = line
+                .rubber
+                .filter(|_| rubber_paints(line.mode, line.pulling, line.grab));
+            if !line.points.is_empty() {
                 let clip = self.selection_clip();
-                let scratch = match line.mode {
-                    LineMode::Curve | LineMode::Straight => polyline_scratch(
-                        &anchors.iter().map(|a| a.pos).collect::<Vec<_>>(),
-                        line.width,
-                        line.color,
-                        line.caps,
-                        canvas,
-                        clip.as_ref(),
-                    ),
-                    LineMode::Bezier => bezier_scratch(
-                        &anchors,
-                        line.width,
-                        line.color,
-                        line.caps,
-                        canvas,
-                        clip.as_ref(),
-                    ),
-                };
-                self.paint_stroke_preview(&painter, canvas_rect, scratch);
+                // The multi-calque preview (owner request 2026-12-07):
+                // the frozen prefix/suffix layers + the live tail — the
+                // commit's own painter everywhere, the whole-chain scratch
+                // where the split doesn't apply (the layers module owns
+                // the fallbacks).
+                self.draw_line_preview(
+                    &painter,
+                    canvas_rect,
+                    &line.points,
+                    rubber_paints_pos,
+                    line.grab,
+                    line.color,
+                    line.width,
+                    line.mode,
+                    line.caps,
+                    clip,
+                );
+            } else {
+                self.line_layers = None;
             }
             // The grab affordances on top: white anchor dots, and for the
             // Bezier the handle guides with their smaller dots.
@@ -254,6 +260,10 @@ impl App {
                     guide_color,
                 ));
             }
+        } else {
+            // No line gesture pending: the frozen layers belong to it
+            // alone — drop them (a shape drag or idle frame).
+            self.line_layers = None;
         }
     }
 
@@ -261,8 +271,9 @@ impl App {
     /// (owner request 2026-12-05) at the canvas position — the same
     /// canvas→screen mapping the canvas texture itself uses, so the
     /// preview lands exactly where the commit will. `None` (nothing to
-    /// draw — e.g. a both-caps-off dot) draws nothing.
-    fn paint_stroke_preview(
+    /// draw — e.g. a both-caps-off dot) draws nothing. `pub(super)`: the
+    /// multi-calque preview's tail rides the same upload.
+    pub(super) fn paint_stroke_preview(
         &mut self,
         painter: &egui::Painter,
         canvas_rect: Rect,
