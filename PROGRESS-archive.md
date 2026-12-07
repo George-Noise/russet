@@ -1,5 +1,37 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-06 — `Feat:` the history tree says WHICH line drew it — the drawn mode's icon per Line row (owner request)
+
+- **What:** the owner's follow-up to the Line rework: the history tree's line rows all
+  showed one generic line emblem — a Straight drag, a Curve polyline and a Bezier were
+  indistinguishable. The fix mirrors the Shape-kind payload (2026-12-03): the node's
+  kind carries the drawn mode (`ActionKind::Line(LineMode)`), `label()` splits to
+  line/curve/bezier (the same words the Tool Log's write-time entries push), and the
+  row draws the Line panel's MODE-BUTTON mark from the tree atlas's new line trio —
+  the SAME pictures the panel's mode buttons draw (`tree_line_preview` maps the mode
+  to the panel icon, `ensure` rasterizes them at `TREE_ICON_PT`), so a row's mark is
+  the button the user drew with.
+- **Files:** `src/history_tree.rs` (the payload + the label split),
+  `src/app/tree_window/paint.rs` (`RowIcon::Line`, the `row_icon` arm, the draw-site
+  arm), `src/app/tool_icons.rs` (`TREE_LINE_ICONS`, `tree_line_preview`,
+  `tree_line_texture_id`, the Atlas field + the ensure pass),
+  `src/app/preview/commit.rs` (the two write sites carry the mode),
+  `src/app/tree_window/paint/tests.rs` (ALL_KINDS 12→14, ICON_KINDS 8→10 with the
+  three line rows), `src/app/tool_icons/tests/atlas.rs` (the trio test: distinct
+  textures / row size / ink; the upload-count pins 41→44 and 40→43, the unique-ids
+  chain + `TREE_LINE_ICONS`), `src/app/preview/tests.rs` (the write-side pin: a
+  straight drag and both polyline modes land their mode on the node), `SPEC.md`
+  (§3.6's icon law gains the line-mode sentence), `TIMING.md`,
+  `DEBTS-verification.md` (V97), this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 35 s (460 tests on the
+  `--features mcp` lane, 447 on the default lane, 1 ignored — was 458/445). wasm check
+  green (42.7 s).
+- **Owner-checks:** V97 born (the click-through: the three marks differ and match the
+  panel's mode buttons).
+- **Commit title:** `Feat: the history tree's line rows draw their drawn mode's icon — straight / curve / Bezier marks`
+
+
+
 ### 2026-12-06 — `Fix:` the shape preview joins the commit's own raster — the size-100 ellipse's bowtie spikes gone (owner report)
 
 - **What:** the owner's screenshots showed the ELLIPSE PREVIEW (size 100) sprouting bowtie

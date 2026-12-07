@@ -257,3 +257,155 @@ fn the_uncapped_end_stays_a_butt_cut() {
         "the capped end protrudes past its endpoint"
     );
 }
+
+/// Pixels the both-caps stroke paints but a partial-caps variant LOSES,
+/// farther than the cap radius from every end: the only legal losses are
+/// the caps' own half-disks around the endpoints — anything beyond that
+/// zone is the BODY the caps must never eat (the owner's loop report:
+/// "отключение Cap обрезает и то что не следовало бы" — a kinked line's
+/// returning segment used to be cut by the opposite end's plane).
+fn eaten_body_pixels(
+    base: &Pixmap,
+    variant: &Pixmap,
+    ends: &[eframe::egui::Pos2],
+    keep_zone: f32,
+) -> Vec<(u32, u32)> {
+    let mut eaten = Vec::new();
+    for y in 0..base.height() {
+        for x in 0..base.width() {
+            if ink_level(base, x as i32, y as i32) <= 30
+                && ink_level(variant, x as i32, y as i32) >= 225
+                && ends
+                    .iter()
+                    .all(|e| ((x as f32 - e.x).hypot(y as f32 - e.y)) > keep_zone)
+            {
+                eaten.push((x, y));
+            }
+        }
+    }
+    eaten
+}
+
+/// The partial-caps variants only trim the ends themselves: the body the
+/// both-caps stroke paints survives on every variant, INCLUDING a kinked
+/// polyline whose second segment returns (its far part lies "behind" the
+/// flat end's cut plane — the clip attempt ate it, the butt scheme
+/// cannot) and the owner's screenshot kink.
+#[test]
+fn the_caps_never_eat_the_body() {
+    let width = 30.0_f32;
+    let keep_zone = width * 0.5 + 2.0;
+    let cap_variants = [
+        (
+            LineCaps {
+                start: false,
+                end: true,
+            },
+            "end-only",
+        ),
+        (
+            LineCaps {
+                start: true,
+                end: false,
+            },
+            "start-only",
+        ),
+        (
+            LineCaps {
+                start: false,
+                end: false,
+            },
+            "both-off",
+        ),
+    ];
+    // (name, the polyline's points, the two ENDPOINTS)
+    let poly_cases: [(&str, Vec<eframe::egui::Pos2>, Vec<eframe::egui::Pos2>); 2] = [
+        (
+            "polyline_return",
+            vec![pos2(30.0, 30.0), pos2(170.0, 30.0), pos2(100.0, 90.0)],
+            vec![pos2(30.0, 30.0), pos2(100.0, 90.0)],
+        ),
+        (
+            "polyline_owners_kink",
+            vec![pos2(40.0, 30.0), pos2(180.0, 70.0), pos2(90.0, 110.0)],
+            vec![pos2(40.0, 30.0), pos2(90.0, 110.0)],
+        ),
+    ];
+    for (name, points, ends) in &poly_cases {
+        let mut base = white(210, 140);
+        rasterize_polyline(
+            &mut base,
+            points,
+            width,
+            Color32::BLACK,
+            LineCaps {
+                start: true,
+                end: true,
+            },
+            None,
+        )
+        .expect("paints");
+        for (caps, what) in &cap_variants {
+            let mut var = white(210, 140);
+            rasterize_polyline(&mut var, points, width, Color32::BLACK, *caps, None)
+                .expect("paints");
+            let eaten = eaten_body_pixels(&base, &var, ends, keep_zone);
+            assert!(
+                eaten.is_empty(),
+                "{name} [{what}]: the caps ate the body at {eaten:?}"
+            );
+        }
+    }
+    // The Bezier twins: the curved chain (the single-cap wedge's
+    // geometry) and a chain whose second cubic RETURNS (a handle pulls
+    // the end back across the curve's own body).
+    let bezier_cases: [(&str, Vec<BezierAnchor>); 2] = [
+        ("bezier_curved", curved_bezier()),
+        (
+            "bezier_return",
+            vec![
+                BezierAnchor {
+                    pos: pos2(30.0, 40.0),
+                    handle_in: None,
+                    handle_out: Some(pos2(90.0, 30.0)),
+                },
+                BezierAnchor {
+                    pos: pos2(150.0, 60.0),
+                    handle_in: Some(pos2(110.0, 70.0)),
+                    handle_out: Some(pos2(190.0, 80.0)),
+                },
+                BezierAnchor {
+                    pos: pos2(90.0, 110.0),
+                    handle_in: Some(pos2(60.0, 80.0)),
+                    handle_out: None,
+                },
+            ],
+        ),
+    ];
+    for (name, anchors) in &bezier_cases {
+        let ends = vec![anchors[0].pos, anchors.last().expect("non-empty").pos];
+        let mut base = white(210, 140);
+        rasterize_bezier(
+            &mut base,
+            anchors,
+            width,
+            Color32::BLACK,
+            LineCaps {
+                start: true,
+                end: true,
+            },
+            None,
+        )
+        .expect("paints");
+        for (caps, what) in &cap_variants {
+            let mut var = white(210, 140);
+            rasterize_bezier(&mut var, anchors, width, Color32::BLACK, *caps, None)
+                .expect("paints");
+            let eaten = eaten_body_pixels(&base, &var, &ends, keep_zone);
+            assert!(
+                eaten.is_empty(),
+                "{name} [{what}]: the caps ate the body at {eaten:?}"
+            );
+        }
+    }
+}
