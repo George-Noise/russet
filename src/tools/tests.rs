@@ -2,6 +2,7 @@ use super::shapes::outline_stroke_bounds;
 use super::*;
 use eframe::egui::pos2;
 
+mod caps_seam;
 mod clip;
 mod noop;
 mod open_path;

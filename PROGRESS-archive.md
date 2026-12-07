@@ -1,5 +1,41 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-06 — `Fix:` the shape preview joins the commit's own raster — the size-100 ellipse's bowtie spikes gone (owner report)
+
+- **What:** the owner's screenshots showed the ELLIPSE PREVIEW (size 100) sprouting bowtie
+  fans of dark spikes at the oval's two ends while the committed canvas stayed clean. The
+  old preview stroked a sampled oval with egui's feathered stroke: at width 100 the
+  stroke's SHRUNK outline inverts inside the tight curvature and the tessellation
+  self-intersects — the fans. The commit (tiny-skia's stroker) never spiked, so the
+  defect was preview-only. THE FIX (owner request 2026-12-05's mechanism, extended):
+  the Shape tool's preview now runs the COMMIT'S OWN RASTERIZER — `tools::shape_scratch`
+  (the fill-then-outline paint body extracted as `shapes.rs::paint_shape`, shared by the
+  commit and the scratch; the same canvas crop and selection mask) uploaded as the
+  overlay texture. Both kinds covered; the diameter-circle flag converts the corners
+  exactly like the commit's does; the diameter guides stay egui (measurement aids, not
+  paint). A headless egui-tessellation RED probe was abandoned (the 0.37 tessellate path
+  needs initialized font machinery in tests); the artifact is documented by the owner's
+  screenshots and the fix removes the egui stroke BY CONSTRUCTION — the durable pins are
+  the scratch==commit fidelity tests (both kinds × the three placements at width 100,
+  ≤ 2 rounding steps — the wide AA fringes double-round), the masked scratch and the
+  degenerate mirrors.
+- **Files:** `src/tools/shapes.rs` (`paint_shape` extraction, `shape_scratch`,
+  `shape_dirty_rect`), `src/tools.rs` (the re-export), `src/app/preview/overlay.rs`
+  (the Shape arm → the raster preview; the imports cleaned), `src/app/preview.rs`,
+  `src/tools/tests/open_path.rs` (+3 tests), `SPEC.md`, `TIMING.md`,
+  `DEBTS-verification.md`, this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 33 s (456 tests on the
+  `--features mcp` lane, 443 on the default lane, 1 ignored — was 453/440). wasm check
+  green. The ellipse at width 100 in the preview is now the commit's own raster — the
+  fans cannot recur, in ANY placement mode.
+- **Owner-checks:** V96 born — the shape-preview fidelity click-through
+  (DEBTS-verification.md). V95 + V93 closed this round (the owner's word + his own
+  folder fix); V94 and V84 rewritten as numbered step-by-step checklists (the owner
+  asked for clarity).
+- **Commit title:** `Fix: the shape preview runs the commit's own rasterizer — the size-100 ellipse's bowtie spikes gone`
+
+
+
 ### 2026-12-06 — `Feat:` the line rework — Bezier, pre-commit vertex editing, per-end caps, round joins, the preview = the commit's own raster (owner request)
 
 - **What:** the owner's line round, five asks in one pass. (1) VERTEX EDITING before the

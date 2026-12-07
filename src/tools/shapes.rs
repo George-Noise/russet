@@ -159,13 +159,28 @@ fn bezier_outward(anchors: &[BezierAnchor]) -> (Option<CapAnchor>, Option<CapAnc
 /// The OPEN-path stroke painter shared by the polyline and the Bezier
 /// commits (direct layer, masked scratch and preview scratch alike):
 /// round JOINS (owner request 2026-12-05 — "smooth at the corners", the
-/// miter spikes are gone) and the per-END caps ([`LineCaps`]). Both caps
-/// on = one `LineCap::Round` stroke (today's look); either/none = a
-/// `LineCap::Butt` stroke plus OUTWARD half-disk fills at the rounded
-/// ends — the cap region lies fully beyond the endpoint (the butt cut
-/// vacates exactly that half), so it never overlaps the stroke body and a
-/// translucent color stays single-blend. `start_dir`/`end_dir` are the
-/// outward unit tangents; a `None` direction leaves that end uncapped.
+/// miter spikes are gone) and the per-END caps ([`LineCaps`]). The whole
+/// shape is ONE `LineCap::Round` stroke; every end WITHOUT a cap is cut
+/// off by a half-plane CLIP mask sitting exactly on that end's cap plane
+/// (through the endpoint, ⊥ the outward tangent, the inner side kept) —
+/// so the flat cut survives and the rounded ends keep their caps.
+///
+/// One paint for the whole shape (owner report 2026-12-06: "когда выбран
+/// только один Cap то происходит какой-то белый зазор между Cap и
+/// линией"): the former scheme stroked with `LineCap::Butt` and filled an
+/// outward half-disk per rounded end — two paints whose cut planes only
+/// coincide for polylines (there the butt cut follows the last segment,
+/// the same direction the cap tangent uses). A Bezier's butt cut follows
+/// the FLATTENER's last chord, while the cap tangent follows the curve's
+/// END DERIVATIVE — the two planes meet at the endpoint but fan apart
+/// across the stroke width, and a wedge of unpainted canvas opened
+/// between the body and the cap (the owner's screenshots). The clip cut
+/// sits ON the cap's own plane, the shape is one continuous coverage —
+/// no seam, no wedge, and a translucent color still blends exactly once.
+///
+/// A `None` direction on an uncapped end (a fully collapsed neighbor —
+/// unreachable for a non-degenerate stroke, see `outward_*`) leaves that
+/// end rounded rather than cut: a cap is the safer default there.
 #[allow(clippy::too_many_arguments)] // the flat paint list the open-path commit carries
 fn paint_open_stroke(
     pm: &mut Pixmap,
@@ -181,54 +196,144 @@ fn paint_open_stroke(
     let mut paint = Paint::default();
     paint.set_color_rgba8(r, g, b, a);
     paint.anti_alias = true;
-    let line_cap = if caps.start && caps.end {
-        LineCap::Round
-    } else {
-        LineCap::Butt
-    };
     let stroke = Stroke {
         width,
-        line_cap,
+        line_cap: LineCap::Round,
         line_join: LineJoin::Round,
         ..Default::default()
     };
-    pm.stroke_path(path, &paint, &stroke, ts, None);
-    if caps.start && caps.end {
-        return; // the stroke's own round caps are the caps
-    }
-    let radius = width * 0.5;
+    let trim = end_trim_clip(pm.width(), pm.height(), ts, caps, start_dir, end_dir);
+    pm.stroke_path(path, &paint, &stroke, ts, trim.as_ref());
+}
+
+/// The uncapped ends' half-plane clip mask: for every end whose cap is
+/// OFF (and whose direction is known), one rectangular half-plane whose
+/// edge runs THROUGH the endpoint ⊥ the outward tangent and whose body
+/// covers the stroke's INNER side — clipping the single round stroke
+/// there leaves exactly a flat butt cut (the old `LineCap::Butt` look,
+/// the same plane the cap disk's chord would sit on). `None` = both caps
+/// on (nothing to cut), or a degenerate intersection. The mask lives in
+/// the pixmap's pixel space, so the anchors are transformed by `ts` first
+/// (the stroke path itself is transformed the same way by `stroke_path`).
+///
+/// The region is the INTERSECTION of the inner half-planes, not their
+/// union: each uncapped end's plane must cut ITS OWN round cap, and with
+/// BOTH ends flat the two planes cross-clip each other's caps too — a
+/// cap painted beyond its endpoint would otherwise survive on the other
+/// end's inner side (the "both flat" checkbox case painted round caps
+/// until this was an intersection). The intersection of half-planes is
+/// convex, so its contour is rebuilt from the candidate vertices — the
+/// inner corners of the work rect, each cut line's crossings with the
+/// rect edges, and the cut lines' own crossing — ordered around their
+/// centroid.
+fn end_trim_clip(
+    w: u32,
+    h: u32,
+    ts: Transform,
+    caps: LineCaps,
+    start_dir: Option<CapAnchor>,
+    end_dir: Option<CapAnchor>,
+) -> Option<tiny_skia::Mask> {
+    // The cut lines: the endpoint anchor and the OUTWARD unit tangent, in
+    // device space (ts is a translate for the direct layer and the scratch
+    // alike; the tangent goes through as a VECTOR and is renormalized).
+    let mut ends: Vec<(f32, f32, f32, f32)> = Vec::with_capacity(2);
     for (on, dir) in [(caps.start, start_dir), (caps.end, end_dir)] {
-        let Some((at, (dx, dy))) = dir else {
+        let Some((at, (dx, dy))) = (!on).then_some(dir).flatten() else {
             continue;
         };
-        if !on {
-            continue;
+        let ax = ts.sx * at.x + ts.kx * at.y + ts.tx;
+        let ay = ts.ky * at.x + ts.sy * at.y + ts.ty;
+        let ddx = ts.sx * dx + ts.kx * dy;
+        let ddy = ts.ky * dx + ts.sy * dy;
+        let len = (ddx * ddx + ddy * ddy).sqrt();
+        ends.push((ax, ay, ddx / len, ddy / len));
+    }
+    if ends.is_empty() {
+        return None;
+    }
+    // Inside = on the INNER side of every cut plane (the outward tangent
+    // points away from the body, so inner is dot ≤ 0).
+    let inside = |x: f32, y: f32| {
+        ends.iter()
+            .all(|&(ax, ay, ux, uy)| ux * (x - ax) + uy * (y - ay) <= 1e-3)
+    };
+    // The work rect: far beyond the pixmap in every direction (the stroke
+    // never reaches farther than its own bbox, well inside this).
+    let b = (w.max(h) as f32) * 2.0;
+    let rect = [
+        (-b, -b),
+        (w as f32 + b, -b),
+        (w as f32 + b, h as f32 + b),
+        (-b, h as f32 + b),
+    ];
+    let mut pts: Vec<(f32, f32)> = Vec::with_capacity(8);
+    for &(x, y) in &rect {
+        if inside(x, y) {
+            pts.push((x, y));
         }
-        // The outward half-disk: a sampled 180° arc (the same few-px chord
-        // idea the ellipse preview samples with) closed by the flat chord
-        // that sits exactly ON the butt cut — coverage partitions at the
-        // chord, nothing double-blends.
-        let mut builder = PathBuilder::new();
-        let steps = 24;
-        for i in 0..=steps {
-            let t = std::f32::consts::PI * i as f32 / steps as f32 - std::f32::consts::FRAC_PI_2;
-            let (c, s) = (t.cos(), t.sin());
-            let x = dx * c - dy * s;
-            let y = dy * c + dx * s;
-            let px = at.x + x * radius;
-            let py = at.y + y * radius;
-            if i == 0 {
-                builder.move_to(px, py);
-            } else {
-                builder.line_to(px, py);
+    }
+    for &(ax, ay, ux, uy) in &ends {
+        for i in 0..4 {
+            let (x1, y1) = rect[i];
+            let (x2, y2) = rect[(i + 1) % 4];
+            let d1 = ux * (x1 - ax) + uy * (y1 - ay);
+            let d2 = ux * (x2 - ax) + uy * (y2 - ay);
+            if (d1 > 0.0) == (d2 > 0.0) {
+                continue; // the edge stays on one side of the cut line
+            }
+            let t = d1 / (d1 - d2);
+            let (x, y) = (x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
+            if inside(x, y) {
+                pts.push((x, y));
             }
         }
-        builder.close();
-        let Some(cap_path) = builder.finish() else {
-            continue;
-        };
-        pm.fill_path(&cap_path, &paint, FillRule::Winding, ts, None);
     }
+    if ends.len() == 2 {
+        let (ax1, ay1, ux1, uy1) = ends[0];
+        let (ax2, ay2, ux2, uy2) = ends[1];
+        let det = ux1 * uy2 - ux2 * uy1;
+        if det.abs() > 1e-9 {
+            // The two cut planes meet: that corner belongs to the region.
+            let c1 = ux1 * ax1 + uy1 * ay1;
+            let c2 = ux2 * ax2 + uy2 * ay2;
+            let x = (c1 * uy2 - c2 * uy1) / det;
+            let y = (ux1 * c2 - ux2 * c1) / det;
+            if inside(x, y) {
+                pts.push((x, y));
+            }
+        }
+    }
+    if pts.len() < 3 {
+        // Degenerate (unreachable for a valid open stroke): leave the
+        // stroke uncut rather than blank.
+        return None;
+    }
+    // Convex order around the centroid, with near-duplicate vertices
+    // dropped (a corner can arrive from several candidate rules).
+    let cx = pts.iter().map(|p| p.0).sum::<f32>() / pts.len() as f32;
+    let cy = pts.iter().map(|p| p.1).sum::<f32>() / pts.len() as f32;
+    pts.sort_by(|a, b| {
+        let ang = |p: &(f32, f32)| (p.1 - cy).atan2(p.0 - cx);
+        ang(a).total_cmp(&ang(b))
+    });
+    pts.dedup_by(|a, b| (a.0 - b.0).hypot(a.1 - b.1) < 1e-3);
+    if pts.len() < 3 {
+        return None;
+    }
+    let mut builder = PathBuilder::new();
+    for (i, (x, y)) in pts.iter().enumerate() {
+        if i == 0 {
+            builder.move_to(*x, *y);
+        } else {
+            builder.line_to(*x, *y);
+        }
+    }
+    builder.close();
+    let path = builder.finish()?;
+    let mut mask = tiny_skia::Mask::new(w, h)?;
+    mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+    Some(mask)
 }
 
 /// The dot the degenerate cases draw (every point collapsed): a filled

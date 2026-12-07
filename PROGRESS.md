@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the single-cap wedge fix — one round stroke, the uncapped ends cut by a half-plane clip (owner report 2026-12-06, two screenshots) | done — full gate green (465 mcp / 452 default, +5 tests); wasm check green | a line with ONE cap checked opened a thin white gap between the cap and the body: the old scheme painted the shape TWICE (a `LineCap::Butt` stroke + an outward half-disk per rounded end), and the two cut planes only coincided for polylines — a Bezier's butt cut follows the flattener's last chord while the cap tangent follows the end DERIVATIVE, the planes fanned apart across the width and a wedge of canvas showed through. The fix: ONE `LineCap::Round` stroke always; every uncapped end is clipped by a half-plane ON the cap's own plane (`shapes.rs::end_trim_clip`), the region = the INTERSECTION of the inner half-planes (with both caps off each plane also cross-cuts the other end's would-be cap — "both flat" stays a flat rectangle); a translucent color still blends exactly once. +5 tests (`tools/tests/caps_seam.rs`: the interior-seam detector over the polyline matrix and the curved Bezier in both single-cap orientations, the both-caps baseline, the one-blend law, the flat-cut pin); durable law: SPEC §4.x caps; V98 born |
 | Extra: the history tree's line rows draw their drawn mode's icon — straight / curve / Bezier marks (owner request 2026-12-06) | done — full gate green (460 mcp / 447 default, +2 tests); wasm check green | the tree row could not say WHICH line drew it — all three modes collapsed into one `ActionKind::Line` emblem; the fix mirrors the Shape-kind payload of 2026-12-03: `ActionKind::Line(LineMode)` (Straight/Curve/Bezier), the row draws the Line panel's MODE-BUTTON mark (the unbent segment / the sharp zigzag / the smooth emblem) from the tree atlas's new trio (`TREE_LINE_ICONS`, `tree_line_texture_id`, `tree_line_preview` — the SAME pictures the panel buttons draw), the Tool Log's Line/Curve/Bezier words and the fallback labels carry the same distinction; the write sites carry the mode (the straight drag = Straight by construction, the polyline commit = the gesture's mode); +2 tests (the atlas trio: distinct textures, row size, ink; the write-side mode-on-node pin), the atlas count pins updated (41→44 uploads, the rebuild 40→43); durable law: SPEC §3.6; V97 born |
 | Extra: the small-shape hole at huge widths — the fold-safe silhouette band (owner report 2026-12-06) | done — full gate green (458 mcp / 445 default, +2 tests); wasm check green | at Size 100 a shape smaller than the band rendered as a ring with a bogus uncovered middle (the owner's screenshot): tiny-skia's stroker FOLDS when the inward offset exceeds the flatter end's curvature radius — the folded inner contour excludes the interior the true band covers; the fix: `shapes.rs::stroke_folds` detects the fold and the band paints through `paint_silhouette_band` — [bounds + reach] minus [bounds − reach], exact for circles/axes, smooth everywhere, SOLID when the band swallows the shape (the owner's "no hole at small sizes"); rects and fold-free ellipses keep the exact stroked rendering (the V53-verified look unchanged); the commit and the preview share the body, so both heal together; V96 amended, re-check pending |
 | Extra: the shape preview joins the commit's own raster — the size-100 ellipse's preview spikes gone (owner request 2026-12-06) | done — full gate green (456 mcp / 443 default, +3 tests); wasm check green | the screenshots' bowtie fans were egui's feathered stroke self-intersecting (the shrunk outline inverting inside the oval at width 100); the fix: the Shape preview runs `tools::shape_scratch` — the SAME fill-then-outline paint body, canvas crop and selection mask the commit runs, uploaded as the overlay texture (the line gestures' 2026-12-05 mechanism, extended); BOTH kinds covered and the diameter-circle flag mirrors the commit's corner conversion; the paint body was extracted (`paint_shape`) so the commit and the preview share one construction; durable law: SPEC §3.2; V96 born |
@@ -67,7 +68,7 @@
 | Extra: eframe `persistence` compiled in — saving deliberately NOTHING (owner 2026-11-23) | done — gates + wasm check + two headless storage probes green | the owner asked to enable the framework's persistence while saving as little as possible and to VERIFY what it writes: the feature is ON (Cargo.toml; the lock gains `ron`/`enumn`/`typeid` — three small pure-Rust crates), BOTH automatic channels OFF — `persist_window: false` (main.rs) and `App::persist_egui_memory() -> false` + an explicit empty `App::save` (app.rs, the future home of the first real persisted setting, e.g. the Mouse4/5 opt-in); the measured out-of-the-box content (what we just avoided): with the feature alone a 35-s headless session with a stroke wrote a 5 115-byte `app.ron` — the key `"window"` (OS-window geometry + scale factor) and the key `"egui"` (the WHOLE egui Memory: every floating-window position/pivot/z-order, collapse states, per-widget resize/scroll state, the theme preference, the input options); the shipped config: two 35-s sessions with strokes left the data dir EMPTY (only the startup-created folder remains — `~/.local/share/russet` / `%APPDATA%\Russet\data`, the feature's one unavoidable side effect); the restart probe shows the default layout unchanged; the web lane writes nothing to localStorage (the only writes are gated by the same two switches — eframe web source); +2 pinned tests (`app/tests.rs`: save_writes_nothing over a recording Storage, persist_egui_memory_is_off); docs: SPEC §1 persistence-policy paragraph, AGENTS.md quirk, mouse_side.rs doc; V74 born |
 | Extra: only the Mouse4/Mouse5 choice persists + the Settings window (owner 2026-11-23) | done — gates + driver + the NEW storage probe green | the owner's two orders: "only the Mouse4/Mouse5 choice should persist" and a Settings item in the top panel opening a settings window with the choices described, the ONE dropdown with three options (ask / use / don't use — the wording ours, the meaning his). The mode is now the THREE-way persisted `MouseSideMode` (Ask = the startup default, Always, Never): the modal's Yes/No settle it PERMANENTLY (Yes → Always, No → Never), the ✕ still decides nothing, the dropdown re-opens the question at any time and closes an open modal when leaving Ask; a settled choice lands in the Tool Log. The NEW menu-bar menu **Settings** (after Theme, before Help — Help stays LAST, §3.1) carries ONE item "Settings…" opening the Settings window (SPEC §3.14, the About-window pattern: centered, non-resizable, ✕ + Close close it) — the strong setting label, the ComboBox dropdown (Ask every session / Use for Undo / Redo / Don't use), the CURRENT choice's live description + "The choice is saved between sessions."; new child module `app/settings_window.rs`. The storage (§1 policy): `App::save` writes EXACTLY ONE key `settings/mouse_side_buttons` = the plain string "always"/"never" (no serde — eframe does not re-export it; the zero-dependency hand encoding); choosing Ask back REMOVES the key and only when present (eframe's `remove_string` dirties the file unconditionally, `set_string` only on a value change), so an undecided user keeps a byte-empty storage — NO app.ron at all; `persist_window`/`persist_egui_memory` stay OFF; a missing/corrupt value loads as Ask; eframe calls `save` on its 30-s autosave (which fires from a FRAME — an idle app never saves) and at exit. +15 tests (mouse_side 12→21 split by topic into tests/{machine,persistence,app_routing}.rs per the 300-line guard; NEW app/settings_window/tests.rs ×3 — render + hidden + the log-once; app/tests.rs 2→5 — the save-hook writes exactly the one key, the Ask reset removes it, the startup load applies it); the NEW probe `scripts/gui_settings_check.sh` PASS (A: Yes → the autosave + the exit save write exactly one key "always"; B: restart undoes without re-asking; C: No → "never"; D: both buttons inert on Never; E: an untouched AND an unanswered-killed session write NOTHING; F: the Settings window opens); the visual driver ALL SCENARIOS GREEN; docs: SPEC §1/§3.1/§3.9/§3.14, AGENTS.md (quirk + module map), Cargo.toml comment; V75 born, V73 amended |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 460 green (± `--features mcp`; the default lane 447, 1 ignored) — 2026-12-06, the per-mode line icons. wasm check green (`cargo check --target wasm32-unknown-unknown`).
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 465 green (± `--features mcp`; the default lane 452, 1 ignored) — 2026-12-06, the single-cap wedge fix. wasm check green (`cargo check --target wasm32-unknown-unknown`).
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -76,6 +77,40 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading.
+
+### 2026-12-06 — `Fix:` the single-cap wedge — one round stroke, the uncapped ends cut at their cap plane (owner report)
+
+- **What:** the owner's caps report with two screenshots: a line with ONLY ONE cap
+  checked showed a thin white gap between the cap and the body ("когда выбран только
+  один Cap то происходит какой-то белый зазор между Cap и линией, когда выбраны все 2
+  Cap то нормально всё"). Headless reproduction confirmed the mechanism: the old scheme
+  painted the shape TWICE — a `LineCap::Butt` stroke plus an outward half-disk fill per
+  rounded end — and the two cut planes only coincided for polylines; on a Bezier the
+  butt cut follows the FLATTENER's last chord while the cap tangent follows the curve's
+  END DERIVATIVE, so the planes fanned apart across the stroke width and a wedge of
+  canvas showed through (the sprite diagnostic measured 384 interior-seam pixels; after
+  the fix — 0).
+- **The fix:** ONE `LineCap::Round` stroke for the whole open path; every end WITHOUT a
+  cap is cut by a half-plane CLIP mask sitting ON that end's cap plane
+  (`shapes.rs::paint_open_stroke` + `end_trim_clip`). The clip region is the
+  INTERSECTION of the inner half-planes (rebuilt from the candidate vertices and
+  ordered around the centroid): with both caps off, each plane also cross-cuts the
+  other end's would-be cap — the union let the round caps survive on each other's side
+  and failed the old "both flat" pin until the intersection. One paint = no seam, no
+  wedge, and a translucent color blends exactly once (the darkest pixel of a
+  half-opaque stroke is the body itself).
+- **Files:** `src/tools/shapes.rs` (the painter rework + `end_trim_clip`),
+  `src/tools/tests/caps_seam.rs` (a NEW test module: the interior-seam detector, the
+  polyline matrix + the curved Bezier in both single-cap orientations, the both-caps
+  baseline, the one-blend law, the flat-cut pin), `SPEC.md` (§4.x PER-END CAPS law
+  rewritten), `TIMING.md`, `DEBTS-verification.md` (V98), this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 37 s (465 tests on the
+  `--features mcp` lane, 452 on the default lane, 1 ignored — was 460/447). wasm check
+  green (40.9 s).
+- **Owner-checks:** V98 born (the click-through: one cap each side, the curved Bezier,
+  the both-flat rectangle, the translucent seam).
+- **Commit title:** `Fix: the single-cap wedge — one round stroke, the uncapped ends cut at their cap plane`
+
 
 ### 2026-12-06 — `Feat:` the history tree says WHICH line drew it — the drawn mode's icon per Line row (owner request)
 
@@ -142,39 +177,4 @@
   (DEBTS-verification.md); V94, V84, V66 closed this round by the owner's word
   ("V94, V84, V66 проверил").
 - **Commit title:** `Fix: the small-shape hole at huge widths — the fold-safe silhouette band paints solid`
-
-
-### 2026-12-06 — `Fix:` the shape preview joins the commit's own raster — the size-100 ellipse's bowtie spikes gone (owner report)
-
-- **What:** the owner's screenshots showed the ELLIPSE PREVIEW (size 100) sprouting bowtie
-  fans of dark spikes at the oval's two ends while the committed canvas stayed clean. The
-  old preview stroked a sampled oval with egui's feathered stroke: at width 100 the
-  stroke's SHRUNK outline inverts inside the tight curvature and the tessellation
-  self-intersects — the fans. The commit (tiny-skia's stroker) never spiked, so the
-  defect was preview-only. THE FIX (owner request 2026-12-05's mechanism, extended):
-  the Shape tool's preview now runs the COMMIT'S OWN RASTERIZER — `tools::shape_scratch`
-  (the fill-then-outline paint body extracted as `shapes.rs::paint_shape`, shared by the
-  commit and the scratch; the same canvas crop and selection mask) uploaded as the
-  overlay texture. Both kinds covered; the diameter-circle flag converts the corners
-  exactly like the commit's does; the diameter guides stay egui (measurement aids, not
-  paint). A headless egui-tessellation RED probe was abandoned (the 0.37 tessellate path
-  needs initialized font machinery in tests); the artifact is documented by the owner's
-  screenshots and the fix removes the egui stroke BY CONSTRUCTION — the durable pins are
-  the scratch==commit fidelity tests (both kinds × the three placements at width 100,
-  ≤ 2 rounding steps — the wide AA fringes double-round), the masked scratch and the
-  degenerate mirrors.
-- **Files:** `src/tools/shapes.rs` (`paint_shape` extraction, `shape_scratch`,
-  `shape_dirty_rect`), `src/tools.rs` (the re-export), `src/app/preview/overlay.rs`
-  (the Shape arm → the raster preview; the imports cleaned), `src/app/preview.rs`,
-  `src/tools/tests/open_path.rs` (+3 tests), `SPEC.md`, `TIMING.md`,
-  `DEBTS-verification.md`, this file.
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 33 s (456 tests on the
-  `--features mcp` lane, 443 on the default lane, 1 ignored — was 453/440). wasm check
-  green. The ellipse at width 100 in the preview is now the commit's own raster — the
-  fans cannot recur, in ANY placement mode.
-- **Owner-checks:** V96 born — the shape-preview fidelity click-through
-  (DEBTS-verification.md). V95 + V93 closed this round (the owner's word + his own
-  folder fix); V94 and V84 rewritten as numbered step-by-step checklists (the owner
-  asked for clarity).
-- **Commit title:** `Fix: the shape preview runs the commit's own rasterizer — the size-100 ellipse's bowtie spikes gone`
 
