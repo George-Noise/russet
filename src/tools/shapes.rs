@@ -361,16 +361,77 @@ fn open_silhouette_path(points: &[Pos2], caps: LineCaps, width: f32) -> Option<P
             push_disk(&mut builder, points[k], radius);
         }
     }
-    // The cap disks (a full disk; the body covers its near half).
+    // The cap HALF-disks: a semicircle bulging outward past the end's cap
+    // plane, closed by the chord ON the plane — the plane coincides with
+    // the body's own butt cut there, and one fill sums the plane coverage
+    // to one. The outward direction is the chord of the END group (the
+    // same plane the body's rectangle ends on — by construction, not by
+    // coincidence). A FULL disk painted the near half too: harmless on a
+    // body longer than the radius (the body covered it), but on a dash
+    // SHORTER than the half-width the far half reached over the OPPOSITE
+    // uncapped plane and painted a round bulge past the flat cut — the
+    // "something crooked" of the owner's stubby-dash report 2026-12-07.
     if caps.start {
         let &first = points.first()?;
-        push_disk(&mut builder, first, radius);
+        push_cap_disk(
+            &mut builder,
+            first,
+            radius,
+            cap_outward(&groups, 0, points, -1.0),
+        );
     }
     if caps.end {
         let &last = points.last()?;
-        push_disk(&mut builder, last, radius);
+        push_cap_disk(
+            &mut builder,
+            last,
+            radius,
+            cap_outward(&groups, groups.len() - 1, points, 1.0),
+        );
     }
     builder.finish()
+}
+
+/// The cap's outward unit direction: the chord of the FIRST (sign −1.0) or
+/// LAST (+1.0) chord group, read AWAY from the body. The fold's end-group
+/// chord is the same direction the body's end rectangle runs on, so the
+/// half-disk's flat chord lands exactly on the body's butt cut.
+fn cap_outward(
+    groups: &[(usize, usize)],
+    g: usize,
+    points: &[Pos2],
+    sign: f32,
+) -> eframe::egui::Vec2 {
+    let (i, j) = groups[g];
+    let d = points[j] - points[i];
+    let len = d.length();
+    if len < 1e-6 {
+        return eframe::egui::vec2(sign, 0.0);
+    }
+    let outward = d / len * sign;
+    eframe::egui::vec2(outward.x, outward.y)
+}
+
+/// The cap as a HALF-disk: 12 chords over the semicircle (the chord sag
+/// stays ~r/230, ~0.13 px at width 30), wound the same direction as the
+/// rectangles (`push_disk`'s decreasing-angle convention — the flat chord
+/// closes the subpath), bulging outward past the cap plane.
+fn push_cap_disk(builder: &mut PathBuilder, at: Pos2, radius: f32, outward: eframe::egui::Vec2) {
+    let angle = outward.y.atan2(outward.x);
+    let steps = 12;
+    let start = angle + std::f32::consts::FRAC_PI_2;
+    let end = angle - std::f32::consts::FRAC_PI_2;
+    for i in 0..=steps {
+        let t = start + (end - start) * i as f32 / steps as f32;
+        let px = at.x + t.cos() * radius;
+        let py = at.y + t.sin() * radius;
+        if i == 0 {
+            builder.move_to(px, py);
+        } else {
+            builder.line_to(px, py);
+        }
+    }
+    builder.close();
 }
 
 /// The fold's sag budget, px: the max deviation of a group's inner

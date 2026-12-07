@@ -11,7 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
-| Extra: the Bezier speed + caps pass — the silhouette folds the chain into low-sag chords; the caps never paint over an uncapped plane (owner report 2026-12-07) | done — full gate green (469 mcp / 456 default, +2 tests) |
+| Extra: the stubby-dash pass — caps are half-disks; a dash shorter than the half-width keeps its exact flat cut (owner report 2026-12-07) | done — full gate green (470 mcp / 457 default, +1 test) |
 | Extra: the single-cap wedge fix (owner report 2026-12-06, two screenshots) | superseded by the returning-segment fix the same day — its seam tests stay green under the union scheme; V98 re-check stays valid |
 | Extra: the history tree's line rows draw their drawn mode's icon — straight / curve / Bezier marks (owner request 2026-12-06) | done — full gate green (460 mcp / 447 default, +2 tests); wasm check green | the tree row could not say WHICH line drew it — all three modes collapsed into one `ActionKind::Line` emblem; the fix mirrors the Shape-kind payload of 2026-12-03: `ActionKind::Line(LineMode)` (Straight/Curve/Bezier), the row draws the Line panel's MODE-BUTTON mark (the unbent segment / the sharp zigzag / the smooth emblem) from the tree atlas's new trio (`TREE_LINE_ICONS`, `tree_line_texture_id`, `tree_line_preview` — the SAME pictures the panel buttons draw), the Tool Log's Line/Curve/Bezier words and the fallback labels carry the same distinction; the write sites carry the mode (the straight drag = Straight by construction, the polyline commit = the gesture's mode); +2 tests (the atlas trio: distinct textures, row size, ink; the write-side mode-on-node pin), the atlas count pins updated (41→44 uploads, the rebuild 40→43); durable law: SPEC §3.6; V97 born |
 | Extra: the small-shape hole at huge widths — the fold-safe silhouette band (owner report 2026-12-06) | done — full gate green (458 mcp / 445 default, +2 tests); wasm check green | at Size 100 a shape smaller than the band rendered as a ring with a bogus uncovered middle (the owner's screenshot): tiny-skia's stroker FOLDS when the inward offset exceeds the flatter end's curvature radius — the folded inner contour excludes the interior the true band covers; the fix: `shapes.rs::stroke_folds` detects the fold and the band paints through `paint_silhouette_band` — [bounds + reach] minus [bounds − reach], exact for circles/axes, smooth everywhere, SOLID when the band swallows the shape (the owner's "no hole at small sizes"); rects and fold-free ellipses keep the exact stroked rendering (the V53-verified look unchanged); the commit and the preview share the body, so both heal together; V96 amended, re-check pending |
@@ -69,7 +69,7 @@
 | Extra: eframe `persistence` compiled in — saving deliberately NOTHING (owner 2026-11-23) | done — gates + wasm check + two headless storage probes green | the owner asked to enable the framework's persistence while saving as little as possible and to VERIFY what it writes: the feature is ON (Cargo.toml; the lock gains `ron`/`enumn`/`typeid` — three small pure-Rust crates), BOTH automatic channels OFF — `persist_window: false` (main.rs) and `App::persist_egui_memory() -> false` + an explicit empty `App::save` (app.rs, the future home of the first real persisted setting, e.g. the Mouse4/5 opt-in); the measured out-of-the-box content (what we just avoided): with the feature alone a 35-s headless session with a stroke wrote a 5 115-byte `app.ron` — the key `"window"` (OS-window geometry + scale factor) and the key `"egui"` (the WHOLE egui Memory: every floating-window position/pivot/z-order, collapse states, per-widget resize/scroll state, the theme preference, the input options); the shipped config: two 35-s sessions with strokes left the data dir EMPTY (only the startup-created folder remains — `~/.local/share/russet` / `%APPDATA%\Russet\data`, the feature's one unavoidable side effect); the restart probe shows the default layout unchanged; the web lane writes nothing to localStorage (the only writes are gated by the same two switches — eframe web source); +2 pinned tests (`app/tests.rs`: save_writes_nothing over a recording Storage, persist_egui_memory_is_off); docs: SPEC §1 persistence-policy paragraph, AGENTS.md quirk, mouse_side.rs doc; V74 born |
 | Extra: only the Mouse4/Mouse5 choice persists + the Settings window (owner 2026-11-23) | done — gates + driver + the NEW storage probe green | the owner's two orders: "only the Mouse4/Mouse5 choice should persist" and a Settings item in the top panel opening a settings window with the choices described, the ONE dropdown with three options (ask / use / don't use — the wording ours, the meaning his). The mode is now the THREE-way persisted `MouseSideMode` (Ask = the startup default, Always, Never): the modal's Yes/No settle it PERMANENTLY (Yes → Always, No → Never), the ✕ still decides nothing, the dropdown re-opens the question at any time and closes an open modal when leaving Ask; a settled choice lands in the Tool Log. The NEW menu-bar menu **Settings** (after Theme, before Help — Help stays LAST, §3.1) carries ONE item "Settings…" opening the Settings window (SPEC §3.14, the About-window pattern: centered, non-resizable, ✕ + Close close it) — the strong setting label, the ComboBox dropdown (Ask every session / Use for Undo / Redo / Don't use), the CURRENT choice's live description + "The choice is saved between sessions."; new child module `app/settings_window.rs`. The storage (§1 policy): `App::save` writes EXACTLY ONE key `settings/mouse_side_buttons` = the plain string "always"/"never" (no serde — eframe does not re-export it; the zero-dependency hand encoding); choosing Ask back REMOVES the key and only when present (eframe's `remove_string` dirties the file unconditionally, `set_string` only on a value change), so an undecided user keeps a byte-empty storage — NO app.ron at all; `persist_window`/`persist_egui_memory` stay OFF; a missing/corrupt value loads as Ask; eframe calls `save` on its 30-s autosave (which fires from a FRAME — an idle app never saves) and at exit. +15 tests (mouse_side 12→21 split by topic into tests/{machine,persistence,app_routing}.rs per the 300-line guard; NEW app/settings_window/tests.rs ×3 — render + hidden + the log-once; app/tests.rs 2→5 — the save-hook writes exactly the one key, the Ask reset removes it, the startup load applies it); the NEW probe `scripts/gui_settings_check.sh` PASS (A: Yes → the autosave + the exit save write exactly one key "always"; B: restart undoes without re-asking; C: No → "never"; D: both buttons inert on Never; E: an untouched AND an unanswered-killed session write NOTHING; F: the Settings window opens); the visual driver ALL SCENARIOS GREEN; docs: SPEC §1/§3.1/§3.9/§3.14, AGENTS.md (quirk + module map), Cargo.toml comment; V75 born, V73 amended |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 469 green (± `--features mcp`; the default lane 456, 1 ignored) — 2026-12-07, the Bezier speed + caps pass. No wasm run: the diff touches nothing web-facing (the wasm-check economy rule).
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 470 green (± `--features mcp`; the default lane 457, 1 ignored) — 2026-12-07, the stubby-dash pass. No wasm run: the diff touches nothing web-facing (the wasm-check economy rule).
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -78,6 +78,40 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading.
+
+### 2026-12-07 — `Fix:` the cap is a HALF-disk — a dash shorter than the half-width keeps its flat cut (owner report)
+
+- **What:** the owner's screenshot ("[когда рисуется маленькая чёрточка то
+  получается что-то корявое"): a dash SHORTER than the half-width (a 6 px dash
+  at width 30) with one cap painted a round bulge PAST the opposite uncapped
+  butt plane — the full cap disk's near half is covered by the body only when
+  the body is LONGER than the radius; a 6 px body does not cover it, the
+  far half poked out around the flat cut and the cut went wavy. Reproduced
+  1:1 with a sprite before the fix; the fix's sprite is the exact strouk
+  shape (flat cut the full width + a clean semicircle cap).
+- **The fix:** the caps are HALF-disks now — a 12-chord semicircle bulging
+  outward past the end's cap plane, closed by the chord ON the plane; the
+  outward direction is the end GROUP's chord (fold), so the flat chord lands
+  exactly on the body's butt cut, and one fill sums the plane coverage to
+  one. On bodies longer than the radius the near half was covered by the
+  body anyway — zero visual change; on stubby dashes the bulge is gone.
+  The returning-segment law (caps ADD coverage) is untouched: a half-disk
+  still only adds.
+- **Files:** `src/tools/shapes.rs` (`push_cap_disk` + `cap_outward` added,
+  the cap block of `open_silhouette_path` switched to half-disks),
+  `src/tools/tests/caps_seam.rs` (+1 durable test:
+  `the_stubby_dash_keeps_its_butt_cut`), `SPEC.md` (§3.x law), `TIMING.md`,
+  `DEBTS-verification.md` (V102), this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 43 s (470 tests
+  on the `--features mcp` lane, 457 default, 1 ignored — was 469/456). No
+  wasm run (nothing web-facing). Sprite V-check: the 6 px dash with one cap
+  — exact flat cut + clean cap; both caps — a clean capsule; the seam net
+  (16 tests) green.
+- **Owner-checks:** V102 born (the click-through: stubby dashes of every
+  type with the cap checkboxes, and the pipeline review the owner asked
+  for — see the chat reply of this round).
+- **Commit title:** `Fix: the cap is a HALF-disk — a dash shorter than the half-width keeps its flat cut`
+
 
 ### 2026-12-07 — `Perf+Fix:` the Bezier silhouette folds its chain and the caps stop painting over the uncapped planes (owner report)
 
