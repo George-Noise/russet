@@ -1,3 +1,14 @@
+// COMMENTED OUT IN FULL — owner instruction 2026-12-08 ("По V30 там полностью
+// надо будет переделывать сценарии, закомментируй те тесты"): the whole-app
+// scenario suite will be COMPLETELY REWORKED, so the entire pre-rework suite
+// below is frozen VERBATIM inside this one block comment and NOTHING runs
+// from this file until the rework lands. Do NOT uncomment piecemeal, do NOT
+// edit the frozen body, do NOT add scenarios here — the file stays
+// OWNER-LOCKED (AGENTS.md "Tests" rule 7). The rework is tracked as F23 in
+// DEBTS-functional.md (born 2026-12-08); the V30 one-by-one approval round is
+// closed by the same owner decision.
+
+/*
 //! WHOLE-APP SCENARIO SUITE (owner request 2026-11-17): the automated
 //! counterpart of the owner's manual walkthrough scenarios (chat, 2026-11-17)
 //! — layers + canvas-mode Resize + per-layer history trees + undo/redo/node
@@ -723,3 +734,4 @@ fn scenario_8_keep_canvas_size_adapts_the_layer_and_undo_reexpands() {
     assert_eq!((app.canvas.width, app.canvas.height), (400, 300));
     assert_eq!(canvas_pixel(&app, 100, 100), RED_PX);
 }
+*/

@@ -1,3 +1,27 @@
+### tar in this sandbox restores git-archive files as 664 under umask 002 — deliver.sh failed on a mode mismatch that was pure environment — 2026-12-08
+
+- Expected vs actual: `git archive origin/master | tar -xf` must reproduce the
+  tree's own modes (644/755); in this sandbox (GNU tar 1.35, umask 0002) the
+  patched-base extraction came up **664 on every file** — group-write ADDED
+  over the stored 644, a bit umask can only remove, so the tar here is not
+  restoring the stored modes the way the previous sessions' sandboxes did.
+- How it showed up: the delivery byte-compares — content MATCH, then
+  `MODE MISMATCH patched-base <-> worktree` on the FIRST deliver.sh run of the
+  round; the worktree itself was clean 644/755 (the clone was mode-clean, git
+  status empty) and the patch carried zero mode lines.
+- What it cost: one failed delivery run + one diagnose round (re-archive +
+  mode diff vs the worktree pinned every file at 664), ~10 minutes, no
+  rebuilds.
+- Fix used: ran deliver.sh under `umask 022` — the extraction then restores
+  the exact 644/755 and all compares MATCH. No repo file was touched for
+  this; deliver.sh itself is correct on a normal host (and the zip/patch
+  artifacts were right even on the failed run — the guards did their job).
+- Could improve: sandbox template, not the repo — either ship umask 022 in
+  the agent image or pin `umask 022` in the session bootstrap before any
+  git-archive/tar staging. The 2026-12-07 mode-churn incident (the +x clone)
+  and this one are both "the sandbox's default modes are untrustworthy" —
+  one environment rule would close the whole class.
+
 ### 2026-12-04 — Round 1's mandatory reads arrived truncated, and the reply's debt ask carried an ungrounded item
 
 - What happened: the Read tool cut every long file of the round (AGENTS.md at line

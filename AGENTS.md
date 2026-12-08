@@ -78,7 +78,10 @@ Hard rules; they exist so production files stay readable and an agent can add te
    suite — is exempt from BOTH this guard and the 500-line file guard: it grows scenario by
    scenario on the owner's request, splitting it is NOT a debt and is never proposed, and editing
    it without the owner's explicit permission is forbidden (the file's own header says the same;
-   `scripts/rules.sh` skips it in the size-guard loop).
+   `scripts/rules.sh` skips it in the size-guard loop). **Owner decision (2026-12-08):** the
+   suite is COMMENTED OUT IN FULL — one block comment wraps the file byte-verbatim pending a
+   complete rework (F23 in DEBTS-functional.md); do not uncomment, edit or extend it without
+   the owner's explicit instruction.
 8. `cargo test` must pass before a task counts as done, and `cargo clippy --all-targets` lints the
    test files too.
 

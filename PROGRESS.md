@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the debt bookkeeping round — V96-V102 verified in one batch, V46 closed by decision (no X11 leg), V30 closed and the OWNER-LOCKED scenario suite commented out in full for the rework (F23 born) (owner verdicts 2026-12-08) | done — full gate green (471 mcp / 458 default, 1 ignored); the 8 scenario tests left both lanes BY DESIGN; wasm skipped (nothing web-facing) | `src/app/scenarios/tests.rs` is wrapped in ONE block comment byte-verbatim (725→737 lines; nothing compiles or runs from it until the owner's full rework); the shim `app/scenarios.rs` keeps `mod tests;` mounted (compiles empty) and comments its test-only `use super::App;`; AGENTS.md "Tests" rule 7 amended with one line; DEBTS-verification.md: the seven + V46 + V30 moved to Resolved (the open table holds V80 + the V32 anchor); DEBTS-functional.md: F23 born; TIMING.md: 2 rows + the 5-newest prune |
 | Extra: the delivery artifacts' mode-churn fix — the owner's "все файлы поменялись когда содержимое не поменялось" (owner report 2026-12-07) | done — full gate green (479 mcp / 467 default); wasm check green | ROOT CAUSE: this sandbox's clone came up with the +x bit on all 175 tracked files (core.filemode on, umask 022), so `git diff` vs the base carried 175 pure-mode hunks (`old mode 100644 / new mode 100755`, zero content) — the user's git after `git apply` then reported EVERY file modified with unchanged content; the zip stored the same +x on 234 entries (unpacking flips the tree the same way), and BOTH old byte-compares compared CONTENT only, so nothing caught it. FIX (scripts/deliver.sh): (1) MODE HYGIENE before staging — every tracked file's mode normalized to the base's (new untracked files 0644); (2) the MODE-CHURN GUARD — a patch with a mode-only diff entry (old/new mode lines, no content hunks) fails the delivery; (3) the ZIP-MODE GUARD — +x stored on any file the base ships 0644 fails; (4) the byte-compares gained MODE twins (patched-base <-> worktree and unpacked zip <-> worktree both compare `%m %p` now) — an intended mode change must be stated to the owner, never silently shipped. The rebuilt patch: 14 files, ZERO mode lines; the zip: +x only on the five scripts the base itself ships 755. The sandbox recycle ALSO reset the worktree mid-round — the V103 edits replayed from the session history (the replay scripts persisted under /home/z/my-project/scripts/), the toolchain reinstalled, the gate re-run green. USER-SIDE RECOVERY of a tree already touched by the old artifacts: `git checkout -- .` restores the index's modes for mode-only changes (or `git reset --hard` on a clean tree), then re-apply the new patch |
 | Extra: the multi-calque line preview + the unified caps painter + the size-adaptive disks + the rubber suppression during grabs (owner request 2026-12-07) | done — full gate green (479 mcp / 467 default, +10 tests); wasm check green | the owner's optimization round, four parts. (1) THE MULTI-CALQUE PREVIEW (`app/preview/layers.rs`): the pending multi-point line paints through SPLIT layers — the frozen PREFIX (head up to the split anchor; rebuilt ONCE per click) and, while a middle vertex/handle is grabbed, the frozen SUFFIX (rebuilt ONCE per grab start) as cached canvas-resolution textures, the live TAIL re-rendered per frame into a scratch whose box stays a fraction of the line's — the per-frame fill AND upload both shrink from the whole line to the tail (the owner's "перерисовывать только ту часть, которая изменяется"); a junction anchor never sits next to a moving piece (its two segments stable — the plan puts the junction one anchor beyond the unstable range), junction ends butt-cut with ONE full disk on the static side and both sides extending across smooth turns from the SAME fixed step pair (`layers::junction_steps`); translucent ink falls back to the whole-line scratch (the junction overlap would double-blend); a collapsed tail likewise; the commit untouched (one fill on the layer). (2) THE UNIFIED CAPS PAINTER (`shapes.rs::paint_open_stroke`): EVERY caps combination = ONE silhouette fill — the library-stroker lanes (both-on/both-off shortcuts) are gone, one kitchen for cap and no-cap alike (the owner's "меньше плодить разного кода"), and the stroker's fold-hole class cannot touch the open lines anymore. (3) THE SIZE-ADAPTIVE DISKS (`shapes.rs::disk_steps`): every sampled disk's chord count follows its radius — the chord sag stays under 0.1 px at ANY radius up to the 10 000 width clamp (the owner's angularity report: the fixed counts went polygonal past a manually-typed 100). (4) THE RUBBER SUPPRESSION: the presumed place of the next node does not paint while an EXISTING node or handle is grabbed (the owner's "он мешает видеть перетаскиваемое"; the pure `overlay.rs::rubber_paints`). The parity net `app/preview/layers/tests.rs` pins the contract: the split may miss no more of the library's round-join ground truth than the whole-chain render does, and beyond the junction AA overlap + the tail's fold regrouping the rasters agree structurally; the plan's junction-stability invariant is asserted for EVERY (n, grab) pair; the debt for the RGBA calque's own speedup research is filed in DEBTS-functional.md (the owner: "я уверен что можно, нужно только потом придумать как"); durable laws: SPEC §3.2; V103 born |
 | Extra: the stubby-dash pass — caps are half-disks; a dash shorter than the half-width keeps its exact flat cut (owner report 2026-12-07) | done — full gate green (470 mcp / 457 default, +1 test) |
@@ -80,6 +81,32 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading.
+
+### 2026-12-08 — `Debts:` V96-V102 verified; V46 closed by decision; the scenario suite commented out for the full rework (V30 closed, F23 born)
+
+- **What:** the owner's one-batch verdict ("Проверил V102 V101 V100 V99 V98 V97
+  V96") closes the seven caps/preview checks; V46 is closed by his decision
+  (the X11 leg will NOT be checked — Wayland was verified 2026-11-21); V30 is
+  closed by his decision ("там полностью надо будет переделывать сценарии") and
+  the OWNER-LOCKED suite `src/app/scenarios/tests.rs` is COMMENTED OUT IN FULL —
+  one block comment wraps the 725-line file byte-verbatim (8 scenarios, 8
+  `OWNER STATUS` markers), nothing compiles or runs from it until the rework.
+  The rework is born as F23 (DEBTS-functional.md); AGENTS.md "Tests" rule 7
+  carries a one-line amendment; the shim `app/scenarios.rs` keeps `mod tests;`
+  mounted (compiles empty) and comments its test-only `use super::App;`.
+- **Files:** `src/app/scenarios/tests.rs`, `src/app/scenarios.rs`, `AGENTS.md`,
+  `DEBTS-verification.md`, `DEBTS-functional.md`, `TIMING.md` (+ the 5-newest
+  prune), `PROGRESS-archive.md`, this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 28 s (471 tests on
+  the `--features mcp` lane, 458 default, 1 ignored — the 8 scenario tests left
+  both lanes by design, was 479/467). No wasm run (nothing web-facing). Cold
+  lane warmed in-session (rustup + 1.99.1 + the detached warm-up ≈3 m — 2
+  TIMING.md rows).
+- **Owner-checks:** none born — no runtime behavior changed (the suite was
+  test-only). Surfaced in the reply: V80 (the only open V), F23, F21, F20, plus
+  the rules.sh soft notes (`caps_seam.rs` 608, `open_path.rs` 635 — over the
+  ~300 test guard; split proposals in the reply).
+- **Commit title:** `Debts: V96-V102 verified; V46 closed by decision; the scenario suite commented out for the full rework (V30 closed, F23 born)`
 
 ### 2026-12-07 — `Fix:` the cap is a HALF-disk — a dash shorter than the half-width keeps its flat cut (owner report)
 
@@ -154,113 +181,4 @@
   toggles on a Bezier, long handles).
 - **Commit title:** `Perf+Fix: the Bezier silhouette folds its chain and the caps stop painting over the uncapped planes`
 
-
-### 2026-12-07 — `Perf:` the one-cap lane paints its silhouette in ONE fill — no scratch round-trip (owner report)
-
-- **What:** the owner confirmed the V99 fix and reported the cost ("Последнего бага
-  нет, но теперь алгоритм когда один из Cap выключен очень неэффективен, нужно
-  сделать чтобы работало быстро"). The V99 one-cap lane built a padded bbox
-  scratch, zeroed it, stroked the butt body into it, filled the cap disk in
-  `BlendMode::Plus` and blitted the whole box back to the layer EVERY frame —
-  measured **353 ms** per 100-segment width-24 line on the gates lane (the
-  preview is per-frame).
-- **The fix:** ONE cap = ONE `FillRule::Winding` fill of the stroke's own
-  SILHOUETTE built from the same point chain: the segments' half-width
-  rectangles (their ends are the butt cuts) + the joints' and the cap's
-  half-width disks — winding unions the overlaps, the cap disk and the butt
-  plane add up to a full pixel, the translucent one-blend law holds, and the
-  paint runs DIRECTLY on the layer. Measured **85 ms** in the same bench —
-  4.1x faster, the same speed class as the both-caps stroke (83 ms). The
-  `outward_*` tangent helpers and the V99 scratch painter are gone (the
-  silhouette needs full disks, not tangents); `flatten_bezier` stays (the
-  chain is what both the stroke and the silhouette derive from).
-- **Two laws pinned on the way** (the seam detector caught the second): the
-  disks MUST be wound the same direction as the rectangles (rect-as-is +
-  decreasing-angle disks — a four-combination probe pinned the only hole-free
-  pairing; `PathBuilder::push_circle` is wound opposite and would punch
-  holes), and the disks carry 48 chords (sag ~r/500 vs the stroker's arc).
-  Both live in `shapes.rs::push_disk` / SPEC §3.x.
-- **Files:** `src/tools/shapes.rs`, `src/tools/tests/caps_seam.rs` (+1 durable
-  test: `the_one_cap_silhouette_matches_the_all_caps_stroke` — the one-cap
-  silhouette equals the all-caps stroke outside the ends' cap zones and the
-  joints' AA rings; the module doc rewritten from the V98 clip story to the
-  silhouette story), `SPEC.md` (§3.x PER-END CAPS law rewritten), `TIMING.md`,
-  `DEBTS-verification.md` (V100), this file.
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 41 s (467 tests on
-  the `--features mcp` lane, 454 on the default lane, 1 ignored — was
-  466/453). No wasm run (nothing web-facing). Sprite V-check: the owner's
-  kink with one cap and a returning Bezier read solid — no holes, no seams.
-- **Owner-checks:** V100 born (the click-through: long one-cap strokes follow
-  the pointer with no extra lag; the look is unchanged; V99's re-check still
-  holds).
-- **Commit title:** `Perf: the one-cap lane paints its silhouette in ONE fill — no scratch round-trip`
-
-
-### 2026-12-06 — `Fix:` the returning-segment cut — the caps paint a butt stroke plus an added-coverage half-disk, no clips (owner report)
-
-- **What:** the owner's caps round two ("обнаружил баг с ломаной и безье когда
-  возвращаю в обратную сторону второй сегмент, то есть отключение Cap обрезает и то
-  что не следовало бы", one screenshot): a wide V-shaped polyline with an uncapped
-  end lost body wherever it passed behind the OTHER end's cut plane. Headless
-  reproduction: 143 px of a 30-wide stroke's first segment eaten by the opposite
-  end's half-plane clip — the clips are INFINITE, while the caps may only reshape
-  their own endpoint.
-- **The fix:** the cap scheme reworked on top of V98's findings. Both caps on /
-  both off stay the single paints (`LineCap::Round` / `LineCap::Butt`). ONE cap: a
-  Butt stroke plus the rounded end's outward half-disk on a transparent SCRATCH —
-  the disk with `BlendMode::Plus` (premultiplied coverage saturates to the union:
-  a pixel straddling the shared butt plane reads c1 + c2 = 1), the finished
-  coverage transferred to the layer in ONE draw. No clip masks exist; the butt cut
-  never touches a returning segment; the translucent one-blend law holds. The
-  Bezier keeps its FIRST-class flattening (`flatten_bezier`: the stroke path and
-  the cap tangents derive from the SAME point chain — the wedge stays dead). The
-  intermediate V98 painter (`end_trim_clip`, the half-plane intersection) is
-  removed; the scratch covers the stroke's own padded bbox, not the whole canvas.
-- **Files:** `src/tools/shapes.rs` (the painter rework; the old cubic stroke path
-  replaced by the flattened chain), `src/tools/tests/caps_seam.rs` (+1 durable
-  test: `the_caps_never_eat_the_body` — the body-eating detector over the
-  returning kink, the owner's kink, the curved Bezier and a returning Bezier;
-  the V98 seam net stays green), `SPEC.md` (§4.x PER-END CAPS law rewritten),
-  `TIMING.md`, `DEBTS-verification.md` (V99), this file.
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 42 s (466 tests on the
-  `--features mcp` lane, 453 on the default lane, 1 ignored — was 465/452). wasm
-  check green (42.6 s). Sprite V-check: the owner's kink paints whole with flat
-  ends; the single-cap diagonal and the curved Bezier read seamless.
-- **Owner-checks:** V99 born (the click-through: the returning kink in all three
-  cap combinations, the curled-back Bezier, plus the V98 straight-line re-check).
-- **Commit title:** `Fix: the returning-segment cut — the caps add coverage instead of clipping the stroke`
-
-
-### 2026-12-06 — `Fix:` the single-cap wedge — one round stroke, the uncapped ends cut at their cap plane (owner report)
-
-- **What:** the owner's caps report with two screenshots: a line with ONLY ONE cap
-  checked showed a thin white gap between the cap and the body ("когда выбран только
-  один Cap то происходит какой-то белый зазор между Cap и линией, когда выбраны все 2
-  Cap то нормально всё"). Headless reproduction confirmed the mechanism: the old scheme
-  painted the shape TWICE — a `LineCap::Butt` stroke plus an outward half-disk fill per
-  rounded end — and the two cut planes only coincided for polylines; on a Bezier the
-  butt cut follows the FLATTENER's last chord while the cap tangent follows the curve's
-  END DERIVATIVE, so the planes fanned apart across the stroke width and a wedge of
-  canvas showed through (the sprite diagnostic measured 384 interior-seam pixels; after
-  the fix — 0).
-- **The fix:** ONE `LineCap::Round` stroke for the whole open path; every end WITHOUT a
-  cap is cut by a half-plane CLIP mask sitting ON that end's cap plane
-  (`shapes.rs::paint_open_stroke` + `end_trim_clip`). The clip region is the
-  INTERSECTION of the inner half-planes (rebuilt from the candidate vertices and
-  ordered around the centroid): with both caps off, each plane also cross-cuts the
-  other end's would-be cap — the union let the round caps survive on each other's side
-  and failed the old "both flat" pin until the intersection. One paint = no seam, no
-  wedge, and a translucent color blends exactly once (the darkest pixel of a
-  half-opaque stroke is the body itself).
-- **Files:** `src/tools/shapes.rs` (the painter rework + `end_trim_clip`),
-  `src/tools/tests/caps_seam.rs` (a NEW test module: the interior-seam detector, the
-  polyline matrix + the curved Bezier in both single-cap orientations, the both-caps
-  baseline, the one-blend law, the flat-cut pin), `SPEC.md` (§4.x PER-END CAPS law
-  rewritten), `TIMING.md`, `DEBTS-verification.md` (V98), this file.
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 37 s (465 tests on the
-  `--features mcp` lane, 452 on the default lane, 1 ignored — was 460/447). wasm check
-  green (40.9 s).
-- **Owner-checks:** V98 born (the click-through: one cap each side, the curved Bezier,
-  the both-flat rectangle, the translucent seam).
-- **Commit title:** `Fix: the single-cap wedge — one round stroke, the uncapped ends cut at their cap plane`
 
