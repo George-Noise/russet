@@ -20,11 +20,13 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-09 | the icon round's third pass on a recycled sandbox: rustup + the pinned 1.99.1 installed in-session (the components ride rust-toolchain.toml), the gates lane's target cache reused as-is | **≈35 s** | observed from the installer's file timestamps ≈ |
+| 2026-12-09 | the third pass's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 461 default / 474 mcp, 1 ignored) — the code byte-identical to the second round, everything warm | verify.sh **19 s** | verify.sh print |
+| 2026-12-09 | the Windows-icon round's full gate after the warm-up (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 460 default / 473 mcp, +2 asset tests) | verify.sh **42 s** | verify.sh print |
+| 2026-12-09 | the round's first cold `cargo check` — the target-gated build-dep attempt: the lock resolved (winresource + a toml stack) but build.rs failed (`winresource` unresolved on a non-Windows target — the dependency was not compiled for the host); fixed by the plain `[build-dependencies]` move | **83 s** | `time`d |
+| 2026-12-09 | this round (the Windows app icon) on a recycled sandbox: rustup + the pinned 1.99.1 + the wasm target installed in-session, then the detached gates warm-up (clippy + cargo test --no-run) | **≈3m** (started ≈11:39, finished 11:41:58) | observed from the warm-up log's finish stamp + the command start ≈ |
 | 2026-12-08 | this round (the debt bookkeeping + the scenario-suite park) on a recycled sandbox: rustup + the pinned 1.99.1 toolchain installed in-session, then the detached gates warm-up (clippy + cargo test --no-run, the cold lane) | **≈3m** (started 13:06:15, finished 13:09:23) | observed from the warm-up log's start/finish stamps ≈ |
 | 2026-12-08 | the same round's full gate after the warm-up (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; the suite park removed 8 tests from both lanes) | verify.sh **28 s** | verify.sh print |
-| 2026-12-07 | the mode-churn fix round on a recycled sandbox: the delivery artifacts had carried 175 pure-mode hunks (the clone came up +x everywhere) and the owner's git reported every file modified with unchanged content; deliver.sh gained the mode normalization + three guards; the sandbox recycle ALSO reset the worktree mid-round — the V103 edits replayed from the session history, the toolchain reinstalled in-session, the full gate (cold lane) | verify.sh ≈4 min (cold gates lane after the recycle) | observed from the gate output ≈ |
-| 2026-12-07 | the stubby-dash round: cap half-disks + the stubby pin; the full gate | verify.sh **43 s** | observed from the gate output ≈ |
-| 2026-12-07 | the Bezier speed round: the fold + extension-bisector silhouette, the fill-cost probes (1-rect bbox base 4.6 ms, ~50 us per subpath), the reversed-chord fix; the full gate | verify.sh **42 s** | observed from the gate output ≈ |
 
 ## Hot
 | 2026-12-03 | `cargo build` (native dev lane, incremental after the round's checks — the GUI probe's binary) | **1m37s** | `time`d |

@@ -1,3 +1,43 @@
+### 2026-12-09 — The first icon delivery shipped a WRONG render: cairosvg cannot draw the SVG
+
+- What happened: the owner rejected the delivered icon ("the .ico image does not match the .svg — it must be generated correctly, like when I open it in a browser or Inkscape"). Expected: the frozen `assets/made-without-ai/icon.svg`'s look; actual: the sun's stripe MASK was lost and the whole BRUSH group (reached through a `<use xlink:href>` copy) was missing — cairosvg's spec gaps (masks, gradient inheritance, use) silently dropped parts of the drawing.
+- How it showed up: a pixel diff between the old cairosvg PNG and the correct render disagrees on 11 % of the 256 px canvas; visually the brush is simply absent from the committed icon.ico/icon.png. A resvg 0.45 render of the same SVG matches a CHROME screenshot pixel-for-pixel (365/65536 px, anti-aliasing only) — the renderer, not the SVG, was at fault.
+- What it cost: the whole icon round re-worked the same day — the generator moved INTO the repo (build.rs + the shared src/icon_ico.rs packer), the renderer swapped to resvg (a build-dependency per the approval flow, F25), the committed icon binaries deleted.
+- What could improve: pick spec-complete renderers for derived assets (resvg over cairosvg), and diff every rendered asset against a BROWSER screenshot before shipping — "the SVG parses" is not "the SVG renders".
+
+### 2026-12-09 — the recycled sandbox came up with umask 0002 and deliver.sh's mode-compare failed on every file
+
+- What happened: the first delivery run failed with "MODE MISMATCH patched-base
+  <-> worktree (content matches, modes do not)". Cause: this sandbox's shell
+  umask is 0002 (the previous session's was 022), so deliver.sh's
+  `git archive | tar -xf` extracted the base tree 0664 while the mode-hygiene
+  pass had healed the worktree to 0644 — the mode list differed on EVERY
+  tracked file.
+- How it showed up: exit 1 with no artifact; the diagnosis cost one
+  manual reproduction of the compare steps (the git diff itself carried no
+  mode hunks, so the worktree side looked innocent).
+- Cost: ~5 minutes + one re-run.
+- What could improve: run deliver.sh under `(umask 022; ...)` on a recycled
+  sandbox; the pitfall is now documented in deliver.sh's MODE HYGIENE comment
+  (next to the 2026-12-07 mode-churn fix it extends).
+
+### 2026-12-09 — the batched clarifying-questions UI glitched on the owner's side and auto-answered
+
+- What happened: the session-start batched ask (the icon scope + the winresource
+  approval + the 4-newest debts) rendered for the owner as a "Confirm
+  Preferences" prompt that ERRORED in the chat and auto-selected answers
+  without showing him the questions; he reported it ("У тебя почему-то
+  случилась ошибка в чате... оно само за меня решило ответить") and re-stated
+  his real decisions in the remarks field.
+- How it showed up: the tool result carried selections he says he did not
+  make; only his free-text remarks are trustworthy for the round's decisions.
+- Cost: one round-trip; the answers were recoverable from the remarks (no
+  rework).
+- What could improve: for decision-heavy asks (dependency approvals, debts),
+  prefer a short plain-chat question list over the structured batcher, or
+  re-echo the received answers back for a one-word confirm when the batcher
+  misbehaves.
+
 ### tar in this sandbox restores git-archive files as 664 under umask 002 — deliver.sh failed on a mode mismatch that was pure environment — 2026-12-08
 
 - Expected vs actual: `git archive origin/master | tar -xf` must reproduce the

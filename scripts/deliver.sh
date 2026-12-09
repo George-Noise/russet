@@ -53,6 +53,12 @@ rm -f "$OUT/russet.zip" "$OUT/russet.patch" && mkdir -p "$OUT"
 # be stated to the owner; the guards below fail on anything else). The
 # healing persists in the worktree on purpose: it restores the state the
 # index declares, so the next `git status` is clean too.
+# UMASK PITFALL (caught 2026-12-09): the mode-compare extracts `git archive`
+# with the CALLER's umask — a recycled sandbox can come up with umask 0002,
+# so the extracted base lands 0664 against the healed 0644 tree and the
+# mode-compare fails on EVERY file. Run deliver.sh under `umask 022`
+# (e.g. `(umask 022; bash scripts/deliver.sh ...)`); no script change is
+# intended by that — it only neutralizes the environment.
 if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
   git ls-tree -r "$BASE" | while IFS=$'\t' read -r meta path; do
     case "${meta%% *}" in

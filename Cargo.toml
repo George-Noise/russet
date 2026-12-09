@@ -81,6 +81,41 @@ web-sys = { version = "0.3", features = [
     "HtmlAnchorElement",
 ] }
 
+# Windows exe icon resource (owner request 2026-12-09, chat-approved via the
+# AGENTS.md dependency flow): a build-dependency for `build.rs`, which embeds
+# `assets/icon.ico` (rendered from the frozen `assets/made-without-ai/icon.svg`)
+# as the exe's resource icon via rc.exe from the Windows SDK (ships with the
+# VS Build Tools the Windows builds already require). Plain [build-dependencies]
+# ON PURPOSE: build.rs is compiled for the HOST, and a target-gated
+# `[target.'cfg(windows)'.build-dependencies]` would make the `winresource::`
+# path unresolved on every non-Windows-TARGET build (the Linux gates, and
+# trunk-on-Windows for the wasm target — host cfg is NOT target cfg).
+# The owner's "WINDOWS + RELEASE only" rule is enforced at runtime in
+# build.rs: the resource step runs only when CARGO_CFG_TARGET_OS is windows
+# AND PROFILE is exactly "release" — dev builds carry no icons. Build-time
+# only: no runtime code, no runtime libs (flake.nix runtimeLibs untouched);
+# version 0.1.34 was current at approval time (0.1.31 the day of the ask);
+# default-features = false drops its toml-config stack (toml/
+# serde_spanned/toml_writer — winresource's optional `winresource.toml`
+# reader, unused here), so the graph gains ONLY winresource itself.
+# Build-time icon generation (owner request 2026-12-09, second round): the
+# icon binaries are NO LONGER in the repository — build.rs renders the frozen
+# `assets/made-without-ai/icon.svg` at build time into OUT_DIR (under
+# target/) and only the EXE carries the result, WINDOWS + RELEASE only.
+# `resvg` is the SVG rasterizer: a spec-complete pure-Rust renderer picked
+# AFTER the owner's mismatch report against the first delivery — the earlier
+# out-of-repo cairosvg pipeline drew the icon WRONG (cairosvg does not follow
+# the SVG's masks and gradient inheritance the way browsers/Inkscape do;
+# resvg does). Pure Rust, no C libs: flake runtimeLibs untouched, wasm-safe.
+# default-features = false drops the text stack (rustybuzz/fontdb) AND
+# raster-image decoding — the icon SVG carries no <text>/<image> elements;
+# if the SVG ever gains one, re-enabling that feature is a dependency change
+# (the AGENTS.md approval flow). Build-time only (HOST graph): no runtime
+# code, no runtime libs.
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+resvg = { version = "0.45", default-features = false }
+
 [features]
 # MCP server (owner request 2026-11-12, chat-approved): compiles the in-tree
 # MCP module (src/app/mcp.rs + children) that lets an AI agent drive the

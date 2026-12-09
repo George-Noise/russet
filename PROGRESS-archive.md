@@ -1,5 +1,44 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-07 — `Perf+Fix:` the Bezier silhouette folds its chain and the caps stop painting over the uncapped planes (owner report)
+
+- **What:** the owner reported BOTH on Bezier ("очень медленно работает алгоритм
+  в безье и при этом не работает отключение Cap в безье если хотя бы один Cap
+  включён"). Root cause of BOTH was one: the V100 silhouette kept a half-width
+  disk PER FLUTTER SAMPLE (up to 128 per cubic) — a ~40-thousand-node path
+  priced at ~55 ms per frame on the gates lane, and every disk near an
+  uncapped end REACHED OVER the butt plane, painting a round cap where the
+  checkbox says butt (the polyline never showed it: its points are far apart).
+- **The fix:** the silhouette FOLDS the chain into chords with a hard sag
+  budget (max deviation of the group's samples from the group's chord ≤ 0.15 px
+  — the edge stays ON the stroker's edge): one half-width rectangle per chord
+  group, the smooth joints bridged by the rectangles' own extension to the
+  neighbors' edge crossing (`r·tan(θ/2)` + 0.25 px, both chords read FORWARD),
+  disks only at the steep joints (>25°) and the capped ends; the Bezier's
+  dirty rect now comes from the FLATTENED chain, not the anchors and handles
+  (a far-pulled handle must not inflate the preview scratch). Along the way:
+  a fill-cost probe (a one-rect fill of a 1600×800 box costs 4.6 ms on the
+  gates lane — the bbox is the base price, every subpath adds ~50 us) and a
+  REVERSED-CHORD bug in the extension formula (I passed `-d` where the next
+  group's forward chord belongs: `θ` read as `π − θ`, `tan` exploded to ~1e16,
+  the rectangles stretched across the coordinate space — 52 ms frames).
+- **Numbers:** the 6-cubic one-cap Bezier bench: 55 ms (V100) → **14.8 ms**
+  (3.7×); the Bezier is no longer the slowest stroke lane. Also fixed in
+  passing: the V100 log entry said "µs" where milliseconds were meant.
+- **Files:** `src/tools/shapes.rs` (`open_silhouette_path` folded, `push_disk`
+  48→24 chords, `rasterize_bezier`/`bezier_scratch` extent by the chain,
+  `bezier_extent` deleted), `src/tools/tests/caps_seam.rs` (+2 durable tests:
+  `the_bezier_uncapped_end_stays_a_butt_cut`,
+  `the_uncapped_end_stays_butt_with_a_short_first_segment`), `SPEC.md`
+  (§3.x law rewritten), `TIMING.md`, `DEBTS-verification.md` (V101), this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 42 s (469 tests on
+  the `--features mcp` lane, 456 default, 1 ignored — was 467/454). No wasm
+  run (nothing web-facing). Sprite V-check: an S-curve with one cap — exact
+  flat butt cut on the uncapped side, a clean cap disk on the other, no seams.
+- **Owner-checks:** V101 born (the click-through: the Bezier drag lag, the cap
+  toggles on a Bezier, long handles).
+- **Commit title:** `Perf+Fix: the Bezier silhouette folds its chain and the caps stop painting over the uncapped planes`
+
 ### 2026-12-07 — `Perf:` the one-cap lane paints its silhouette in ONE fill — no scratch round-trip (owner report)
 
 - **What:** the owner confirmed the V99 fix and reported the cost ("Последнего бага
