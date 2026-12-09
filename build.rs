@@ -21,6 +21,12 @@
 //!   Build Tools the Windows builds already require; the crate searches the
 //!   SDK locations itself). `main.rs` embeds the generated window-icon PNG
 //!   under the same gates via `include_bytes!(OUT_DIR)`.
+//! - The same WINDOWS + RELEASE lane also prints a console note after the
+//!   embedding: Windows Explorer caches shell icons per exe path, so a
+//!   rebuilt exe can keep DRAWING the previous icon until the shell is
+//!   restarted (the owner hit exactly that — the bytes were already
+//!   correct), and the note hands over a restart one-liner that works in
+//!   both cmd.exe and Windows PowerShell.
 //!
 //! Dependency notes:
 //!
@@ -113,6 +119,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .ok_or("OUT_DIR is not valid UTF-8")?,
             )
             .compile()?;
+
+        // Windows Explorer caches shell icons per exe path, so a REBUILT exe
+        // can keep DRAWING the previous icon until the shell restarts (the
+        // owner's fourth-round report: the correct resvg render looked
+        // unchanged on his machine — the cache, not the bytes, was stale).
+        // Every release build therefore tells the developer to restart
+        // Explorer and hands over a one-liner that works in BOTH cmd.exe and
+        // Windows PowerShell 5.1: `&&` is no statement separator in Windows
+        // PowerShell 5.1 and `;` is no command separator in cmd, so the
+        // portable form delegates the whole restart to one `cmd /c` child.
+        // Cargo re-plays a build script's cached `cargo:warning` lines on
+        // every build even when the script does not re-run (the
+        // rerun-if-changed list above pins the re-run to the icon inputs;
+        // probed on the pinned toolchain, 2026-12-09), so the hint shows on
+        // every release build, not only when the icon inputs change.
+        println!("cargo:warning=Application icon embedded into the release executable.");
+        println!("cargo:warning=Windows Explorer caches icons: the taskbar may draw the old one.");
+        println!("cargo:warning=Restart Explorer (works in both CMD and PowerShell):");
+        println!("cargo:warning=    cmd /c \"taskkill /f /im explorer.exe & start explorer.exe\"");
     }
     Ok(())
 }

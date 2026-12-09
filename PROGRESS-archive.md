@@ -1,5 +1,39 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-07 — `Fix:` the cap is a HALF-disk — a dash shorter than the half-width keeps its flat cut (owner report)
+
+- **What:** the owner's screenshot ("[когда рисуется маленькая чёрточка то
+  получается что-то корявое"): a dash SHORTER than the half-width (a 6 px dash
+  at width 30) with one cap painted a round bulge PAST the opposite uncapped
+  butt plane — the full cap disk's near half is covered by the body only when
+  the body is LONGER than the radius; a 6 px body does not cover it, the
+  far half poked out around the flat cut and the cut went wavy. Reproduced
+  1:1 with a sprite before the fix; the fix's sprite is the exact strouk
+  shape (flat cut the full width + a clean semicircle cap).
+- **The fix:** the caps are HALF-disks now — a 12-chord semicircle bulging
+  outward past the end's cap plane, closed by the chord ON the plane; the
+  outward direction is the end GROUP's chord (fold), so the flat chord lands
+  exactly on the body's butt cut, and one fill sums the plane coverage to
+  one. On bodies longer than the radius the near half was covered by the
+  body anyway — zero visual change; on stubby dashes the bulge is gone.
+  The returning-segment law (caps ADD coverage) is untouched: a half-disk
+  still only adds.
+- **Files:** `src/tools/shapes.rs` (`push_cap_disk` + `cap_outward` added,
+  the cap block of `open_silhouette_path` switched to half-disks),
+  `src/tools/tests/caps_seam.rs` (+1 durable test:
+  `the_stubby_dash_keeps_its_butt_cut`), `SPEC.md` (§3.x law), `TIMING.md`,
+  `DEBTS-verification.md` (V102), this file.
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 43 s (470 tests
+  on the `--features mcp` lane, 457 default, 1 ignored — was 469/456). No
+  wasm run (nothing web-facing). Sprite V-check: the 6 px dash with one cap
+  — exact flat cut + clean cap; both caps — a clean capsule; the seam net
+  (16 tests) green.
+- **Owner-checks:** V102 born (the click-through: stubby dashes of every
+  type with the cap checkboxes, and the pipeline review the owner asked
+  for — see the chat reply of this round).
+- **Commit title:** `Fix: the cap is a HALF-disk — a dash shorter than the half-width keeps its flat cut`
+
+
 ### 2026-12-07 — `Perf+Fix:` the Bezier silhouette folds its chain and the caps stop painting over the uncapped planes (owner report)
 
 - **What:** the owner reported BOTH on Bezier ("очень медленно работает алгоритм
