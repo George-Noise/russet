@@ -30,8 +30,53 @@ use crate::app::launch::parse_hex_components;
 use crate::app::placement::{first_open_gap, place_floating_window};
 use crate::palette::{COLORS, COLS, GRID_WIDTH, ROWS, TILE};
 
-fn palette_window_id() -> Id {
+pub(super) fn palette_window_id() -> Id {
     Id::unique("palette_window")
+}
+
+pub(super) fn palette_window_builder<'a>(
+    ctx: &'a Context,
+    open: &'a mut bool,
+    smartphone: bool,
+) -> egui::Window<'a> {
+    egui::Window::new("Palette")
+        .id(palette_window_id())
+        .open(open)
+        // A fully collapsed window paints NO window frame (owner report
+        // 2026-12-10 — see `super::window_frame_unless_collapsed`): the same
+        // auto-sized-sliver bulge the Tools window had.
+        .frame(super::window_frame_unless_collapsed(
+            ctx,
+            palette_window_id(),
+        ))
+        // The title strip's frame, PASSED EXPLICITLY (owner report
+        // 2026-12-10, the first collapsed-strip cut regressed HERE): egui
+        // resolves the strip's paint frame as
+        // `title_frame.unwrap_or(window_frame)` (`window.rs::show_dyn`) —
+        // without an explicit `.title_frame` the strip INHERITS the window
+        // frame, so the collapsed `Frame::NONE` above erased the strip's own
+        // fill+stroke with it: the collapsed Palette kept only its dark
+        // title text on the desktop background (the owner's "faded Palette"
+        // screenshot). This explicit default frame is the exact
+        // `Frame::window(&style)` the implicit path unwraps to while the
+        // window is expanded, so the expanded look does not move; collapsed,
+        // the strip keeps painting its own background from THIS frame while
+        // the window frame paints nothing. The Tools window has carried the
+        // same explicit pair since variant A2 (`super::tools_title_frame`) —
+        // which is why its strip survived the same suppression untouched.
+        .title_frame(egui::Frame::window(&ctx.global_style()))
+        // First open (§3.3): the window's bottom-left corner sits 0.5rem
+        // from the main window's left and bottom edges (`Align2::LEFT_BOTTOM`
+        // pivot interprets `default_pos` as that corner's position) —
+        // FLUSH 0 on a smartphone web session (owner request
+        // 2026-11-25, SPEC §3.11 — latched at startup since 2026-11-26).
+        // As with Tools, the stored position wins after any move.
+        .pivot(egui::Align2::LEFT_BOTTOM)
+        .default_pos(
+            ctx.content_rect().left_bottom()
+                + egui::vec2(first_open_gap(smartphone), -first_open_gap(smartphone)),
+        )
+        .auto_sized() // size follows the content; no resize handles
 }
 
 impl App {
@@ -45,78 +90,63 @@ impl App {
         // 2026-11-26 keyed on the FROZEN startup latch (a rotation never
         // re-decides it).
         let smartphone = self.smartphone_session();
-        let shown = egui::Window::new("Palette")
-            .id(palette_window_id())
-            .open(&mut open)
-            // First open (§3.3): the window's bottom-left corner sits 0.5rem
-            // from the main window's left and bottom edges (`Align2::LEFT_BOTTOM`
-            // pivot interprets `default_pos` as that corner's position) —
-            // FLUSH 0 on a smartphone web session (owner request
-            // 2026-11-25, SPEC §3.11 — latched at startup since 2026-11-26).
-            // As with Tools, the stored position wins after any move.
-            .pivot(egui::Align2::LEFT_BOTTOM)
-            .default_pos(
-                ctx.content_rect().left_bottom()
-                    + egui::vec2(first_open_gap(smartphone), -first_open_gap(smartphone)),
-            )
-            .auto_sized() // size follows the content; no resize handles
-            .show(ctx, |ui| {
-                // Top: the primary/secondary color wells. A click on a well
-                // opens egui's color picker for that color (the former
-                // "Custom…" button, one per color); Swap sits to the right.
-                // No hotkey behind it — §3.9 stays exhaustive and the label
-                // names no key either (owner request 2026-11-15).
-                ui.horizontal(|ui| {
-                    color_swell_button(ui, &mut self.tools.primary, 32.0);
-                    color_swell_button(ui, &mut self.tools.secondary, 32.0);
-                    if ui.button("Swap").clicked() {
-                        std::mem::swap(&mut self.tools.primary, &mut self.tools.secondary);
-                    }
-                });
-
-                // A plain ui.separator() fills all available width; inside an
-                // auto-sized window that width feeds back into the window size
-                // until the window spans the whole screen. Pin the divider to
-                // the swatch-grid width instead (6.0 pt = default height).
-                ui.add_sized([GRID_WIDTH, 6.0], egui::Separator::default());
-
-                // Bottom: the seamless preset grid — tiles touch each other
-                // (gap 0) and have no outline. LMB sets the primary color,
-                // RMB the secondary. Not an egui::Grid: Grid enforces a
-                // minimum column width (`interact_size.x`, 40 pt by default),
-                // which leaves gaps between the 20 pt tiles. One exact-size
-                // block is allocated instead; neighboring tiles share edges,
-                // and clicks are resolved manually from the pointer position.
-                let grid_size = egui::vec2(GRID_WIDTH, ROWS as f32 * TILE);
-                let (grid_rect, grid) = ui.allocate_exact_size(grid_size, Sense::click());
-                for row in 0..ROWS {
-                    for col in 0..COLS {
-                        let tile = Rect::from_min_size(
-                            grid_rect.min + egui::vec2(col as f32 * TILE, row as f32 * TILE),
-                            egui::vec2(TILE, TILE),
-                        );
-                        ui.painter()
-                            .rect_filled(tile, 0.0, COLORS[row * COLS + col]);
-                    }
+        let shown = palette_window_builder(ctx, &mut open, smartphone).show(ctx, |ui| {
+            // Top: the primary/secondary color wells. A click on a well
+            // opens egui's color picker for that color (the former
+            // "Custom…" button, one per color); Swap sits to the right.
+            // No hotkey behind it — §3.9 stays exhaustive and the label
+            // names no key either (owner request 2026-11-15).
+            ui.horizontal(|ui| {
+                color_swell_button(ui, &mut self.tools.primary, 32.0);
+                color_swell_button(ui, &mut self.tools.secondary, 32.0);
+                if ui.button("Swap").clicked() {
+                    std::mem::swap(&mut self.tools.primary, &mut self.tools.secondary);
                 }
-                if let Some(pos) = grid.interact_pointer_pos() {
-                    let dx = pos.x - grid_rect.min.x;
-                    let dy = pos.y - grid_rect.min.y;
-                    if dx >= 0.0 && dy >= 0.0 {
-                        let col = (dx / TILE) as usize;
-                        let row = (dy / TILE) as usize;
-                        if col < COLS && row < ROWS {
-                            let color = COLORS[row * COLS + col];
-                            if grid.clicked() {
-                                self.tools.primary = color;
-                            }
-                            if grid.secondary_clicked() {
-                                self.tools.secondary = color;
-                            }
+            });
+
+            // A plain ui.separator() fills all available width; inside an
+            // auto-sized window that width feeds back into the window size
+            // until the window spans the whole screen. Pin the divider to
+            // the swatch-grid width instead (6.0 pt = default height).
+            ui.add_sized([GRID_WIDTH, 6.0], egui::Separator::default());
+
+            // Bottom: the seamless preset grid — tiles touch each other
+            // (gap 0) and have no outline. LMB sets the primary color,
+            // RMB the secondary. Not an egui::Grid: Grid enforces a
+            // minimum column width (`interact_size.x`, 40 pt by default),
+            // which leaves gaps between the 20 pt tiles. One exact-size
+            // block is allocated instead; neighboring tiles share edges,
+            // and clicks are resolved manually from the pointer position.
+            let grid_size = egui::vec2(GRID_WIDTH, ROWS as f32 * TILE);
+            let (grid_rect, grid) = ui.allocate_exact_size(grid_size, Sense::click());
+            for row in 0..ROWS {
+                for col in 0..COLS {
+                    let tile = Rect::from_min_size(
+                        grid_rect.min + egui::vec2(col as f32 * TILE, row as f32 * TILE),
+                        egui::vec2(TILE, TILE),
+                    );
+                    ui.painter()
+                        .rect_filled(tile, 0.0, COLORS[row * COLS + col]);
+                }
+            }
+            if let Some(pos) = grid.interact_pointer_pos() {
+                let dx = pos.x - grid_rect.min.x;
+                let dy = pos.y - grid_rect.min.y;
+                if dx >= 0.0 && dy >= 0.0 {
+                    let col = (dx / TILE) as usize;
+                    let row = (dy / TILE) as usize;
+                    if col < COLS && row < ROWS {
+                        let color = COLORS[row * COLS + col];
+                        if grid.clicked() {
+                            self.tools.primary = color;
+                        }
+                        if grid.secondary_clicked() {
+                            self.tools.secondary = color;
                         }
                     }
                 }
-            });
+            }
+        });
         if let Some(response) = &shown {
             place_floating_window(
                 ctx,

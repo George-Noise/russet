@@ -5,12 +5,15 @@
 //! the panel's Size block (label above, narrowed slider, the manual-entry
 //! box, the rows gap), [`select_panel`] the Select tool's mode/ops rows
 //! (owner request 2026-11-20), [`tools_strip`] the Tools window's
-//! title-strip fit, [`icon_snap`] the icon button's pixel-grid snapping
-//! (owner request 2026-12-03). The Palette window's color-well tests live
-//! in the child module (`palette_window/tests.rs`) — they followed the
-//! palette code there in the owner-approved 2026-11-19 split (AGENTS.md
-//! "Tests" rule 2: move the test, not the visibility).
+//! title-strip fit, [`collapsed_frame`] the collapsed auto-sized windows'
+//! window-frame paint (owner report 2026-12-10: no degenerate frame rect —
+//! the collapsed strips' left-edge pixels), [`icon_snap`] the icon button's
+//! pixel-grid snapping (owner request 2026-12-03). The Palette window's
+//! color-well tests live in the child module (`palette_window/tests.rs`) —
+//! they followed the palette code there in the owner-approved 2026-11-19
+//! split (AGENTS.md "Tests" rule 2: move the test, not the visibility).
 
+mod collapsed_frame;
 mod common;
 mod icon_snap;
 mod select_panel;

@@ -77,6 +77,55 @@ fn tools_title_frame(ctx: &Context) -> egui::Frame {
     frame
 }
 
+/// The window frame the two AUTO-SIZED floating windows ("Tools", "Palette")
+/// are shown with: egui's default window frame, or NO paint at all while the
+/// window is FULLY collapsed (owner report 2026-12-10: collapsed strips grew
+/// a few gray pixels sticking out at their left edge).
+///
+/// WHY: egui clamps the title strip's cursor advance to ZERO WIDTH for
+/// auto-sized windows (`window.rs::title_ui`, "We may not allocate in the
+/// horizontal direction as that would break auto sizing"), so the strip
+/// never contributes width to the window. While the body is open that is
+/// invisible — the body fixes the width — but a COLLAPSED window has no
+/// body, so the `Resize` container's last content size collapses to ~0 and
+/// the window's own area rect degenerates to a ~stroke-width sliver, while
+/// the strip keeps painting its full-width rounded rect (`title_ui` paints
+/// the strip's own fill+stroke at the atoms rect — THAT paint is the visible
+/// strip). The window frame still paints fill+stroke on the sliver: a
+/// rounded rect (radius 6) NARROWER than its own corner radius, whose stroke
+/// tessellates into a self-intersecting path whose ink sticks out past the
+/// strip's rounded corners at the left edge (pixel-measured headless: the
+/// area rect [[8 382] - [10 418]] against the strip's painted [[8 382] -
+/// [85 418]]). Suppressing the frame's paint at openness <= 0 removes ONLY
+/// that sliver — the strip keeps its own paint (its fill+stroke/rounding come
+/// from the TITLE frame: `window.rs::show_dyn` resolves
+/// `title_frame.unwrap_or(window_frame)`, so BOTH these builders must pass an
+/// explicit `.title_frame` — the Tools strip has one since variant A2
+/// ([`tools_title_frame`]), the Palette strip got one after the owner's
+/// 2026-12-10 regression report (`palette_window_builder`: without it the
+/// collapsed strip inherited the suppressed `Frame::NONE` and lost its
+/// background, leaving bare title text on the desktop) — so the collapsed
+/// look is pixel-identical;
+/// expanded windows and the collapse/expand ANIMATION (openness > 0 — the
+/// animating body still needs its background) keep the normal frame.
+///
+/// The openness read mirrors exactly what `title_ui` computes this frame
+/// (`CollapsingState::openness` → `Context::animate_bool_responsive`, a pure
+/// function of the stored toggle time and THIS frame's input time —
+/// `animation_manager.rs` mutates nothing on a re-read, so reading it here
+/// and again inside `Window::show` is safe), which lands the suppression on
+/// the very frame the collapse animation settles — never mid-animation. No
+/// stored state (the first frame ever) keeps the normal frame.
+fn window_frame_unless_collapsed(ctx: &Context, area_id: Id) -> egui::Frame {
+    let collapsed = egui::collapsing_header::CollapsingState::load(ctx, area_id.with("collapsing"))
+        .is_some_and(|state| state.openness(ctx) <= 0.0);
+    if collapsed {
+        egui::Frame::NONE
+    } else {
+        egui::Frame::window(&ctx.global_style())
+    }
+}
+
 /// The width of the Size block's slider: EXACTLY the Shape panel's widest
 /// button row (3 × [`TOOL_BUTTON_PT`] + 2 × [`TOOL_GRID_GAP`]) — the owner's
 /// 2026-11-20 pass moved the "Size" label ABOVE the slider and narrowed the
@@ -108,6 +157,11 @@ fn tools_window_builder<'a>(
         // 2026-11-19, "variant A2"): without this the both-buttons strip paints
         // ~11 pt past the window's right edge and the ✕ lands half outside it.
         .title_frame(tools_title_frame(ctx))
+        // A fully collapsed window paints NO window frame (owner report
+        // 2026-12-10: the collapsed area rect degenerates to a ~2-pt sliver and
+        // the frame's rounded stroke bulges past the strip's corners at the
+        // left edge — see `window_frame_unless_collapsed`).
+        .frame(window_frame_unless_collapsed(ctx, tools_window_id()))
         // First open (§3.2): 0.5rem from the left edge (FLUSH 0 on a
         // smartphone web session — owner request 2026-11-25, SPEC
         // §3.11 — latched at startup since 2026-11-26); vertically a bit

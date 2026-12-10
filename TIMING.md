@@ -20,20 +20,18 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
-| 2026-12-09 | the icon round's third pass on a recycled sandbox: rustup + the pinned 1.99.1 installed in-session (the components ride rust-toolchain.toml), the gates lane's target cache reused as-is | **≈35 s** | observed from the installer's file timestamps ≈ |
-| 2026-12-09 | the third pass's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 461 default / 474 mcp, 1 ignored) — the code byte-identical to the second round, everything warm | verify.sh **19 s** | verify.sh print |
-| 2026-12-09 | the Windows-icon round's full gate after the warm-up (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 460 default / 473 mcp, +2 asset tests) | verify.sh **42 s** | verify.sh print |
-| 2026-12-09 | the round's first cold `cargo check` — the target-gated build-dep attempt: the lock resolved (winresource + a toml stack) but build.rs failed (`winresource` unresolved on a non-Windows target — the dependency was not compiled for the host); fixed by the plain `[build-dependencies]` move | **83 s** | `time`d |
-| 2026-12-09 | this round (the Windows app icon) on a recycled sandbox: rustup + the pinned 1.99.1 + the wasm target installed in-session, then the detached gates warm-up (clippy + cargo test --no-run) | **≈3m** (started ≈11:39, finished 11:41:58) | observed from the warm-up log's finish stamp + the command start ≈ |
-| 2026-12-08 | this round (the debt bookkeeping + the scenario-suite park) on a recycled sandbox: rustup + the pinned 1.99.1 toolchain installed in-session, then the detached gates warm-up (clippy + cargo test --no-run, the cold lane) | **≈3m** (started 13:06:15, finished 13:09:23) | observed from the warm-up log's start/finish stamps ≈ |
-| 2026-12-08 | the same round's full gate after the warm-up (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; the suite park removed 8 tests from both lanes) | verify.sh **28 s** | verify.sh print |
+| 2026-12-10 | this round (the Palette title-frame amendment) on a recycled sandbox: rustup + the pinned 1.99.1 installed in-session (the /tmp toolchain and the xkbfix/xdotool debs all wiped by the recycle and rebuilt) | **≈3m** | observed from the install log timestamps ≈ |
+| 2026-12-10 | the round's first cold `cargo check --profile gates` (the fresh clone + the previous delivery replayed; the gates lane's deps compiled from zero) | **1m 34s** | `time`d |
+| 2026-12-10 | the red-proof `cargo test --profile gates collapsed_frame` (cold test-binary link; the new strip-background test proven RED on the builder without the explicit title frame) | **1m 38s** | `time`d |
+| 2026-12-10 | `cargo build --features mcp` (the cold dev lane, for the Xvfb GUI probes) | **2m 08s** | `time`d |
+| 2026-12-10 | this round (the collapsed-strip fix) on a fresh clone: rustup + stable (the egui probe) + the pinned 1.99.1 installed in-session, the wasm target added, then the detached gates warm-up (clippy + cargo test --no-run, cold lane) | **≈3m** (started 10:23, finished 10:26:53) | observed from the warm-up log's start/finish stamps ≈ |
 
 ## Hot
+| 2026-12-10 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 466 default / 479 mcp, +1 strip-background test, 1 ignored) — the gates lane recompiled the crate per stage | verify.sh **40 s**; a warm re-run **19 s** | verify.sh print |
+| 2026-12-10 | this round's full gate after the warm-up (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 465 default / 478 mcp, +4 collapse-frame tests, 1 ignored) | verify.sh **30 s** | verify.sh print |
+| 2026-12-10 | `cargo build --features mcp` (the dev lane, for the Xvfb visual-driver run) | **1m39s** | build print |
+| 2026-12-10 | `cargo check --target wasm32-unknown-unknown` (the shared windows.rs change) | **41 s** | cargo print |
 | 2026-12-03 | `cargo build` (native dev lane, incremental after the round's checks — the GUI probe's binary) | **1m37s** | `time`d |
-| 2026-12-03 | `bash scripts/verify.sh` (this round's full gate — the warm-up-heated gates lane: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 424 tests, the biggest test lane 9.6 s) | **34 s** | verify.sh print |
-| 2026-12-03 | `bash scripts/verify.sh` (the seventh-pass round's full gate — the gates lane pre-heated by the round's icon-test builds: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 423 tests, the biggest test lane 9.7 s) | **92 s** | verify.sh print |
-| 2026-12-02 | `bash scripts/verify.sh` (the fill-icon round's full gate — the gates lane pre-heated by the round's icons_dump builds: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 420 tests, the biggest test lane 9.8 s) | **92 s** | verify.sh print |
-| 2026-12-02 | `bash scripts/verify.sh` (the select-split round's full gate — the warm-up-heated gates lane: rules + fmt + clippy ×3 lanes + `cargo test` ×2; 420 tests, the biggest test lane 9.6 s) | **27 s** | verify.sh per-stage print |
 
 ## Reading the numbers
 

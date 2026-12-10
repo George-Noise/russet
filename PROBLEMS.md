@@ -1,3 +1,25 @@
+### 2026-12-10 — the regression test's red-proof unexpectedly PASSED — a size-only paint assert caught egui's topmost highlight, not the strip
+
+- What happened: the new collapsed-strip-background test (the V110 amendment
+  round) was expected to FAIL on the builder without the fix; it PASSED.
+  Expected "no strip-sized paint at all"; actual: egui's
+  `window_highlight_topmost` path (`title_ui`'s `active` branch) fills the
+  strip's atoms rect with `widgets.open.weak_bg_fill` THROUGH the suppressed
+  `Frame::NONE` header frame — at radius 0 with no stroke — a strip-SIZED
+  rect, so the size-only assert (`width >= 40 && height >= 20`) matched the
+  highlight and never saw the missing strip background.
+- How it showed up: a throwaway rasterizing probe dumping every painted rect
+  (fill colors included) found the lone radius-0 166x22 fill; the headless
+  assertion was then tightened to the ROUNDED paint (radius >= 4), and the
+  red-proof re-run went RED as expected.
+- Cost: ~15 min + one rebuild; no delivery damage (tightened before shipping).
+- What could improve: prove a NEW regression test RED before trusting it —
+  the previous round proved ITS tests red, but the test added the NEXT round
+  reused that suite's size-only pattern without its own red-proof until after
+  the fix. Pin a paint's SHAPE (rounding), never just its size. The durable
+  fact moved to docs/agents/egui-quirks.md (the explicit-title-frame rule +
+  the topmost-highlight trap).
+
 ### 2026-12-09 — The first icon delivery shipped a WRONG render: cairosvg cannot draw the SVG
 
 - What happened: the owner rejected the delivered icon ("the .ico image does not match the .svg — it must be generated correctly, like when I open it in a browser or Inkscape"). Expected: the frozen `assets/made-without-ai/icon.svg`'s look; actual: the sun's stripe MASK was lost and the whole BRUSH group (reached through a `<use xlink:href>` copy) was missing — cairosvg's spec gaps (masks, gradient inheritance, use) silently dropped parts of the drawing.
