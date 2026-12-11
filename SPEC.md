@@ -726,6 +726,21 @@ the whole resize feature); it narrows the "transforms (rotate/flip/image scale)"
 exactly this dialog and reuses the pinned `image` crate (`imageops` — no new
 dependencies). Nothing else on this list is re-enabled.
 
+Exception (owner request, 2026-12-11): **macOS release builds** are IN scope as a
+CI-ONLY lane: `.github/workflows/macos.yml` (manual dispatch, arm64 macOS runner)
+runs the unit tests natively on arm64, builds `aarch64-apple-darwin` (native) and
+`x86_64-apple-darwin` (cross-compiled — the Apple SDK ships both slices), merges a
+`lipo` universal, packages unsigned `.app` bundles (Info.plist + an icns packed from
+build.rs's OUT_DIR `icon.png`) and attaches the three zips to a prerelease. NO Rust
+code is macOS-gated and NO new dependencies: the app compiles for macOS unchanged
+(the platform branches are `cfg!()` macros in main.rs, `platform_label` already
+reports "macOS", rfd dispatches its native dialogs to the main thread itself, winit's
+wayland/x11 crates are target-gated away on macOS). The builds are unsigned — the
+Gatekeeper first-launch fixes are documented in README (macOS section) and ride in
+each zip as INSTALL.txt; code signing/notarization stays out of scope until the
+owner decides otherwise. The "macOS and Linux builds/CI" item above narrows to
+**Linux only** by this exception; nothing else is re-enabled.
+
 ## 7. Acceptance checklist — run manually at the end of M9
 
 **Windows (native):**
@@ -804,6 +819,26 @@ rustup target add wasm32-unknown-unknown
 cargo install trunk --locked --version 0.22.1      # trunk is PINNED — see AGENTS.md "Repo facts"
 trunk serve                                     # http://127.0.0.1:8080
 trunk build --release                           # static files in dist/
+
+# --- macOS (owner request 2026-12-11) ---
+# Building from source (Apple silicon or Intel): Xcode Command Line Tools + rustup.
+xcode-select --install      # once — the Apple SDK / clang
+rustup update               # keep rustup current; rust-toolchain.toml pins 1.99.1
+cargo run                   # dev build, native for the machine
+cargo build --release       # release (fat LTO) -> target/release/russet
+
+# Prebuilt macOS release artifacts ride CI (.github/workflows/macos.yml,
+# manual dispatch — Actions -> macOS builds -> Run workflow): the unit tests
+# run natively on arm64 first, then the lane builds aarch64-apple-darwin
+# (native), x86_64-apple-darwin (cross-compiled on the same runner) and a
+# lipo universal, packs unsigned Russet.app bundles (Info.plist + icns from
+# build.rs's OUT_DIR icon.png) and attaches Russet-macos-arm64.zip /
+# Russet-macos-intel.zip / Russet-macos-universal.zip to a prerelease.
+# Release assets download without a GitHub login — that is how a tester gets
+# the link. The builds are unsigned: Gatekeeper's first-launch warning clears
+# via right-click -> Open, `xattr -cr Russet.app`, or System Settings ->
+# Privacy & Security -> Open Anyway (macOS 15+). Code signing/notarization
+# needs an Apple Developer account — deliberately out of scope for now.
 ```
 
 cargo and trunk build in parallel on all logical cores by default — no `-j` flags are needed and none should be passed.

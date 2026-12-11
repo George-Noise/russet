@@ -1,0 +1,193 @@
+# macOS release lane (owner request 2026-12-11): the app on Apple silicon
+# (M-series) AND on Intel Macs, from ONE arm64 macOS runner.
+#
+# The Apple toolchain ships both CPU slices, so the runner produces:
+#   aarch64-apple-darwin — Apple Silicon (M1/M2/M3/M4), native
+#   x86_64-apple-darwin  — Intel, CROSS-COMPILED on the same runner
+#   universal            — the two merged by `lipo` into one binary that
+#                          runs on both CPU families
+# Each build is packaged as a minimal UNSIGNED Russet.app (Info.plist + an
+# icns packed from build.rs's OUT_DIR icon.png — the rendering runs on every
+# target, so the PNG exists on macOS too) and zipped. When "create_release"
+# is on (default), a GitHub prerelease carries the three zips: release
+# assets download without a GitHub login, which is how the owner hands a
+# plain link to a tester.
+#
+# This is NOT the done-gate (that stays ci.yml on ubuntu) — it is the
+# distribution lane. It still runs the unit tests natively on arm64 first,
+# so a macOS-only breakage stops the lane before the slow release builds.
+# The app needs NO macOS-specific code: the platform branches are cfg!()
+# macros in main.rs (platform_label already reports "macOS"), rfd dispatches
+# its dialogs to the main thread itself, and winit's wayland/x11 crates are
+# target-gated away on macOS. Adding the workflow is the owner-approved
+# build-tooling change (AGENTS.md "Repo facts": workflow edits need the
+# owner's OK — given in the 2026-12-11 macOS-builds request; SPEC §6 now
+# carries the matching exception).
+#
+# Gatekeeper: the builds are unsigned and un-notarized (no Apple Developer
+# account behind test builds), so macOS warns on the first launch. The
+# release notes and the INSTALL.txt inside every zip carry the fixes
+# (right-click -> Open, `xattr -cr Russet.app`, or System Settings ->
+# Privacy & Security -> Open Anyway on macOS 15+). Code signing is
+# deliberately out of scope until the owner decides otherwise.
+#
+# Run manually: Actions -> macOS builds -> Run workflow (the file must be on
+# master for the button to exist). "create_release" off = workflow artifacts
+# only, a dry run without a new prerelease.
+
+name: macOS builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish the three zips as a prerelease (off = artifacts only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: tests + release builds (arm64, intel, universal)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pinned toolchain + both macOS targets
+        run: |
+          cargo --version  # rust-toolchain.toml pins 1.99.1 — rustup installs it here
+          rustup target add --toolchain 1.99.1 aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Unit tests, native arm64 (fail fast before the slow release builds)
+        run: cargo test --profile gates
+
+      - name: Release builds (Apple silicon native, Intel cross-compiled)
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+
+      - name: Universal binary (lipo) + slice check
+        run: |
+          mkdir -p target/universal
+          lipo -create \
+            target/aarch64-apple-darwin/release/russet \
+            target/x86_64-apple-darwin/release/russet \
+            -output target/universal/russet
+          lipo -info target/universal/russet
+          file target/aarch64-apple-darwin/release/russet \
+               target/x86_64-apple-darwin/release/russet \
+               target/universal/russet
+
+      - name: Smoke test — --help prints and exits without a window
+        run: |
+          target/aarch64-apple-darwin/release/russet --help | head -3
+          # Best-effort Intel-slice run under Rosetta 2; silently skipped when
+          # the runner has no Rosetta — the slice is lipo-verified above anyway.
+          arch -x86_64 target/x86_64-apple-darwin/release/russet --help | head -3 || true
+
+      - name: Pack the .app bundles and the three zips
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          SHA="${GITHUB_SHA::7}"
+          ICON=$(ls target/aarch64-apple-darwin/release/build/russet-*/out/icon.png)
+          python3 - "$ICON" <<'PY'
+          # A one-entry icns (ic08 = 256x256) from build.rs's rendered 256 px
+          # PNG: 'icns' header (4cc + u32 BE total size) + one entry
+          # (4cc + u32 BE entry size + PNG bytes).
+          import struct, sys
+          png = open(sys.argv[1], "rb").read()
+          entry = b"ic08" + struct.pack(">I", 8 + len(png)) + png
+          open("icon.icns", "wb").write(b"icns" + struct.pack(">I", 8 + len(entry)) + entry)
+          PY
+          make_app() {
+            bin="$1"; zip="$2"
+            rm -rf stage
+            mkdir -p stage/Russet.app/Contents/MacOS stage/Russet.app/Contents/Resources
+            cp "$bin" stage/Russet.app/Contents/MacOS/russet
+            chmod +x stage/Russet.app/Contents/MacOS/russet
+            cp icon.icns stage/Russet.app/Contents/Resources/icon.icns
+            cat > stage/Russet.app/Contents/Info.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Russet</string>
+            <key>CFBundleDisplayName</key><string>Russet</string>
+            <key>CFBundleIdentifier</key><string>io.github.george-noise.russet</string>
+            <key>CFBundleExecutable</key><string>russet</string>
+            <key>CFBundleIconFile</key><string>icon.icns</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>CFBundleDevelopmentRegion</key><string>en</string>
+            <key>LSMinimumSystemVersion</key><string>10.15</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
+          </dict>
+          </plist>
+          PLIST
+            cat > stage/INSTALL.txt <<TXT
+          Russet ${VERSION} — macOS build (commit ${SHA})
+          This zip: ${zip}
+
+          Run:
+            1. Unzip — you get Russet.app (and this INSTALL.txt).
+            2. Move Russet.app wherever you like (Applications is fine).
+            3. FIRST LAUNCH — the build is unsigned, so macOS will warn once:
+               - macOS 14 (Sonoma) or older: right-click Russet.app -> Open -> Open.
+               - macOS 15 (Sequoia) and newer: double-click once (macOS refuses),
+                 then System Settings -> Privacy & Security, scroll to the
+                 Security section, click "Open Anyway" -> Open.
+               - Or in Terminal: xattr -cr /path/to/Russet.app
+                 (drops the quarantine flag; after that it opens normally).
+            4. If you prefer to build it yourself from the source instead:
+                 xcode-select --install                    (once)
+                 curl https://sh.rustup.rs -sSf | sh       (once)
+                 cargo run                                 (inside the repo)
+
+          Good things to test: drawing, undo/redo (Cmd+Z / Cmd+Shift+Z), the
+          Layers window (thumbnails, the bottom +/x/arrow bar, drag reorder,
+          right-click menu), Open/Save via the native dialogs, canvas zoom/pan.
+          Please report the macOS version and the chip along with anything that
+          breaks or looks off.
+          TXT
+            (cd stage && zip -qr "../$zip" Russet.app INSTALL.txt)
+          }
+          make_app target/aarch64-apple-darwin/release/russet Russet-macos-arm64.zip
+          make_app target/x86_64-apple-darwin/release/russet Russet-macos-intel.zip
+          make_app target/universal/russet Russet-macos-universal.zip
+          ls -la Russet-macos-*.zip
+
+      - name: Upload the zips as workflow artifacts (the no-release dry-run path)
+        uses: actions/upload-artifact@v4
+        with:
+          name: russet-macos-builds
+          path: Russet-macos-*.zip
+
+      - name: Publish the prerelease with the three zips
+        if: ${{ inputs.create_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="macos-$(date +%Y%m%d)-run${GITHUB_RUN_NUMBER}"
+          SHA="${GITHUB_SHA::7}"
+          gh release create "$TAG" \
+            --prerelease \
+            --title "macOS test build ($TAG)" \
+            --notes "macOS test build of russet at commit ${SHA} (Cargo version 0.1.0).
+
+          Artifacts:
+          - Russet-macos-arm64.zip — Apple Silicon (M1/M2/M3/M4), native. Start here on an M-chip Mac.
+          - Russet-macos-intel.zip — Intel (x86_64); also runs on an M-chip Mac through Rosetta 2.
+          - Russet-macos-universal.zip — both CPU slices in one binary (runs on both families).
+
+          The builds are UNSIGNED (no Apple Developer account behind test builds),
+          so Gatekeeper warns on the first launch — see INSTALL.txt inside each zip.
+          Quick fixes: right-click the app -> Open, or in Terminal
+          xattr -cr Russet.app, or System Settings -> Privacy & Security -> Open Anyway.
+
+          The unit tests ran natively on the arm64 runner before packaging." \
+            Russet-macos-arm64.zip Russet-macos-intel.zip Russet-macos-universal.zip

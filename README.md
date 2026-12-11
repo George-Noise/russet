@@ -1,8 +1,9 @@
 # Russet
 
-Build and run instructions for NixOS, Windows, and Web. The repo pins its Rust
-toolchain (`rust-toolchain.toml`, 1.99.1) — the first cargo command installs it
-automatically via rustup. Rust 1.95 or newer is required for all targets.
+Build and run instructions for NixOS, Windows, macOS, and Web. The repo pins
+its Rust toolchain (`rust-toolchain.toml`, 1.99.1) — the first cargo command
+installs it automatically via rustup. Rust 1.95 or newer is required for all
+targets.
 
 ## NixOS (Linux)
 
@@ -54,9 +55,50 @@ cargo build --release
 
 The finished binary is `target\release\russet.exe`.
 
+## macOS
+
+Prerequisites (building from source — Apple silicon and Intel alike):
+
+- Xcode Command Line Tools: `xcode-select --install` (once — provides the
+  Apple SDK and clang; rustup offers them too on the first attempt).
+- [Rust](https://rustup.rs) — the repo pins 1.99.1 (`rust-toolchain.toml`)
+  and rustup installs it on the first cargo command.
+
+Run (development build; the first run compiles all dependencies once, after
+that it starts in seconds):
+
+```bash
+cargo run
+```
+
+Release build (slow — fat LTO; run it manually when everything is ready):
+
+```bash
+cargo build --release
+```
+
+The finished binary is `target/release/russet`.
+
+Prebuilt macOS binaries (no setup at all) are produced by GitHub Actions:
+**Actions → macOS builds → Run workflow** (`.github/workflows/macos.yml`, a
+manual-dispatch lane that first runs the unit tests natively on arm64). With
+"create release" on (the default) a prerelease carries three zips:
+
+- `Russet-macos-arm64.zip` — Apple silicon (M1/M2/M3/M4), native. Start here
+  on an M-chip Mac.
+- `Russet-macos-intel.zip` — Intel (x86_64); also runs on an M-chip Mac
+  through Rosetta 2.
+- `Russet-macos-universal.zip` — both CPU slices in one binary.
+
+The builds are unsigned (no Apple Developer account behind them), so macOS
+Gatekeeper warns on the first launch: right-click → Open, or in Terminal
+`xattr -cr Russet.app`, or System Settings → Privacy & Security → Open Anyway
+(macOS 15+). The INSTALL.txt inside every zip repeats all of this.
+
 ## Launch arguments (native)
 
-The Windows/Linux binary takes launch arguments; the web build does not:
+The native binary (Windows, Linux, macOS) takes launch arguments; the web
+build does not:
 
 ```powershell
 cargo run -- --tool brush --primary FF0000 --canvas-size 1024x768
