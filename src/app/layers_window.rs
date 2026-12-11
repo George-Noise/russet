@@ -1,11 +1,16 @@
 //! The "Layers" window: the REAL layer system's control panel (owner
 //! request 2026-11-13, paying functional debt F1) — rows in display order
-//! (top layer first), click to select the active layer — every History
-//! Tree window follows — plus visibility, rename (double-click), reorder
-//! and delete-with-confirmation. A plain floating window that since the
-//! owner request 2026-11-11 follows the same §3.11 placement as "Tools"
-//! and "Palette" (drop-time edge anchoring + resize repositioning, via
-//! [`place_floating_window`]); its FIRST-open position stays the
+//! (top layer first): a visibility eye, the layer's THUMBNAIL and the name
+//! (left-click selects, double-click renames). The rework (owner request
+//! 2026-12-11): ONE uniform row height per layer regardless of the canvas
+//! aspect — the thumbnail LETTERBOXES into a fixed 4rem × 3rem box instead
+//! of stretching the row; the per-row ×/▲/▼ are gone (the toolbar at the
+//! window's BOTTOM owns add / delete / move, acting on the ACTIVE layer);
+//! a left-button drag on a row reorders the stack live; a right-click
+//! opens a context menu at the pointer. A plain floating window that since
+//! the owner request 2026-11-11 follows the same §3.11 placement as
+//! "Tools" and "Palette" (drop-time edge anchoring + resize repositioning,
+//! via [`place_floating_window`]); its FIRST-open position stays the
 //! bottom-right anchor below. Child module of `app`, so it can touch
 //! `App`'s private fields; `app.rs` stays the orchestrator. The layer
 //! MODEL itself lives in `crate::layers` — this file only drives the
@@ -16,11 +21,12 @@
 //! one file) is now this file + [`super::tool_log`]. Every method,
 //! constant and literal moved verbatim; no behavior change.
 
-use eframe::egui::{self, Color32, Context, Vec2};
+use eframe::egui::{self, Color32, Context, Rect, Sense, TextureOptions, Vec2};
 
 use super::App;
 use super::dialogs::dialog_button_row;
 use super::placement::{first_open_gap, layers_first_open_lift, place_floating_window};
+use crate::history_tree::NodeId;
 
 /// Stable ids, same idea as `windows.rs`: independent of the title text so
 /// placement / area state lookups stay stable.
@@ -40,11 +46,18 @@ fn layers_window_id() -> egui::Id {
 /// `docs/agents/egui-quirks.md` (the former AGENTS.md quirks section).
 const LAYERS_DEFAULT_WIDTH: f32 = 240.0;
 
-/// Fixed width of a row's name click target — the former
-/// `available_width - 58.0` was the auto-size feedback loop above.
-/// Long names are clipped to the column instead of running under the
-/// row's buttons.
-const LAYER_NAME_WIDTH: f32 = 120.0;
+/// Row height: ONE height for every layer row regardless of the canvas
+/// aspect (owner request 2026-12-11: "вне зависимости от полотна один слой
+/// занимал одинаковое пространство в строчке по высоте" — the thumbnail
+/// letterboxes INSIDE its fixed box instead of stretching the row).
+const ROW_HEIGHT: f32 = 56.0;
+
+/// The thumbnail box: 4rem wide × 3rem tall (the §3.11 rem convention —
+/// 1rem = the 16 pt default body text size, so 64 × 48 pt). A picture of
+/// any aspect FITS into the box: it scales to touch one axis exactly and
+/// letterboxes along the other (owner request 2026-12-11).
+const THUMB_WIDTH: f32 = 64.0; // 4rem
+const THUMB_HEIGHT: f32 = 48.0; // 3rem
 
 /// What one frame of the Layers window asked for. The rows are rendered
 /// from a CLONED snapshot of the layer list, so every mutation applies
@@ -57,19 +70,49 @@ struct LayerRequest {
     toggle: Option<usize>,
     up: Option<usize>,
     down: Option<usize>,
+    /// Reorder (the drag's live step AND the context menu's Move to
+    /// Top/Bottom): (from, to) STACK indices — the dragged layer steps
+    /// one swap at a time.
+    reorder: Option<(usize, usize)>,
     delete: Option<usize>,
     rename_start: Option<usize>,
     rename_commit: Option<(usize, String)>,
     rename_cancel: bool,
+    /// The drag session ended (a pointer button came up).
+    drag_end: bool,
+}
+
+/// An in-flight left-button drag of a Layers-window row (owner request
+/// 2026-12-11): `index` is the dragged layer's CURRENT stack index (it
+/// follows every live reorder), `moved` records whether any reorder
+/// actually applied — the drag pushes ONE "Layer moved" Tool Log row at
+/// its end, not one per crossed row. `pub(super)`: the `App` fields in
+/// `app.rs` carry this state.
+pub(super) struct LayerDrag {
+    index: usize,
+    moved: bool,
+}
+
+/// The cached thumbnail texture of ONE stack slot: the key is the layer's
+/// own (width, height, head node id). Node ids are document-wide unique
+/// and every pixel change goes through a tree node (the head's snapshot IS
+/// the buffer), so an equal key IS equal pixels; a different key rebuilds
+/// the texture in place — including after a reorder (the swapped-in
+/// layer's key never matches the swapped-out one's). `pub(super)`: the
+/// `App` fields in `app.rs` carry this cache.
+#[derive(Clone)]
+pub(super) struct LayerThumb {
+    key: (u32, u32, Option<NodeId>),
+    tex: egui::TextureHandle,
 }
 
 impl App {
-    /// The Layers window (owner request 2026-11-13, real layers): one row
-    /// per layer, TOP layer first. The row's click target is the layer
-    /// NAME (a fixed-width column, [`LAYER_NAME_WIDTH`]); the eye, arrows
-    /// and "×" sit next to it and never change the active layer. Fixed
-    /// width, no resize handle — see [`LAYERS_DEFAULT_WIDTH`] for why the
-    /// former `.auto_sized()` could not stay narrow.
+    /// The Layers window (owner request 2026-11-13, real layers; reworked
+    /// 2026-12-11): one row per layer, TOP layer first — eye, letterboxed
+    /// thumbnail, name. The bottom toolbar owns add / delete / move for
+    /// the ACTIVE layer. Fixed width, no resize handle — see
+    /// [`LAYERS_DEFAULT_WIDTH`] for why the former `.auto_sized()` could
+    /// not stay narrow.
     pub(super) fn layers_window(&mut self, ctx: &Context) {
         if !self.layers_window_open {
             return;
@@ -85,7 +128,7 @@ impl App {
         let count = self.layers.count();
         let active = self.layers.active_layer();
         // Display snapshot (name, visible) — the closure only mutates the
-        // rename buffer and collects the request.
+        // rename buffer, the thumbnail cache and collects the request.
         let info: Vec<(String, bool)> = (0..count)
             .filter_map(|i| {
                 self.layers
@@ -94,6 +137,9 @@ impl App {
             })
             .collect();
         let mut request = LayerRequest::default();
+        // The thumbnail cache slots follow the stack length (the per-slot
+        // keys decide the rebuilds).
+        self.layer_thumbs.resize(count, None);
         // The smartphone compact rule (owner request 2026-11-25, SPEC
         // §3.11): the first-open gaps go FLUSH 0 on a phone web session —
         // the window hugs the right and bottom edges (the 1.75rem
@@ -112,29 +158,34 @@ impl App {
             .resizable(false) // `.auto_sized()` was non-resizable too; see LAYERS_DEFAULT_WIDTH
             .show(ctx, |ui| {
                 ui.set_min_width(190.0);
-                if ui.button("+ Add layer").clicked() {
-                    request.add = true;
-                }
-                ui.separator();
                 if info.is_empty() {
                     ui.weak("No layers.");
                 }
-                let row_height = ui.style().spacing.interact_size.y.max(18.0);
-                for i in (0..count).rev() {
-                    let (name, visible) = &info[i];
-                    ui.horizontal(|ui| {
-                        self.layer_row(
-                            ui,
-                            i,
-                            name,
-                            *visible,
-                            i == active,
-                            count,
-                            row_height,
-                            &mut request,
-                        );
-                    });
+                // Rows sit BACK-TO-BACK (one uniform pitch — the list look
+                // and the drag's row math depend on it).
+                let list_spacing = ui.spacing().item_spacing.y;
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let row_w = ui.available_width();
+                let mut rects = Vec::with_capacity(count);
+                for d in 0..count {
+                    let index = count - 1 - d;
+                    let (name, visible) = &info[index];
+                    self.layer_row(
+                        ui,
+                        index,
+                        name,
+                        *visible,
+                        index == active,
+                        count,
+                        row_w,
+                        &mut request,
+                        &mut rects,
+                    );
                 }
+                // The post-pass drag step reads THESE rects (below).
+                self.layer_row_rects = rects;
+                ui.spacing_mut().item_spacing.y = list_spacing;
+                self.layer_toolbar(ui, count, active, &mut request);
             });
         if let Some(response) = &shown {
             place_floating_window(
@@ -148,12 +199,21 @@ impl App {
         }
         if !open {
             self.layers_window_open = false;
+            self.layer_drag = None;
         }
+        // The drag decision runs AFTER the layout pass: it reads THIS
+        // frame's rendered row rects ([`Self::layer_row_rects`]) and the
+        // live pointer.
+        self.layers_drag_update(ctx, &mut request);
         self.apply_layer_request(request);
     }
 
-    /// One Layers-window row: visibility eye, name (click = select,
-    /// double-click = rename), reorder arrows, delete button.
+    /// One Layers-window row: visibility eye, letterboxed thumbnail, name.
+    /// The whole strip is the interaction target: left-click selects,
+    /// double-click renames, a LEFT-button drag starts the reorder session
+    /// ([`Self::layers_drag_update`] decides the target after the pass), a
+    /// right-click opens the context menu. The eye keeps its own click and
+    /// never changes the active layer.
     #[allow(clippy::too_many_arguments)]
     fn layer_row(
         &mut self,
@@ -163,110 +223,334 @@ impl App {
         visible: bool,
         is_active: bool,
         count: usize,
-        row_height: f32,
+        row_w: f32,
+        request: &mut LayerRequest,
+        rects: &mut Vec<Rect>,
+    ) {
+        let renaming_this = self.layer_rename.as_ref().is_some_and(|(i, _)| *i == index);
+        let renaming_any = self.layer_rename.is_some();
+
+        // The whole row renders inside its own scoped Ui pinned to the
+        // strip's rect: the eye's and the rename editor's allocations
+        // advance the CHILD's cursor, never the parent's — a hand-
+        // positioned `allocate_rect`/`put` between rows would drag the
+        // next row's position (the eye advanced the parent cursor 36 pt
+        // past the row top: measured pitch 36 instead of the uniform
+        // ROW_HEIGHT). The parent gets exactly one ROW_HEIGHT step.
+        let strip_rect = Rect::from_min_size(ui.cursor().min, Vec2::new(row_w, ROW_HEIGHT));
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(strip_rect)
+                .id_salt(("layer_row", index)),
+            |ui| {
+                // The full strip senses clicks AND drags (select, rename,
+                // reorder); while THIS row renames it is click-only — the
+                // TextEdit must own the keyboard and a drag must not
+                // restart under it.
+                let (rect, row) = ui.allocate_exact_size(
+                    Vec2::new(row_w, ROW_HEIGHT),
+                    if renaming_this {
+                        Sense::click()
+                    } else {
+                        Sense::click_and_drag()
+                    },
+                );
+                rects.push(rect);
+
+                // The row background: the selection fill for the active
+                // layer, the pressed fill for the row being dragged (it
+                // may not be active).
+                if is_active {
+                    ui.painter()
+                        .rect_filled(rect, 3.0, ui.style().visuals.selection.bg_fill);
+                } else if self
+                    .layer_drag
+                    .as_ref()
+                    .is_some_and(|drag| drag.index == index)
+                {
+                    ui.painter()
+                        .rect_filled(rect, 3.0, ui.style().visuals.widgets.active.bg_fill);
+                }
+
+                // Visibility eye: a filled dot when visible, a ring when
+                // hidden — painted, so no font glyph is needed. Allocated
+                // AFTER the strip so the eye wins the hit-test tie (the
+                // later widget is topmost); its allocation only moves the
+                // CHILD cursor (the scope above).
+                let eye_rect = Rect::from_center_size(
+                    egui::pos2(rect.left() + 6.0 + 8.0, rect.center().y),
+                    Vec2::splat(16.0),
+                );
+                let eye = ui.allocate_rect(eye_rect, Sense::click());
+                let painter = ui.painter();
+                let center = eye_rect.center();
+                let eye_color = if visible {
+                    ui.visuals().text_color()
+                } else {
+                    Color32::from_gray(120)
+                };
+                if visible {
+                    painter.circle_filled(center, 5.0, eye_color);
+                } else {
+                    painter.circle_stroke(center, 5.0, egui::Stroke::new(1.5, eye_color));
+                }
+                if eye.clicked() {
+                    request.toggle = Some(index);
+                }
+                if eye.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                eye.on_hover_text(if visible { "Hide layer" } else { "Show layer" });
+
+                // The thumbnail: the layer's own pixmap letterboxed into the
+                // fixed 4rem × 3rem box (empty space stays transparent — the
+                // row's own background shows through).
+                let thumb_box = Rect::from_min_size(
+                    egui::pos2(
+                        rect.left() + 6.0 + 16.0 + 6.0,
+                        rect.center().y - THUMB_HEIGHT / 2.0,
+                    ),
+                    Vec2::new(THUMB_WIDTH, THUMB_HEIGHT),
+                );
+                self.layer_thumbnail(ui, index, thumb_box);
+
+                // The name column: the rest of the strip. Painted by hand (a
+                // wide clipped label — the former fixed-width column fed the
+                // auto-size growth loop, see LAYERS_DEFAULT_WIDTH), the
+                // inline TextEdit while renaming (its `put` advances only
+                // THIS row's child cursor — see the scope above).
+                let name_left = thumb_box.right() + 6.0;
+                let name_w = (rect.right() - 4.0 - name_left).max(60.0);
+                let name_rect = Rect::from_min_size(
+                    egui::pos2(name_left, rect.top()),
+                    Vec2::new(name_w, ROW_HEIGHT),
+                );
+                if renaming_this {
+                    if let Some((_, buffer)) = self.layer_rename.as_mut() {
+                        let response = ui.put(
+                            name_rect,
+                            egui::TextEdit::singleline(buffer)
+                                .desired_width(name_w)
+                                .font(egui::TextStyle::Body)
+                                .id(egui::Id::unique(("layer_rename", index))),
+                        );
+                        // Focus the editor on the frame it appears: a fresh
+                        // TextEdit is never auto-focused, so without this the
+                        // typing went nowhere until a manual click.
+                        if !response.has_focus() && !response.lost_focus() {
+                            response.request_focus();
+                        }
+                        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                        if (response.lost_focus() && !escape) || enter {
+                            request.rename_commit = Some((index, buffer.trim().to_string()));
+                        }
+                        if escape {
+                            request.rename_cancel = true;
+                        }
+                        if request.rename_commit.is_some() || request.rename_cancel {
+                            self.layer_rename = None;
+                        }
+                    }
+                } else {
+                    ui.painter().with_clip_rect(name_rect).text(
+                        egui::pos2(name_rect.left(), name_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        name,
+                        egui::TextStyle::Body.resolve(ui.style()),
+                        ui.visuals().text_color(),
+                    );
+                }
+
+                // Row interactions: select on click, rename on double-click,
+                // the left-drag session (the PRIMARY button only — a
+                // right-drag is not a reorder), the right-click context
+                // menu. A rename in progress owns the row: no
+                // select/rename/drag retargeting while it runs.
+                if !renaming_any {
+                    if row.clicked() {
+                        request.select = Some(index);
+                    }
+                    if row.double_clicked() {
+                        request.rename_start = Some(index);
+                    }
+                    if row.drag_started_by(egui::PointerButton::Primary)
+                        && self.layer_drag.is_none()
+                    {
+                        self.layer_drag = Some(LayerDrag {
+                            index,
+                            moved: false,
+                        });
+                    }
+                }
+                // The context menu (right-click, opens at the pointer): the
+                // first cut of the actions over THIS row's layer (owner
+                // request 2026-12-11 — the set will grow later).
+                row.context_menu(|ui| {
+                    if ui.button("Rename").clicked() {
+                        request.rename_start = Some(index);
+                    }
+                    if ui
+                        .button(if visible { "Hide layer" } else { "Show layer" })
+                        .clicked()
+                    {
+                        request.toggle = Some(index);
+                    }
+                    if ui
+                        .add_enabled(index + 1 < count, egui::Button::new("Move to Top"))
+                        .clicked()
+                    {
+                        request.reorder = Some((index, count - 1));
+                    }
+                    if ui
+                        .add_enabled(index > 0, egui::Button::new("Move to Bottom"))
+                        .clicked()
+                    {
+                        request.reorder = Some((index, 0));
+                    }
+                    if ui
+                        .add_enabled(count > 1, egui::Button::new("Delete layer…"))
+                        .clicked()
+                    {
+                        request.delete = Some(index);
+                    }
+                });
+            },
+        );
+    }
+
+    /// Builds/updates the cached thumbnail texture for the layer at
+    /// `index` and paints it letterboxed into `box_rect` (the fitted
+    /// picture centered in the box). The texture rebuilds only when the
+    /// layer's (size, head node) key changes — see [`LayerThumb`].
+    fn layer_thumbnail(&mut self, ui: &mut egui::Ui, index: usize, box_rect: Rect) {
+        let Some(layer) = self.layers.layer(index) else {
+            return;
+        };
+        let (width, height) = (layer.pixmap().width(), layer.pixmap().height());
+        let key = (width, height, self.layers.layer_head(index));
+        let (fw, fh) = fit_size(width, height, THUMB_WIDTH, THUMB_HEIGHT);
+        let (fw, fh) = (fw.round().max(1.0), fh.round().max(1.0));
+
+        if !self
+            .layer_thumbs
+            .get(index)
+            .is_some_and(|slot| slot.as_ref().is_some_and(|t| t.key == key))
+            && let Some(layer) = self.layers.layer(index)
+        {
+            let image = thumbnail_image(layer.pixmap(), fw as u32, fh as u32);
+            if let Some(t) = self.layer_thumbs[index].as_mut() {
+                t.key = key;
+                t.tex.set(image, TextureOptions::LINEAR);
+            } else {
+                let tex = ui.ctx().load_texture(
+                    format!("layers_thumbnail_{index}"),
+                    image,
+                    TextureOptions::LINEAR,
+                );
+                self.layer_thumbs[index] = Some(LayerThumb { key, tex });
+            }
+        }
+
+        // The transparency checker under the picture (owner request
+        // 2026-12-11's preview made READABLE: a fully transparent layer
+        // would otherwise paint nothing and the preview area would be
+        // indistinguishable from a missing one — every mainline paint app
+        // shows the same checker). The fitted picture blends OVER it
+        // (premultiplied source-over).
+        let (base, alt) = checker_colors(ui);
+        let sq = 4.0;
+        let cols = (box_rect.width() / sq).ceil() as i32;
+        let rows = (box_rect.height() / sq).ceil() as i32;
+        let mut squares = Vec::with_capacity((cols * rows).max(0) as usize);
+        for r in 0..rows {
+            for c in 0..cols {
+                let tl = egui::pos2(
+                    (box_rect.left() + c as f32 * sq).min(box_rect.right()),
+                    (box_rect.top() + r as f32 * sq).min(box_rect.bottom()),
+                );
+                let br = egui::pos2(
+                    (tl.x + sq).min(box_rect.right()),
+                    (tl.y + sq).min(box_rect.bottom()),
+                );
+                let color = if (r + c) % 2 == 0 { base } else { alt };
+                squares.push(egui::Shape::rect_filled(
+                    Rect::from_two_pos(tl, br),
+                    0.0,
+                    color,
+                ));
+            }
+        }
+        ui.painter().add(egui::Shape::Vec(squares));
+
+        // The fitted picture, centered in the box (1:1 — the texture is
+        // built at exactly the fitted size).
+        if let Some(t) = self.layer_thumbs[index].as_ref() {
+            let fitted = Rect::from_center_size(box_rect.center(), Vec2::new(fw, fh));
+            egui::Image::new((t.tex.id(), Vec2::new(fw, fh))).paint_at(ui, fitted);
+        }
+    }
+
+    /// The bottom toolbar (owner request 2026-12-11): `+` adds a layer,
+    /// `×` deletes the ACTIVE layer (the same confirm dialog as the former
+    /// per-row ×), ▲/▼ move the ACTIVE layer — the per-row ×/▲/▼ are gone.
+    fn layer_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        count: usize,
+        active: usize,
         request: &mut LayerRequest,
     ) {
-        let renaming = self.layer_rename.as_ref().is_some_and(|(i, _)| *i == index);
+        ui.separator();
+        ui.horizontal(|ui| {
+            // "+" adds a layer — the former "+ Add layer" button, moved to
+            // the bottom toolbar and shortened.
+            if ui.button("+").on_hover_text("Add layer").clicked() {
+                request.add = true;
+            }
+            if ui
+                .add_enabled(count > 1, egui::Button::new("×").small())
+                .on_hover_text("Delete layer")
+                .clicked()
+            {
+                request.delete = Some(active);
+            }
+            // ▲▼ move the ACTIVE layer ("up" = toward the top of the list
+            // = later in the composite — the semantics the per-row arrows
+            // had).
+            if self.triangle_button(ui, true, active + 1 < count) {
+                request.up = Some(active);
+            }
+            if self.triangle_button(ui, false, active > 0) {
+                request.down = Some(active);
+            }
+        });
+    }
 
-        // Visibility eye: a filled dot when visible, a ring when hidden —
-        // painted, so no font glyph is needed.
-        let (rect, eye) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
-        let painter = ui.painter();
-        let center = rect.center();
-        let eye_color = if visible {
-            ui.visuals().text_color()
-        } else {
-            Color32::from_gray(120)
+    /// The post-pass drag-reorder step (owner request 2026-12-11): the
+    /// dragged row follows the pointer LIVE — each frame the pointer sits
+    /// over another row's rect, the layer steps there. Ends when a pointer
+    /// button comes up.
+    fn layers_drag_update(&mut self, ctx: &Context, request: &mut LayerRequest) {
+        let Some(drag_index) = self.layer_drag.as_ref().map(|drag| drag.index) else {
+            return;
         };
-        if visible {
-            painter.circle_filled(center, 5.0, eye_color);
-        } else {
-            painter.circle_stroke(center, 5.0, egui::Stroke::new(1.5, eye_color));
-        }
-        if eye.clicked() {
-            request.toggle = Some(index);
-        }
-        if eye.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        eye.on_hover_text(if visible { "Hide layer" } else { "Show layer" });
-
-        // Name: click selects, double-click renames. While renaming, the
-        // name becomes an inline TextEdit. The row label is painted by hand
-        // (a wide click target with the selection highlight) — egui 0.37's
-        // `SelectableLabel` widget is sized to its text, which would make
-        // the row's empty half dead space.
-        if renaming {
-            if let Some((_, buffer)) = self.layer_rename.as_mut() {
-                let response = ui.add(
-                    egui::TextEdit::singleline(buffer)
-                        .desired_width(120.0)
-                        .font(egui::TextStyle::Body),
-                );
-                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-                if (response.lost_focus() && !escape) || enter {
-                    request.rename_commit = Some((index, buffer.trim().to_string()));
-                }
-                if escape {
-                    request.rename_cancel = true;
-                }
-                if request.rename_commit.is_some() || request.rename_cancel {
-                    self.layer_rename = None;
-                }
-            }
-        } else {
-            // Fixed-width name column (`LAYER_NAME_WIDTH`): width derived
-            // from `available_width` inside this window fed the auto-size
-            // growth loop (owner report 2026-11-13). The name text is
-            // clipped to the column so a long name cannot run under the
-            // row's buttons.
-            let (rect, label) = ui.allocate_exact_size(
-                Vec2::new(LAYER_NAME_WIDTH, row_height),
-                egui::Sense::click(),
-            );
-            if is_active {
-                ui.painter()
-                    .rect_filled(rect, 3.0, ui.style().visuals.selection.bg_fill);
-            }
-            ui.painter().with_clip_rect(rect).text(
-                egui::pos2(rect.left() + 6.0, rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                name,
-                egui::FontId::proportional(row_height - 2.0),
-                ui.visuals().text_color(),
-            );
-            if label.clicked() {
-                request.select = Some(index);
-            }
-            if label.double_clicked() {
-                request.rename_start = Some(index);
-            }
-            if label.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-        }
-
-        // Reorder: painted triangles (no glyph risk); "up" = toward the
-        // top of the list = later in the composite.
-        let can_up = index + 1 < count;
-        let can_down = index > 0;
-        if self.triangle_button(ui, true, can_up) {
-            request.up = Some(index);
-        }
-        if self.triangle_button(ui, false, can_down) {
-            request.down = Some(index);
-        }
-
-        // Delete (refused for the last layer, confirmed in a dialog).
-        if ui
-            .add_enabled(
-                count > 1,
-                egui::Button::new("×").small().sense(egui::Sense::click()),
-            )
-            .clicked()
+        let Some(first_top) = self.layer_row_rects.first().map(|rect| rect.top()) else {
+            // The list vanished (window closed/collapsed) — the session dies.
+            self.layer_drag = None;
+            return;
+        };
+        let count = self.layer_row_rects.len();
+        if let Some(pos) = ctx.input(|i| i.pointer.latest_pos())
+            && let Some(d) = display_row_at(first_top, pos.y, count)
         {
-            request.delete = Some(index);
+            let target = count - 1 - d;
+            if target != drag_index {
+                request.reorder = Some((drag_index, target));
+            }
+        }
+        if ctx.input(|i| i.pointer.any_released()) {
+            request.drag_end = true;
         }
     }
 
@@ -324,8 +608,17 @@ impl App {
         if let Some(index) = request.down {
             self.move_layer(index, -1);
         }
+        if let Some((from, to)) = request.reorder {
+            self.reorder_layer(from, to);
+        }
         if let Some(index) = request.delete {
             self.layer_delete_confirm = Some(index);
+        }
+        if request.drag_end
+            && let Some(drag) = self.layer_drag.take()
+            && drag.moved
+        {
+            self.action_log.push("Layer moved");
         }
         if let Some(index) = request.rename_start {
             let name = self
@@ -345,7 +638,34 @@ impl App {
         let _ = request.rename_cancel; // the buffer was already cleared
     }
 
-    /// "+ Add layer": a transparent layer on top, active, fresh history.
+    /// Reorders the stack: the layer at `from` steps to `to`, one
+    /// `move_layer` swap at a time (the model keeps the active index on
+    /// its layer). Display row d = stack index `count - 1 - d`. A menu
+    /// move logs its own "Layer moved" row; a DRAG's reorders are silent
+    /// — the session carries [`LayerDrag::moved`] and the drag's end
+    /// pushes ONE row.
+    fn reorder_layer(&mut self, from: usize, to: usize) {
+        if from == to || from >= self.layers.count() || to >= self.layers.count() {
+            return;
+        }
+        let dir = if to > from { 1 } else { -1 };
+        let mut cur = from;
+        while cur != to {
+            self.layers.move_layer(cur, dir);
+            cur = (cur as isize + dir) as usize;
+        }
+        self.refresh_composite();
+        self.dirty = true;
+        match self.layer_drag.as_mut() {
+            Some(drag) if drag.index == from => {
+                drag.index = to;
+                drag.moved = true;
+            }
+            _ => self.action_log.push("Layer moved"),
+        }
+    }
+
+    /// "+": a transparent layer on top, active, fresh history.
     fn add_layer(&mut self) {
         let (width, height) = (self.canvas.width, self.canvas.height);
         let index = self.layers.add_layer(width, height);
@@ -434,3 +754,110 @@ impl App {
         }
     }
 }
+
+/// The two checker tones under a thumbnail: the theme's extreme
+/// background plus one step of gray toward the middle — a visible but
+/// quiet checker in BOTH themes (a light theme's near-white base steps
+/// darker, a dark theme's near-black base steps lighter).
+fn checker_colors(ui: &egui::Ui) -> (Color32, Color32) {
+    let base = ui.visuals().extreme_bg_color;
+    (base, checker_alt(base))
+}
+
+/// The second checker tone for a base gray (see [`checker_colors`]).
+fn checker_alt(base: Color32) -> Color32 {
+    let gray = ((base.r() as u16 + base.g() as u16 + base.b() as u16) / 3).clamp(8, 247);
+    let step = if gray >= 128 { -24 } else { 24 };
+    Color32::from_gray((gray as i16 + step).clamp(0, 255) as u8)
+}
+
+/// Fits a `width×height` picture inside a `box_w×box_h` rectangle
+/// preserving the aspect ratio (the letterbox rule, owner request
+/// 2026-12-11): the scale is the SMALLER axis ratio, so the fitted picture
+/// touches one axis exactly and never exceeds either. Both fitted
+/// dimensions come back integral (≥ 1) — the texture is built at exactly
+/// this size and painted 1:1.
+fn fit_size(width: u32, height: u32, box_w: f32, box_h: f32) -> (f32, f32) {
+    let (w, h) = (width as f32, height as f32);
+    let scale = (box_w / w).min(box_h / h);
+    let fw = (w * scale).round().max(1.0).min(box_w);
+    let fh = (h * scale).round().max(1.0).min(box_h);
+    (fw, fh)
+}
+
+/// The source-pixel ranges of one axis for a `src → dst` resample: an
+/// exact CEIL-TILED box average when shrinking (every source pixel is
+/// counted exactly once — the boxes tile `[0, src)` edge to edge), a
+/// center-nearest pick when growing (each target pixel samples the source
+/// pixel at its center — thumbnails of tiny canvases read like the zoomed
+/// canvas).
+fn axis_boxes(src: u32, dst: u32) -> Vec<(u32, u32)> {
+    if dst == 0 {
+        return Vec::new();
+    }
+    if dst >= src {
+        (0..dst)
+            .map(|t| ((2 * t + 1) * src / (2 * dst), 1))
+            .collect()
+    } else {
+        (0..dst)
+            .map(|t| {
+                let start = (t * src).div_ceil(dst); // ceil(t·src/dst)
+                let end = ((t + 1) * src).div_ceil(dst); // ceil((t+1)·src/dst)
+                (start, (end - start).max(1))
+            })
+            .collect()
+    }
+}
+
+/// Box-average resample of a premultiplied pixmap into an
+/// `fitted_w×fitted_h` [`egui::ColorImage`]. Premultiplied averaging is
+/// the correct alpha-preserving filter: the average of premultiplied
+/// samples IS the premultiplied average of the composited result (no
+/// straight-alpha conversion, no halo at the transparent edges).
+fn thumbnail_image(pixmap: &tiny_skia::Pixmap, fitted_w: u32, fitted_h: u32) -> egui::ColorImage {
+    let (sw, sh) = (pixmap.width(), pixmap.height());
+    let src = pixmap.data();
+    let xs = axis_boxes(sw, fitted_w);
+    let ys = axis_boxes(sh, fitted_h);
+    let mut bytes = Vec::with_capacity((fitted_w * fitted_h * 4) as usize);
+    for &(y0, yh) in &ys {
+        for &(x0, xw) in &xs {
+            let area = (xw * yh) as u64;
+            let (mut r, mut g, mut b, mut a) = (0u64, 0u64, 0u64, 0u64);
+            for y in y0..y0 + yh {
+                let row = (y * sw) as usize * 4;
+                for x in x0..x0 + xw {
+                    let i = row + x as usize * 4;
+                    r += src[i] as u64;
+                    g += src[i + 1] as u64;
+                    b += src[i + 2] as u64;
+                    a += src[i + 3] as u64;
+                }
+            }
+            bytes.push((r / area) as u8);
+            bytes.push((g / area) as u8);
+            bytes.push((b / area) as u8);
+            bytes.push((a / area) as u8);
+        }
+    }
+    egui::ColorImage::from_rgba_premultiplied([fitted_w as usize, fitted_h as usize], &bytes)
+}
+
+/// The DISPLAY row under a pointer y: rows pitch [`ROW_HEIGHT`] from
+/// `list_top`, display row 0 is the top of the list (= the LAST stack
+/// index). None above or below the list.
+fn display_row_at(list_top: f32, y: f32, count: usize) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    let d = ((y - list_top) / ROW_HEIGHT).floor();
+    if (0.0..count as f32).contains(&d) {
+        Some(d as usize)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests;

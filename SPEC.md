@@ -481,6 +481,27 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
 - The debug "-" button of the History Tree windows removes the head node (refused on
   the Start root); its children reattach to the grandparent and keep their snapshots.
 - The read-only log window is a convenience view, unchanged in spirit; owner request 2026-11-13 renamed it from "History" to "Tool Log" (the View-menu checkbox too) and restyled it: the entry list is capped at 140 pt (half of the former 280 pt), entries render at 0.5rem = 8 pt with zero row spacing (each row is the 8 pt font's own line height — the closest egui gets to a 0.5rem line height), and the first-open position is bottom-center with the bottom edge FLUSH to the main window's bottom edge (gap 0; §3.11 keeps the dropped gap afterwards).
+- **The Layers window (reworked 2026-12-11, owner request):** rows in display order (top layer
+  first), ONE uniform row height for every layer regardless of the canvas aspect — each row
+  shows a visibility eye, the layer's THUMBNAIL and the name, and the rows sit back-to-back.
+  The thumbnail LETTERBOXES the layer's own pixmap into a fixed 4rem × 3rem box (64 × 48 pt,
+  the §3.11 rem convention): it scales to touch one axis exactly and letterboxes along the
+  other, so a wide picture gets empty space vertically and a tall one horizontally; a
+  transparency CHECKER (the theme's extreme background ± one gray step, 4 pt squares)
+  sits under every preview so a fully transparent layer's preview stays readable; the
+  resample is a box-average in PREMULTIPLIED space (shrink) / center-nearest (grow), and the
+  texture rebuilds only when the layer's (size, head node id) pair changes — node ids are
+  document-wide unique and every pixel change goes through a tree node, so an equal key IS
+  equal pixels (a reorder swaps the keys and rebuilds both rows' thumbnails). Left-click
+  selects (every History Tree window follows), double-click renames in place (the editor
+  takes focus when it appears). The per-row ×/▲/▼ are GONE: the toolbar sits at the window's
+  BOTTOM — `+` (add a layer), `×` (delete the ACTIVE layer, the same confirm dialog), ▲/▼
+  (move the ACTIVE layer one position; "up" = toward the top of the list = later in the
+  composite). A LEFT-button drag on a row REORDERS the stack live (the rows follow the
+  pointer; one "Layer moved" Tool Log row per drag, pushed at the drag's end; the dragged
+  layer stays active). A right-click on a row opens a context menu at the pointer — the
+  first cut of the actions over THAT row's layer: Rename, Show/Hide, Move to Top, Move to
+  Bottom, Delete layer (the owner will grow the set later).
 
 ### 3.7 Files: New / Open / Save / Save As
 

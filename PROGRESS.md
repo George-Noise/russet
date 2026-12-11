@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Extra: the Layers window reworked — letterboxed per-layer thumbnails, uniform row heights, the bottom toolbar (+/×/▲▼ on the ACTIVE layer), left-drag reordering, the RMB context menu (owner request 2026-12-11) | done — full gate green (485 default / 498 mcp, +18 tests); wasm check green | rows show eye + thumbnail + name back-to-back at ONE uniform height (56 pt); the thumbnail letterboxes the layer's pixmap into a fixed 4rem × 3rem box (64 × 48 pt, the §3.11 rem convention), box-average resample in PREMULTIPLIED space over a transparency checker (the theme's extreme background ± one gray step), the texture keyed by the layer's (size, head node id) — document-wide-unique node ids make an equal key IS equal pixels; the per-row ×/▲/▼ are GONE (the bottom toolbar owns add/delete/move for the ACTIVE layer, `+` renamed from "+ Add layer", × keeps the confirm dialog); a PRIMARY-button drag reorders the stack LIVE (the decision runs POST-pass over the rendered row rects; one "Layer moved" Tool Log row per drag; the dragged layer stays active); a right-click opens the context menu at the pointer — Rename / Show-Hide / Move to Top / Move to Bottom / Delete layer, all acting on THAT row's layer; the rename editor takes focus when it appears (a fresh egui TextEdit is never auto-focused — the typing went nowhere before). Durable laws: SPEC §3.6; V112 born |
 | Extra: the web release build sets the favicon — the frozen SVG rides the page via trunk's icon pipeline (owner request 2026-12-10) | done — full gate green (467 default / 480 mcp, +1 test); wasm check green; the trunk release-build proof green | `web/index.html` links the frozen `assets/made-without-ai/icon.svg` through trunk's icon pipeline — dist receives it content-hashed and byte-identical (sha256 pinned in the log), the tag rewritten to `<link rel="icon" href="/icon-<hash>.svg">` + a sha384 integrity digest; no generated binary (browsers rasterize the SVG — the no-icon-binaries law carries over); trunk serve emits the same link (no profile-conditional HTML). F24's web slice paid, the Linux slice stays; V111 carries the browser check |
 | Extra: the collapsed Palette strip lost its background — the first cut's `Frame::NONE` suppressed the strip's own paint too (owner report 2026-12-10: "V110 стало хуже") | done — full gate green (466 default / 479 mcp, +1 test); wasm check green; the Xvfb GUI probes green (the collapse check + the Palette strip pixel probe) | ROOT CAUSE: egui resolves the title strip's paint frame as `title_frame.unwrap_or(window_frame)` (`window.rs::show_dyn`) — the Palette window carried no explicit `.title_frame`, so suppressing the window frame with `Frame::NONE` while collapsed erased the strip's fill+stroke too (bare title text on the desktop; at best a radius-0 strokeless topmost-highlight fill). Tools survived — its `tools_title_frame` is explicit since variant A2. FIX: `palette_window_builder` passes `.title_frame(Frame::window(&ctx.global_style()))` — byte-identical to the implicit default while expanded, the strip's paint source while collapsed; the `window_frame_unless_collapsed` suppression itself unchanged (the left-edge pixels stay fixed). Durable law amended in egui-quirks.md: a suppressed window frame REQUIRES an explicit title frame. The new strip-background test proven RED on the builder without the fix. V110 re-worded; V109+V107 verified (owner: "Проверил V109 V107") |
 | Extra: the collapsed auto-sized windows' window-frame sliver — Tools/Palette grew gray pixels at the strip's left edge (owner report 2026-12-10) | done — full gate green (465 default / 478 mcp, +4 tests); wasm check green; the Xvfb visual-driver pass green | ROOT CAUSE (pixel-measured headless): `title_ui` clamps the strip's cursor advance to ZERO WIDTH for auto-sized windows, and a collapsed window has no body — the window's AREA rect degenerates to a ~stroke-width sliver ([[8 382] - [10 418]] against the strip's own painted [[8 382] - [85 418]]) and the window frame still paints fill+stroke on it: a rounded rect (radius 6) narrower than its own corner radius tessellates into a self-intersecting path whose ink lands past the strip's rounded corners at the left edge. Tool Log/Layers/History Tree (default_width, not auto-sized) never degenerate. FIX: `windows.rs::window_frame_unless_collapsed` feeds the Tools/Palette builders `Frame::NONE` while the animated openness is 0 (read BEFORE show — safe: egui's `animate_value` is pure per frame); the strip's own paint carries the same fill/stroke/rounding, so the collapsed look is pixel-identical; expanded and mid-animation frames keep the normal frame. `palette_window_builder` extracted (pure motion, mirroring `tools_window_builder`). Durable law: egui-quirks.md. Both regression tests proven RED on the un-fixed builders; V110 born |
@@ -62,6 +63,47 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading.
+
+### 2026-12-11 — `Feat:` the Layers window reworked — letterboxed thumbnails, uniform rows, the bottom toolbar, drag reordering, the RMB context menu
+
+- **What:** the owner's request (improve the Layers window for users; the message lists
+  the expectations). Rows: eye + THUMBNAIL + name, back-to-back, ONE uniform height — the
+  thumbnail letterboxes the layer's own pixmap into a fixed 4rem × 3rem box (64 × 48 pt;
+  wide canvases letterbox vertically, tall ones horizontally); the resample is a
+  box-average in PREMULTIPLIED space (shrink) / center-nearest (grow), no straight-alpha
+  conversion, no new dependencies; a transparency CHECKER (the theme's extreme background
+  ± one gray step, 4 pt squares) sits under every preview — a fully transparent layer's
+  preview must stay readable; the texture rebuilds only when the layer's
+  (size, head node id) key changes — node ids are document-wide unique, so an equal key
+  IS equal pixels (a reorder swaps the keys). The per-row ×/▲/▼ are gone: the BOTTOM
+  toolbar owns `+` (renamed from "+ Add layer"), `×` (the ACTIVE layer, the same confirm
+  dialog) and ▲/▼ (the ACTIVE layer, the old per-row semantics). A PRIMARY-button drag on
+  a row reorders the stack LIVE: the decision runs AFTER the layout pass, reading the
+  frame's rendered row rects (`App::layer_row_rects`) + the pointer (`display_row_at`'s
+  uniform-pitch math); one "Layer moved" Tool Log row per drag, not per crossed row; the
+  dragged layer stays active. A right-click opens the context menu at the pointer —
+  Rename / Show-Hide / Move to Top / Move to Bottom / Delete layer, all acting on THAT
+  row's layer (the first cut — the owner grows it later). Incidental fix: the rename
+  editor now takes focus when it appears (a fresh egui TextEdit is never auto-focused —
+  the typing went nowhere until a manual click).
+- **Files:** src/app/layers_window.rs (the rework + the pure helpers `fit_size` /
+  `axis_boxes` / `thumbnail_image` / `display_row_at` + the `LayerDrag`/`LayerThumb`
+  state), src/app/layers_window/tests.rs (NEW — the topic split per "Tests" rule 7,
+  mod decls only) + tests/{common,fit,thumb,layout,drag,row_interactions,toolbar}.rs
+  (NEW — the +18 tests), src/app.rs (the three new fields + the module-map note),
+  SPEC.md §3.6 (the durable laws), DEBTS-verification.md
+  (V112 born; V111+V105+V104 → Resolved per the owner's "Проверил долги V111 V105 V104"),
+  TIMING.md, PROGRESS.md (this entry + the snapshot).
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 36 s (485 default / 498 mcp,
+  +18, 1 ignored); `cargo check --target wasm32-unknown-unknown` green (42 s — the shared
+  window code rides the web build). The drag test proven RED on the temporarily disabled
+  drag-start line (the stack order stayed put); the uniform-pitch test caught the real
+  bug on the way: the eye's hand-positioned `allocate_rect` advanced the PARENT cursor
+  36 pt past the row top (rows overlapped) — the fix renders each row inside its own
+  scoped Ui pinned to the strip rect, so the parent gets exactly one ROW_HEIGHT step.
+- **Owner-checks:** V112 (the rework's Windows click-through — the items live in
+  DEBTS-verification.md).
+- **Commit title:** `Feat: the Layers window reworked — letterboxed thumbnails, uniform rows, the bottom toolbar, drag reordering, the RMB context menu`
 
 ### 2026-12-10 — `Feat:` the web release build sets the favicon — the frozen SVG rides the page through trunk's icon pipeline
 
@@ -130,48 +172,3 @@
   the left-edge pixels + no artifacts on collapse/expand cycles; Tool Log/Layers/History
   Tree unchanged).
 - **Commit title:** `Fix: the collapsed Palette strip keeps its background — an explicit title frame is required when the window frame is suppressed`
-
-### 2026-12-10 — `Fix:` the collapsed auto-sized windows' window-frame sliver — Tools/Palette grew gray pixels at the strip's left edge
-
-- **What:** owner report 2026-12-10 (the collapsed Tools/Palette strips grew a
-  few gray pixels sticking out at their LEFT edge; the other three windows never
-  did). ROOT CAUSE (pixel-measured headless + egui 0.37 source): `title_ui`
-  clamps the title strip's cursor advance to ZERO WIDTH for AUTO-SIZED windows
-  ("We may not allocate in the horizontal direction as that would break auto
-  sizing"), and a collapsed window has no body — so the `Resize` container's
-  last content size collapses to ~0 and the window's AREA rect degenerates to a
-  ~stroke-width sliver (measured [[8 382] - [10 418]] against the strip's own
-  painted [[8 382] - [85 418]] — the strip's paint IS the visible strip). The
-  window frame still paints fill+stroke on that sliver: a rounded rect (radius
-  6) NARROWER than its own corner radius tessellates into a self-intersecting
-  path whose ink lands past the strip's rounded corners at the left edge. Tool
-  Log/Layers/History Tree have a `default_width` (not auto-sized) — their strip
-  advance is not clamped and the collapsed rect stays wide, so they never
-  degenerate. FIX: `windows.rs::window_frame_unless_collapsed` — the two
-  auto-sized builders (Tools, Palette) now feed `.frame(...)` with `Frame::NONE`
-  while the window's animated openness is 0 (`CollapsingState::load` +
-  `.openness(ctx) <= 0.0`, read BEFORE `Window::show` — safe: egui's
-  `AnimationManager::animate_value` mutates nothing on a re-read, so the
-  pre-show read and `title_ui`'s own read agree per frame); the strip's own
-  paint carries the same window_fill/window_stroke/rounding, so the collapsed
-  look is pixel-identical, while expanded windows and the collapse/expand
-  animation (openness > 0) keep the normal frame. The Palette window builder
-  moved out of the `App` method into `palette_window_builder` (pure code
-  motion, mirroring `tools_window_builder`, so the tests run the exact
-  builder). Durable law: docs/agents/egui-quirks.md (the sliver quirk + the
-  safe re-read fact).
-- **Files:** src/app/windows.rs (the helper + the Tools builder), src/app/
-  windows/palette_window.rs (the builder extraction + the frame), src/app/
-  windows/tests/collapsed_frame.rs (NEW, +4 tests), src/app/windows/tests.rs
-  (the topic mod), docs/agents/egui-quirks.md, DEBTS-verification.md (V110),
-  TIMING.md, PROGRESS.md (this entry + the snapshot).
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 19 s (465 default /
-  478 mcp, +4, 1 ignored); `cargo check --target wasm32-unknown-unknown` green
-  (the shared windows code); the Xvfb visual-driver pass ALL SCENARIOS GREEN
-  through the real mcp binary. Both regression tests proven RED on the
-  un-fixed builders (a temporary revert), the two controls GREEN.
-- **Owner-checks:** V110 born (the collapsed strips on HIS Windows build: the
-  left-edge pixels are gone, collapse/expand cycles leave no artifacts, the
-  collapsed look is otherwise unchanged).
-- **Commit title:** `Fix: collapsed Tools/Palette windows paint no window frame — the strip's own paint replaces the degenerate sliver that grew the left-edge pixels`
-(Compacted 2026-12-10: the 2026-12-09 `Windows:` icon-pipeline entries, the 2026-12-08 `Debts:` entry and the icon round's third-pass entry moved to PROGRESS-archive.md; this section keeps the newest 3 entries.)

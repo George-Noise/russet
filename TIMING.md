@@ -20,6 +20,7 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-11 | the `--warm` gates-lane warm-up on a fresh sandbox (clippy + `cargo test --no-run`, the gates lane's deps from zero; rustup 1.99.1 installed first) | **1m 41s** | the warm-up log's own print (`/tmp/russet_warm_build.log`) ≈ |
 | 2026-12-10 | `trunk build --release` (the favicon round: the wasm release lane from zero on a fresh clone + trunk's first-use wasm-bindgen 0.2.130 / wasm-opt downloads) | **3m 11s** | `time`d |
 | 2026-12-10 | `cargo install trunk --locked --version 0.22.1` (fresh sandbox; the pinned toolchain already in place — the crate compiles from source) | **14m 04s** | trunk's own `Finished release profile ... in 14m 04s` print |
 | 2026-12-10 | `cargo check --target wasm32-unknown-unknown` (the favicon round: fresh clone, the wasm lane's deps from zero) | **1m 23s** | `time`d |
@@ -27,6 +28,8 @@
 | 2026-12-10 | this round's cold `cargo check` (fresh clone, the native dev lane's deps from zero) | **3m 07s** | `time`d |
 
 ## Hot
+| 2026-12-11 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 485 default / 498 mcp, +18 layers-window tests, 1 ignored) — the gates lane warmed by the `--warm` warm-up | verify.sh **36 s** | verify.sh print |
+| 2026-12-11 | `cargo check --target wasm32-unknown-unknown` (the shared layers-window change; the wasm32 target installed first) | **42 s** | cargo print |
 | 2026-12-10 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 467 default / 480 mcp, +1 favicon-wiring test, 1 ignored) — the gates lane warmed by the round's own test run | verify.sh **97 s** | verify.sh print |
 | 2026-12-10 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 466 default / 479 mcp, +1 strip-background test, 1 ignored) — the gates lane recompiled the crate per stage | verify.sh **40 s**; a warm re-run **19 s** | verify.sh print |
 | 2026-12-10 | this round's full gate after the warm-up (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 465 default / 478 mcp, +4 collapse-frame tests, 1 ignored) | verify.sh **30 s** | verify.sh print |

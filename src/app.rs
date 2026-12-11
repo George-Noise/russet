@@ -17,7 +17,11 @@
 //!   [`layers`]    — owner request 2026-11-13: REAL layers + per-layer PNG
 //!                   snapshot history (the model, in `crate::layers`)
 //!   [`layers_window`] — owner request 2026-11-13: the "Layers" window
-//!                   (select/rename/visibility/reorder/delete-with-confirm)
+//!                   (select/rename/visibility/reorder/delete-with-confirm);
+//!                   2026-12-11 rework: per-layer letterboxed thumbnails
+//!                   (uniform row heights), the bottom toolbar (+/×/▲▼ for
+//!                   the ACTIVE layer), left-drag reordering, the RMB
+//!                   context menu
 //!   [`mcp`]       — owner request 2026-11-12, feature `mcp`: the stdio
 //!                   MCP server (compiled out without the feature)
 //!   [`menu`]      — owner request 2026-11-13: the top menu bar (§3.1)
@@ -266,6 +270,22 @@ pub struct App {
     /// In-place layer rename ([`layers_window`]): (index, current buffer); the
     /// TextEdit lives in the Layers window rows.
     layer_rename: Option<(usize, String)>,
+    /// In-flight left-button drag of a Layers-window row ([`layers_window`],
+    /// owner request 2026-12-11): the dragged layer's CURRENT stack index
+    /// (it follows every live reorder) + whether any reorder applied (one
+    /// "Layer moved" Tool Log row per drag, pushed at the drag's end).
+    layer_drag: Option<layers_window::LayerDrag>,
+    /// Cached Layers-window row thumbnails ([`layers_window`], owner request
+    /// 2026-12-11): one slot per stack index, keyed by the layer's own
+    /// (width, height, head node id) — node ids are document-wide unique, so
+    /// an equal key IS equal pixels; a different key rebuilds the texture
+    /// in place.
+    layer_thumbs: Vec<Option<layers_window::LayerThumb>>,
+    /// THIS frame's rendered Layers-window row rects, display order (top
+    /// layer first) ([`layers_window`]): the post-pass drag-reorder step
+    /// reads them ([`layers_window::App::layers_drag_update`]); rebuilt
+    /// every frame the window body renders.
+    layer_row_rects: Vec<Rect>,
     /// The `--atlas-test` diagnostic (owner request 2026-11-21): paint a
     /// static 1 px black-and-white speckle ring on the outer edge of every
     /// atlas picture (`tool_icons::paint_debug_border`) — the owner's tool
@@ -554,6 +574,9 @@ impl App {
             layers_window_open: true,
             layer_delete_confirm: None,
             layer_rename: None,
+            layer_drag: None,
+            layer_thumbs: Vec::new(),
+            layer_row_rects: Vec::new(),
             tree_window_open: true,
             tree_views: vec![TreeView::main()],
             tree_clones: 0,
