@@ -18,6 +18,20 @@
        Rust's bulk-memory output by default. -->
   <link data-trunk rel="rust" href="../Cargo.toml" data-wasm-opt-params="--all-features" />
 
+  <!-- Favicon (owner request 2026-12-10): the frozen vector source itself —
+       the same SVG `build.rs` rasterizes for the exe/window icons. No
+       generated binary rides the web page: browsers rasterize SVG favicons
+       themselves (Chrome/Edge/Firefox; Safari ignores tab favicons unless
+       pinned). Trunk's icon pipeline copies the file into dist (content-
+       hashed, e.g. `icon-<16-hex>.svg`, byte-identical) and rewrites this
+       tag to `<link rel="icon" href="/icon-<hash>.svg">` plus a sha384
+       integrity digest. The href resolves
+       relative to THIS file, so `../` reaches the repo root like the
+       manifest link above. Trunk has no profile-conditional HTML: the link
+       is emitted by `trunk serve` too — harmless, and the release build is
+       what ships the favicon to users. -->
+  <link data-trunk rel="icon" href="../assets/made-without-ai/icon.svg" />
+
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%;
                  overflow: hidden; background: #1e1e1e; }

@@ -29,8 +29,7 @@
 
 | # | Opened | What the human must check | Source (PROGRESS.md log) | Status |
 |---|---|---|---|---|
-| V110 | 2026-12-10 | The collapsed strips on HIS Windows build, SECOND round (the first cut fixed the left-edge pixels but made the Palette strip WORSE — it lost its white background and showed only a faint "Palette" text on the desktop; the owner: "V110 стало хуже", "Окошко Palette точно надо чинить"): collapsing "Tools" and "Palette" shows NO gray pixels sticking out at the strip's left edge AND the Palette strip keeps its white background with the normal title text (Tools keeps its correct strip too; Tool Log stays correct as before); repeated collapse/expand cycles (button and title double-click) leave no artifacts and the body never loses its background mid-animation; the expanded look is pixel-unchanged; Tool Log/Layers/History Tree look exactly as before. | 2026-12-10 the collapsed-strip fix round (amended the same day — the Palette title-frame round) | open |
-| V108 | 2026-12-09 | The build-time generation story on Windows: after `git clean -xdf` (or a fresh clone) `cargo build --release` regenerates icon.ico/icon.png into `target` — NOTHING icon-like stays in the repository and NO .gitignore entries exist for it (the owner rejected them 2026-12-09: a fixed name could shadow his own future files; the artifacts are written into OUT_DIR under `target/`, which the base `/target` rule already covers, so nothing can appear in `assets/` by construction) — and the release exe + the running window still show the icon (re-rides V104/V105 on the new pipeline). | 2026-12-09 the build-time-icon round (the owner's no-binaries-in-repo order) | open |
+| V111 | 2026-12-10 | The web favicon in a REAL browser: after `trunk build --release` (or `nix run .#web-build-release`) open the built `dist/index.html` — the browser tab shows the app icon (the tab's raster comes from the frozen `assets/made-without-ai/icon.svg`, which trunk copied content-hashed into dist); `trunk serve` shows the same. Safari is exempt by design (SVG favicons render in Chrome/Edge/Firefox). | PROGRESS.md 2026-12-10 (the favicon round) | open |
 | V106 | 2026-12-09 | `nix build` still passes after Cargo.lock gained `winresource` 0.1.34 (+ its `version_check`) and now ALSO `resvg` 0.45 (+ its pure-Rust tree: tiny-skia/usvg and friends — no C libs, so the vendoring story is unchanged in kind); if nixpkgs' vendoring reports a hash mismatch, paste the new hash into flake.nix's `cargoLock` (the flake carries no explicit vendor hash today — expected to be a no-op). | 2026-12-09 the Windows-icon round | open |
 | V105 | 2026-12-09 | Running the RELEASE build on Windows (`cargo build --release` + launch, or `cargo run --release`): the window's title bar, the taskbar button and Alt-Tab show the app icon; a DEV build shows the DEFAULT icon BY DESIGN (owner: dev needs no icons — the window-icon glue is release-only). | 2026-12-09 the Windows-icon round | open |
 | V104 | 2026-12-09 | The RELEASE exe (`target\release\russet.exe`) shows the icon in Explorer (small/large/details views), on a desktop shortcut and in its file properties; a DEV build's exe carries no icon BY DESIGN (the build.rs resource step is release-only). | 2026-12-09 the Windows-icon round | open |
@@ -39,6 +38,14 @@
 
 Resolved (kept until the next compaction, then dropped):
 
+- V108, V110 — verified 2026-12-10 via chat, ONE batch (owner: "Проверил
+  V108, V110"): the build-time icon-generation story on Windows (V108 — a
+  fresh clone / `git clean -xdf` regenerates the icons into `target`,
+  nothing icon-like committed, no `.gitignore` entries) and the collapsed
+  strips' SECOND round on his Windows build (V110 — the Palette strip keeps
+  its white background with the normal title text, no left-edge gray
+  pixels, no artifacts across collapse/expand cycles; Tools and Tool Log
+  unchanged).
 - V109, V107 — verified 2026-12-10 via chat, ONE batch (owner: "Проверил
   V109 V107"): the release build's Explorer-restart hint (the four `warning:`
   lines + the one-liner restarting Explorer from both shells — V109) and the

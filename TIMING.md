@@ -20,18 +20,18 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
-| 2026-12-10 | this round (the Palette title-frame amendment) on a recycled sandbox: rustup + the pinned 1.99.1 installed in-session (the /tmp toolchain and the xkbfix/xdotool debs all wiped by the recycle and rebuilt) | **≈3m** | observed from the install log timestamps ≈ |
-| 2026-12-10 | the round's first cold `cargo check --profile gates` (the fresh clone + the previous delivery replayed; the gates lane's deps compiled from zero) | **1m 34s** | `time`d |
-| 2026-12-10 | the red-proof `cargo test --profile gates collapsed_frame` (cold test-binary link; the new strip-background test proven RED on the builder without the explicit title frame) | **1m 38s** | `time`d |
-| 2026-12-10 | `cargo build --features mcp` (the cold dev lane, for the Xvfb GUI probes) | **2m 08s** | `time`d |
-| 2026-12-10 | this round (the collapsed-strip fix) on a fresh clone: rustup + stable (the egui probe) + the pinned 1.99.1 installed in-session, the wasm target added, then the detached gates warm-up (clippy + cargo test --no-run, cold lane) | **≈3m** (started 10:23, finished 10:26:53) | observed from the warm-up log's start/finish stamps ≈ |
+| 2026-12-10 | `trunk build --release` (the favicon round: the wasm release lane from zero on a fresh clone + trunk's first-use wasm-bindgen 0.2.130 / wasm-opt downloads) | **3m 11s** | `time`d |
+| 2026-12-10 | `cargo install trunk --locked --version 0.22.1` (fresh sandbox; the pinned toolchain already in place — the crate compiles from source) | **14m 04s** | trunk's own `Finished release profile ... in 14m 04s` print |
+| 2026-12-10 | `cargo check --target wasm32-unknown-unknown` (the favicon round: fresh clone, the wasm lane's deps from zero) | **1m 23s** | `time`d |
+| 2026-12-10 | this round's cold `cargo test --profile gates the_web_page_links…` (the gates lane's deps compiled from zero on the fresh clone; the new favicon-wiring test's first run) | **4m 44s** | `time`d |
+| 2026-12-10 | this round's cold `cargo check` (fresh clone, the native dev lane's deps from zero) | **3m 07s** | `time`d |
 
 ## Hot
+| 2026-12-10 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 467 default / 480 mcp, +1 favicon-wiring test, 1 ignored) — the gates lane warmed by the round's own test run | verify.sh **97 s** | verify.sh print |
 | 2026-12-10 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 466 default / 479 mcp, +1 strip-background test, 1 ignored) — the gates lane recompiled the crate per stage | verify.sh **40 s**; a warm re-run **19 s** | verify.sh print |
 | 2026-12-10 | this round's full gate after the warm-up (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 465 default / 478 mcp, +4 collapse-frame tests, 1 ignored) | verify.sh **30 s** | verify.sh print |
 | 2026-12-10 | `cargo build --features mcp` (the dev lane, for the Xvfb visual-driver run) | **1m39s** | build print |
 | 2026-12-10 | `cargo check --target wasm32-unknown-unknown` (the shared windows.rs change) | **41 s** | cargo print |
-| 2026-12-03 | `cargo build` (native dev lane, incremental after the round's checks — the GUI probe's binary) | **1m37s** | `time`d |
 
 ## Reading the numbers
 
