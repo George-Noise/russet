@@ -20,12 +20,11 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-14 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 490 default / 503 mcp, +5 checker-area tests, 1 ignored) — the gates lane COLD on a fresh clone (the toolchain itself fetched first) | verify.sh **97 s** | `time`d |
+| 2026-12-14 | this round's cold `cargo check` (fresh clone, the native dev lane's deps from zero + the 1.99.1 toolchain fetch) | **2m 03s** | cargo print ≈ |
+| 2026-12-14 | this round's cold `cargo build --features mcp` (the dev lane, deps warm from the round's `cargo check`; for the Xvfb GUI probe + the visual-driver run) | **1m 38s** | build print ≈ |
 | 2026-12-11 | the `--warm` gates-lane warm-up on a fresh sandbox (clippy + `cargo test --no-run`, the gates lane's deps from zero; rustup 1.99.1 installed first) | **1m 41s** | the warm-up log's own print (`/tmp/russet_warm_build.log`) ≈ |
 | 2026-12-10 | `trunk build --release` (the favicon round: the wasm release lane from zero on a fresh clone + trunk's first-use wasm-bindgen 0.2.130 / wasm-opt downloads) | **3m 11s** | `time`d |
-| 2026-12-10 | `cargo install trunk --locked --version 0.22.1` (fresh sandbox; the pinned toolchain already in place — the crate compiles from source) | **14m 04s** | trunk's own `Finished release profile ... in 14m 04s` print |
-| 2026-12-10 | `cargo check --target wasm32-unknown-unknown` (the favicon round: fresh clone, the wasm lane's deps from zero) | **1m 23s** | `time`d |
-| 2026-12-10 | this round's cold `cargo test --profile gates the_web_page_links…` (the gates lane's deps compiled from zero on the fresh clone; the new favicon-wiring test's first run) | **4m 44s** | `time`d |
-| 2026-12-10 | this round's cold `cargo check` (fresh clone, the native dev lane's deps from zero) | **3m 07s** | `time`d |
 
 ## Hot
 | 2026-12-11 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 485 default / 498 mcp, +18 layers-window tests, 1 ignored) — the gates lane warmed by the `--warm` warm-up | verify.sh **36 s** | verify.sh print |

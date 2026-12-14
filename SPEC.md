@@ -488,7 +488,10 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
   the §3.11 rem convention): it scales to touch one axis exactly and letterboxes along the
   other, so a wide picture gets empty space vertically and a tall one horizontally; a
   transparency CHECKER (the theme's extreme background ± one gray step, 4 pt squares)
-  sits under every preview so a fully transparent layer's preview stays readable; the
+  sits under the fitted CANVAS MINIATURE ONLY, and the letterbox margins keep the plain row
+  background (owner request 2026-12-14: a box-wide checker read as canvas pixels on strongly
+  non-square canvases — 200×600 / 600×200 showed squares where the canvas miniature isn't) —
+  a fully transparent layer's miniature stays readable (the checker shows through it); the
   resample is a box-average in PREMULTIPLIED space (shrink) / center-nearest (grow), and the
   texture rebuilds only when the layer's (size, head node id) pair changes — node ids are
   document-wide unique and every pixel change goes through a tree node, so an equal key IS

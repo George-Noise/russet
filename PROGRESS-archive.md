@@ -1,5 +1,73 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-10 — `Feat:` the web release build sets the favicon — the frozen SVG rides the page through trunk's icon pipeline
+
+- **What:** the owner's request ("сделай так чтобы при билде для web в релизе иконка
+  ставилась в favicon") — F24's web slice, paid. `web/index.html` gains
+  `<link data-trunk rel="icon" href="../assets/made-without-ai/icon.svg" />`: the frozen
+  vector source ITSELF is the favicon — no generated binary (the same no-icon-binaries
+  law as the Windows slice; browsers rasterize SVG favicons — Chrome/Edge/Firefox; Safari
+  shows them only pinned). Trunk 0.22.1's icon pipeline (read from the pinned crate's
+  source) copies the file into dist CONTENT-HASHED and BYTE-IDENTICAL, and rewrites the
+  tag to `<link rel="icon" href="/icon-<hash>.svg">` + a sha384 integrity digest
+  (`dist/icon-58b2cb04204392a1.svg`, sha256 00b72f05…490 == the source's). Trunk has no
+  profile-conditional HTML, so `trunk serve` emits the same link (harmless; the release
+  build is what ships). F24's Linux slice stays open (the flake's .desktop + icon
+  install). Durable facts live in index.html's own comment (the why + the trunk
+  semantics).
+- **Files:** web/index.html (the link + its comment), src/tests.rs (the doc note + the
+  new wiring test), DEBTS-verification.md (V111 born; V108+V110 → Resolved per the
+  owner's "Проверил V108, V110"), DEBTS-functional.md (F24: the web slice paid),
+  TIMING.md, PROGRESS.md (this entry + the snapshot + the compaction).
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 97 s (467 default / 480 mcp,
+  +1, 1 ignored); `cargo check --target wasm32-unknown-unknown` green (1m 23s, cold).
+  The trunk proof (0.22.1 pinned, installed in-session): `trunk build --release` green
+  (3m 11s) — dist carries the hashed icon SVG and the rewritten link (line 43 of
+  dist/index.html). The new test `the_web_page_links_the_frozen_icon_svg_as_its_favicon`
+  proven RED on the link's temporary removal, GREEN with it restored.
+- **Owner-checks:** V111 (the favicon visible in a real browser after a web release
+  build or `trunk serve`).
+- **Commit title:** `Feat: the web release build sets the favicon — the frozen SVG rides the page through trunk's icon pipeline`
+
+### 2026-12-10 — `Fix:` the collapsed Palette strip keeps its background — an explicit `.title_frame` is required when the window frame is suppressed
+
+- **What:** the owner's V110 check ("V110 стало хуже" + the screenshot: three collapsed
+  strips, only Tool Log correct, a bare faint "Palette" text where the white strip should
+  be, Tools acceptable): the first cut suppressed the auto-sized windows' window frame
+  with `Frame::NONE` while collapsed, but egui resolves the strip's paint frame as
+  `title_frame.unwrap_or(window_frame)` (`window.rs::show_dyn`) — the Palette window
+  carried NO explicit `.title_frame`, so its strip INHERITED the suppressed frame and
+  painted no background at all (at best the radius-0 strokeless topmost-highlight fill;
+  pixel-measured headless: a lone rect [[8 771] - [139 792]] at radius 0). Tools
+  survived — its `tools_title_frame` is explicit since variant A2; Tool Log/Layers/
+  History Tree were never touched (not auto-sized). FIX: `palette_window_builder` passes
+  `.title_frame(Frame::window(&ctx.global_style()))` — the exact frame the implicit path
+  unwraps to while expanded (the expanded look cannot move), the strip's own paint source
+  while collapsed. The `window_frame_unless_collapsed` suppression itself is unchanged
+  (the left-edge pixels stay fixed; Tools untouched). Durable law amended: egui-quirks.md
+  now states the RULE — a window frame suppressed while collapsed REQUIRES an explicit
+  `.title_frame`.
+- **Files:** src/app/windows/palette_window.rs (the explicit title frame), src/app/
+  windows.rs (the helper doc's corrected paint-source claim), src/app/windows/tests/
+  collapsed_frame.rs (+1 test; the strip-presence asserts tightened to the ROUNDED paint —
+  the first draft's size-only assert passed on the regression: the topmost-highlight fill
+  is strip-sized at radius 0), docs/agents/egui-quirks.md, DEBTS-verification.md (V110
+  re-worded; V109+V107 → Resolved per the owner's "Проверил V109 V107"), TIMING.md,
+  PROGRESS.md (this entry + the snapshot + the compaction).
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 40 s (466 default / 479 mcp,
+  +1, 1 ignored); `cargo check --target wasm32-unknown-unknown` green (44 s — the shared
+  windows code rides the web build). The new strip-background test proven RED on the
+  builder without the explicit `.title_frame` (a temporary revert), GREEN with it. The
+  Xvfb GUI probes through the real mcp binary: `gui_collapse_check.sh` OK (the Tools
+  collapse/expand + the settings panel hide/show) and a throwaway Palette strip pixel
+  probe (kept out of the repo, /home/z/my-project/scripts/) — the collapsed strip's left
+  column carries the uniform strip background, nothing sticks out left of the strip's
+  edge, the rounded-corner stroke ink visible at the band edges.
+- **Owner-checks:** V110 stays open, re-worded (the Palette strip's white background +
+  the left-edge pixels + no artifacts on collapse/expand cycles; Tool Log/Layers/History
+  Tree unchanged).
+- **Commit title:** `Fix: the collapsed Palette strip keeps its background — an explicit title frame is required when the window frame is suppressed`
+
 ### 2026-12-10 — `Fix:` the collapsed auto-sized windows' window-frame sliver — Tools/Palette grew gray pixels at the strip's left edge
 
 - **What:** owner report 2026-12-10 (the collapsed Tools/Palette strips grew a

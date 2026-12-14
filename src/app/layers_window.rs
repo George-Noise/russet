@@ -423,6 +423,16 @@ impl App {
     /// `index` and paints it letterboxed into `box_rect` (the fitted
     /// picture centered in the box). The texture rebuilds only when the
     /// layer's (size, head node) key changes — see [`LayerThumb`].
+    ///
+    /// The transparency checker sits UNDER THE FITTED PICTURE ONLY (owner
+    /// request 2026-12-14): the checker area follows the letterboxed canvas
+    /// miniature, never the whole 4rem × 3rem box — a box-wide checker read
+    /// as canvas pixels on strongly non-square canvases (200×600 / 600×200:
+    /// squares painted where the canvas miniature isn't). The letterbox
+    /// margins show the plain row background instead — like the name column
+    /// and the rest of the window; a fully transparent layer's miniature
+    /// still shows the checker through it (the picture blends over it,
+    /// premultiplied source-over).
     fn layer_thumbnail(&mut self, ui: &mut egui::Ui, index: usize, box_rect: Rect) {
         let Some(layer) = self.layers.layer(index) else {
             return;
@@ -452,41 +462,26 @@ impl App {
             }
         }
 
-        // The transparency checker under the picture (owner request
-        // 2026-12-11's preview made READABLE: a fully transparent layer
-        // would otherwise paint nothing and the preview area would be
-        // indistinguishable from a missing one — every mainline paint app
-        // shows the same checker). The fitted picture blends OVER it
-        // (premultiplied source-over).
-        let (base, alt) = checker_colors(ui);
-        let sq = 4.0;
-        let cols = (box_rect.width() / sq).ceil() as i32;
-        let rows = (box_rect.height() / sq).ceil() as i32;
-        let mut squares = Vec::with_capacity((cols * rows).max(0) as usize);
-        for r in 0..rows {
-            for c in 0..cols {
-                let tl = egui::pos2(
-                    (box_rect.left() + c as f32 * sq).min(box_rect.right()),
-                    (box_rect.top() + r as f32 * sq).min(box_rect.bottom()),
-                );
-                let br = egui::pos2(
-                    (tl.x + sq).min(box_rect.right()),
-                    (tl.y + sq).min(box_rect.bottom()),
-                );
-                let color = if (r + c) % 2 == 0 { base } else { alt };
-                squares.push(egui::Shape::rect_filled(
-                    Rect::from_two_pos(tl, br),
-                    0.0,
-                    color,
-                ));
-            }
-        }
-        ui.painter().add(egui::Shape::Vec(squares));
+        // The fitted picture's rect: the canvas miniature inside the box —
+        // BOTH the checker (below) and the picture itself cover exactly
+        // this rect, 1:1 (the texture is built at exactly the fitted size).
+        let fitted = Rect::from_center_size(box_rect.center(), Vec2::new(fw, fh));
 
-        // The fitted picture, centered in the box (1:1 — the texture is
-        // built at exactly the fitted size).
+        // The transparency checker under the CANVAS MINIATURE ONLY (owner
+        // request 2026-12-14 — the letterbox margins stay the plain row
+        // background; see this method's doc comment). The fully transparent
+        // layer's miniature stays readable — the checker shows through it
+        // (the picture blends over it, premultiplied source-over).
+        let (base, alt) = checker_colors(ui);
+        ui.painter().add(egui::Shape::Vec(checker_shapes(
+            fitted,
+            CHECKER_SQUARE_PT,
+            base,
+            alt,
+        )));
+
+        // The fitted picture over the checker.
         if let Some(t) = self.layer_thumbs[index].as_ref() {
-            let fitted = Rect::from_center_size(box_rect.center(), Vec2::new(fw, fh));
             egui::Image::new((t.tex.id(), Vec2::new(fw, fh))).paint_at(ui, fitted);
         }
     }
@@ -753,6 +748,42 @@ impl App {
             super::dialogs::forget_dialog_position(ctx, id);
         }
     }
+}
+
+/// The checker's square side in points (the §3.11 rem convention minus a
+/// quarter: 16 pt / 4).
+const CHECKER_SQUARE_PT: f32 = 4.0;
+
+/// The checker shapes covering `area` EXACTLY — the fitted canvas
+/// miniature's rect, never more (owner request 2026-12-14): `sq`-pt
+/// squares tiled from the area's top-left corner, the edge tiles clipped
+/// to the area, alternating the two tones. Pure — testable without a UI.
+fn checker_shapes(area: Rect, sq: f32, base: Color32, alt: Color32) -> Vec<egui::Shape> {
+    if area.width() <= 0.0 || area.height() <= 0.0 || sq <= 0.0 {
+        return Vec::new();
+    }
+    let cols = (area.width() / sq).ceil() as i32;
+    let rows = (area.height() / sq).ceil() as i32;
+    let mut squares = Vec::with_capacity((cols * rows).max(0) as usize);
+    for r in 0..rows {
+        for c in 0..cols {
+            let tl = egui::pos2(
+                (area.left() + c as f32 * sq).min(area.right()),
+                (area.top() + r as f32 * sq).min(area.bottom()),
+            );
+            let br = egui::pos2(
+                (tl.x + sq).min(area.right()),
+                (tl.y + sq).min(area.bottom()),
+            );
+            let color = if (r + c) % 2 == 0 { base } else { alt };
+            squares.push(egui::Shape::rect_filled(
+                Rect::from_two_pos(tl, br),
+                0.0,
+                color,
+            ));
+        }
+    }
+    squares
 }
 
 /// The two checker tones under a thumbnail: the theme's extreme

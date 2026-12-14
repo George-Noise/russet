@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Fix: the Layers thumbnail's transparency checker covers only the fitted canvas miniature (owner report 2026-12-14) | done — full gate green + the headless GUI probe green | The checker (extreme-bg ± one gray step, 4 pt squares) paints ONLY the letterboxed canvas miniature's rect — the margins keep the plain row background (the box-wide checker read as canvas pixels on 200×600 / 600×200). Pure `checker_shapes` helper + `CHECKER_SQUARE_PT`; +5 tests (490/503 mcp); SPEC §3.6 reworded; V114 born. |
 | Extra: macOS builds — the CI lane ships arm64 + intel + universal .app zips (owner request 2026-12-11) | done — build-tooling/docs round; full gate green | NO Rust changes (the code compiles for macOS unchanged: the platform branches are `cfg!()` macros, `platform_label` already reports "macOS", rfd dispatches its native dialogs to the main thread itself, winit's wayland/x11 crates are target-gated away on macOS); NEW `.github/workflows/macos.yml` — manual dispatch on a macos-15 arm64 runner: pinned toolchain + both targets → unit tests native on arm64 (fail fast) → release builds aarch64-apple-darwin + x86_64-apple-darwin (cross-compiled) → lipo universal → unsigned Russet.app bundles (Info.plist + icns from build.rs's OUT_DIR icon.png) → three zips → prerelease ("create release" off = artifacts-only dry run); README gains the macOS section, SPEC §6 narrows "macOS and Linux builds/CI" to Linux-only by exception, §8 carries the lane; V113 born |
 | Extra: the Layers window reworked — letterboxed per-layer thumbnails, uniform row heights, the bottom toolbar (+/×/▲▼ on the ACTIVE layer), left-drag reordering, the RMB context menu (owner request 2026-12-11) | done — full gate green (485 default / 498 mcp, +18 tests); wasm check green | rows show eye + thumbnail + name back-to-back at ONE uniform height (56 pt); the thumbnail letterboxes the layer's pixmap into a fixed 4rem × 3rem box (64 × 48 pt, the §3.11 rem convention), box-average resample in PREMULTIPLIED space over a transparency checker (the theme's extreme background ± one gray step), the texture keyed by the layer's (size, head node id) — document-wide-unique node ids make an equal key IS equal pixels; the per-row ×/▲/▼ are GONE (the bottom toolbar owns add/delete/move for the ACTIVE layer, `+` renamed from "+ Add layer", × keeps the confirm dialog); a PRIMARY-button drag reorders the stack LIVE (the decision runs POST-pass over the rendered row rects; one "Layer moved" Tool Log row per drag; the dragged layer stays active); a right-click opens the context menu at the pointer — Rename / Show-Hide / Move to Top / Move to Bottom / Delete layer, all acting on THAT row's layer; the rename editor takes focus when it appears (a fresh egui TextEdit is never auto-focused — the typing went nowhere before). Durable laws: SPEC §3.6; V112 born |
 | Extra: the web release build sets the favicon — the frozen SVG rides the page via trunk's icon pipeline (owner request 2026-12-10) | done — full gate green (467 default / 480 mcp, +1 test); wasm check green; the trunk release-build proof green | `web/index.html` links the frozen `assets/made-without-ai/icon.svg` through trunk's icon pipeline — dist receives it content-hashed and byte-identical (sha256 pinned in the log), the tag rewritten to `<link rel="icon" href="/icon-<hash>.svg">` + a sha384 integrity digest; no generated binary (browsers rasterize the SVG — the no-icon-binaries law carries over); trunk serve emits the same link (no profile-conditional HTML). F24's web slice paid, the Linux slice stays; V111 carries the browser check |
@@ -65,6 +66,31 @@
 
 ## Log — newest first. Insert a new entry directly under this heading.
 
+### 2026-12-14 — `Fix:` the Layers thumbnail's transparency checker covers only the fitted canvas miniature
+
+- **What:** the owner's report (screenshots): on a 200×600 / 600×200 New document the
+  thumbnail's checker filled the whole 4rem × 3rem box, so squares showed where the canvas
+  miniature isn't and read as canvas pixels. Now the checker paints ONLY the letterboxed
+  canvas miniature's rect (the same rect the fitted picture covers, 1:1) and the letterbox
+  margins keep the plain row background — like the name column everywhere else; a fully
+  transparent layer's miniature still shows the checker through it. The tiling moved into a
+  pure helper (`checker_shapes(area, sq, base, alt)` — clipped edge tiles, corner parity
+  kept) + the `CHECKER_SQUARE_PT` const; `layer_thumbnail` computes the fitted rect once and
+  feeds it to both the checker and the picture.
+- **Files:** src/app/layers_window.rs (the fix + the helper), src/app/layers_window/tests/thumb.rs (+5
+  tests: the 600×200 / 200×600 area regression, edge clipping, tone parity, the empty-area
+  guard), SPEC.md §3.6 (the checker-area wording), TIMING.md, DEBTS-verification.md (V114 born).
+- **Verified:** full gate green (rules/fmt/clippy default+mcp+fill-bench; `cargo test --profile gates`
+  490 default / 503 mcp = base 485/498 +5, 1 ignored; the base counts probed via a stash run);
+  the headless Xvfb GUI probe GREEN against the real mcp binary (`--canvas-size 200x600`):
+  the white Layer 1's thumbnail = the solid 16×48 white miniature with the row fill in the
+  margins (no checker tones anywhere), and after MCP `add_layer` the transparent layer's
+  checker lives ONLY in the 16 pt strip (tones 255/223, light theme), margins plain — both
+  frames grabbed and pixel-checked; `scripts/visual_driver.py` all scenarios green (15 checks).
+- **Owner-checks:** V114 — the Windows click-through of the checker area (folds into the
+  V112 Layers-rework pass if it hasn't run yet).
+- **Commit title:** `Fix: the Layers thumbnail's transparency checker covers only the fitted canvas miniature`
+
 ### 2026-12-11 — `Feat:` macOS builds — the CI lane ships arm64 + intel + universal .app zips (owner request)
 
 - **What:** macOS joined the release matrix with ZERO Rust changes — the code compiles for macOS unchanged (the platform branches are `cfg!()` macros; `platform_label` already reports "macOS"; rfd 0.15.4 dispatches its native dialogs to the main thread itself, so the FileTask worker-thread pattern is safe there; winit's wayland/x11 crates are target-gated away on macOS — all verified against the pinned vendored sources). NEW `.github/workflows/macos.yml` (manual dispatch, macos-15 arm64 runner — the owner-approved build-tooling change): pinned 1.99.1 + both targets → unit tests native on arm64 (fail fast) → release builds `aarch64-apple-darwin` + `x86_64-apple-darwin` (cross-compiled — the Apple SDK ships both slices) → `lipo` universal → unsigned `Russet.app` bundles (Info.plist + a one-entry icns packed from build.rs's OUT_DIR `icon.png`, which renders on every target) → three zips → a prerelease via `gh release create` ("create release" off = artifacts-only dry run). README gains the macOS section (from-source setup + the CI lane + the Gatekeeper fixes); SPEC §6's "macOS and Linux builds/CI" narrows to Linux-only by exception, §8 documents the lane. The builds are unsigned: right-click → Open / `xattr -cr Russet.app` / System Settings → Privacy & Security → Open Anyway (macOS 15+) — in README + the INSTALL.txt inside every zip.
@@ -113,71 +139,3 @@
 - **Owner-checks:** V112 (the rework's Windows click-through — the items live in
   DEBTS-verification.md).
 - **Commit title:** `Feat: the Layers window reworked — letterboxed thumbnails, uniform rows, the bottom toolbar, drag reordering, the RMB context menu`
-
-### 2026-12-10 — `Feat:` the web release build sets the favicon — the frozen SVG rides the page through trunk's icon pipeline
-
-- **What:** the owner's request ("сделай так чтобы при билде для web в релизе иконка
-  ставилась в favicon") — F24's web slice, paid. `web/index.html` gains
-  `<link data-trunk rel="icon" href="../assets/made-without-ai/icon.svg" />`: the frozen
-  vector source ITSELF is the favicon — no generated binary (the same no-icon-binaries
-  law as the Windows slice; browsers rasterize SVG favicons — Chrome/Edge/Firefox; Safari
-  shows them only pinned). Trunk 0.22.1's icon pipeline (read from the pinned crate's
-  source) copies the file into dist CONTENT-HASHED and BYTE-IDENTICAL, and rewrites the
-  tag to `<link rel="icon" href="/icon-<hash>.svg">` + a sha384 integrity digest
-  (`dist/icon-58b2cb04204392a1.svg`, sha256 00b72f05…490 == the source's). Trunk has no
-  profile-conditional HTML, so `trunk serve` emits the same link (harmless; the release
-  build is what ships). F24's Linux slice stays open (the flake's .desktop + icon
-  install). Durable facts live in index.html's own comment (the why + the trunk
-  semantics).
-- **Files:** web/index.html (the link + its comment), src/tests.rs (the doc note + the
-  new wiring test), DEBTS-verification.md (V111 born; V108+V110 → Resolved per the
-  owner's "Проверил V108, V110"), DEBTS-functional.md (F24: the web slice paid),
-  TIMING.md, PROGRESS.md (this entry + the snapshot + the compaction).
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 97 s (467 default / 480 mcp,
-  +1, 1 ignored); `cargo check --target wasm32-unknown-unknown` green (1m 23s, cold).
-  The trunk proof (0.22.1 pinned, installed in-session): `trunk build --release` green
-  (3m 11s) — dist carries the hashed icon SVG and the rewritten link (line 43 of
-  dist/index.html). The new test `the_web_page_links_the_frozen_icon_svg_as_its_favicon`
-  proven RED on the link's temporary removal, GREEN with it restored.
-- **Owner-checks:** V111 (the favicon visible in a real browser after a web release
-  build or `trunk serve`).
-- **Commit title:** `Feat: the web release build sets the favicon — the frozen SVG rides the page through trunk's icon pipeline`
-
-### 2026-12-10 — `Fix:` the collapsed Palette strip keeps its background — an explicit `.title_frame` is required when the window frame is suppressed
-
-- **What:** the owner's V110 check ("V110 стало хуже" + the screenshot: three collapsed
-  strips, only Tool Log correct, a bare faint "Palette" text where the white strip should
-  be, Tools acceptable): the first cut suppressed the auto-sized windows' window frame
-  with `Frame::NONE` while collapsed, but egui resolves the strip's paint frame as
-  `title_frame.unwrap_or(window_frame)` (`window.rs::show_dyn`) — the Palette window
-  carried NO explicit `.title_frame`, so its strip INHERITED the suppressed frame and
-  painted no background at all (at best the radius-0 strokeless topmost-highlight fill;
-  pixel-measured headless: a lone rect [[8 771] - [139 792]] at radius 0). Tools
-  survived — its `tools_title_frame` is explicit since variant A2; Tool Log/Layers/
-  History Tree were never touched (not auto-sized). FIX: `palette_window_builder` passes
-  `.title_frame(Frame::window(&ctx.global_style()))` — the exact frame the implicit path
-  unwraps to while expanded (the expanded look cannot move), the strip's own paint source
-  while collapsed. The `window_frame_unless_collapsed` suppression itself is unchanged
-  (the left-edge pixels stay fixed; Tools untouched). Durable law amended: egui-quirks.md
-  now states the RULE — a window frame suppressed while collapsed REQUIRES an explicit
-  `.title_frame`.
-- **Files:** src/app/windows/palette_window.rs (the explicit title frame), src/app/
-  windows.rs (the helper doc's corrected paint-source claim), src/app/windows/tests/
-  collapsed_frame.rs (+1 test; the strip-presence asserts tightened to the ROUNDED paint —
-  the first draft's size-only assert passed on the regression: the topmost-highlight fill
-  is strip-sized at radius 0), docs/agents/egui-quirks.md, DEBTS-verification.md (V110
-  re-worded; V109+V107 → Resolved per the owner's "Проверил V109 V107"), TIMING.md,
-  PROGRESS.md (this entry + the snapshot + the compaction).
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 40 s (466 default / 479 mcp,
-  +1, 1 ignored); `cargo check --target wasm32-unknown-unknown` green (44 s — the shared
-  windows code rides the web build). The new strip-background test proven RED on the
-  builder without the explicit `.title_frame` (a temporary revert), GREEN with it. The
-  Xvfb GUI probes through the real mcp binary: `gui_collapse_check.sh` OK (the Tools
-  collapse/expand + the settings panel hide/show) and a throwaway Palette strip pixel
-  probe (kept out of the repo, /home/z/my-project/scripts/) — the collapsed strip's left
-  column carries the uniform strip background, nothing sticks out left of the strip's
-  edge, the rounded-corner stroke ink visible at the band edges.
-- **Owner-checks:** V110 stays open, re-worded (the Palette strip's white background +
-  the left-edge pixels + no artifacts on collapse/expand cycles; Tool Log/Layers/History
-  Tree unchanged).
-- **Commit title:** `Fix: the collapsed Palette strip keeps its background — an explicit title frame is required when the window frame is suppressed`
