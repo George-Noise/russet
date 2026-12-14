@@ -1,3 +1,17 @@
+### 2026-12-14 — recycled sandbox: the rustup install fights the tool-call timeouts
+
+- What happened: session start on a fresh sandbox (no rustup, no registry). The documented
+  one-liner `sh <(curl ...)` is unavailable here (a download piped into a shell is blocked),
+  and a plain `curl -o /tmp/rustup.sh && sh /tmp/rustup.sh` run inside ONE tool call died at
+  its own 180 s timeout TWICE (the install itself takes ~9 min on this network) — the kill
+  left the install half-done and the second attempt restarted from scratch.
+- How it showed up: two burned tool calls (~8 min) before switching to the background
+  pattern (`nohup ... >/tmp/toolchain.log &` + poll), which ran clean end to end.
+- What it cost: ~10 minutes and two timeout kills; nothing material besides.
+- Could improve: a one-line note in SANDBOX.md's session-start block — "rustup install:
+  run detached in the background and poll, never inline; curl the script to /tmp first"
+  would save the next fresh-sandbox session the same two kills.
+
 ### 2026-12-10 — the regression test's red-proof unexpectedly PASSED — a size-only paint assert caught egui's topmost highlight, not the strip
 
 - What happened: the new collapsed-strip-background test (the V110 amendment

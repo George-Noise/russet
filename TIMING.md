@@ -20,11 +20,11 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
-| 2026-12-14 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 490 default / 503 mcp, +5 checker-area tests, 1 ignored) — the gates lane COLD on a fresh clone (the toolchain itself fetched first) | verify.sh **97 s** | `time`d |
-| 2026-12-14 | this round's cold `cargo check` (fresh clone, the native dev lane's deps from zero + the 1.99.1 toolchain fetch) | **2m 03s** | cargo print ≈ |
-| 2026-12-14 | this round's cold `cargo build --features mcp` (the dev lane, deps warm from the round's `cargo check`; for the Xvfb GUI probe + the visual-driver run) | **1m 38s** | build print ≈ |
-| 2026-12-11 | the `--warm` gates-lane warm-up on a fresh sandbox (clippy + `cargo test --no-run`, the gates lane's deps from zero; rustup 1.99.1 installed first) | **1m 41s** | the warm-up log's own print (`/tmp/russet_warm_build.log`) ≈ |
-| 2026-12-10 | `trunk build --release` (the favicon round: the wasm release lane from zero on a fresh clone + trunk's first-use wasm-bindgen 0.2.130 / wasm-opt downloads) | **3m 11s** | `time`d |
+| 2026-12-14 | the polish round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 496 default / 509 mcp, +6 insertion-line/viewport tests, 1 ignored) — the gates lane COLD on a fresh clone (rustup + the toolchain installed first) | verify.sh **229 s** | `time`d |
+| 2026-12-14 | this round's dev-lane `cargo test app::layers_window` (the dev lane's deps from zero after `cargo check`; for the module's 29 tests) | **1m 39s** | test print ≈ |
+| 2026-12-14 | this round's cold `cargo check` (fresh clone, the dev lane's deps from zero; the 1.99.1 toolchain fetched separately in the background) | **1m 29s** | check print ≈ |
+| 2026-12-14 | this round's `cargo fetch` (the registry from zero on the fresh clone) | **3m 05s** | fetch print |
+| 2026-12-14 | the previous round's cold `cargo build --features mcp` (the dev lane, deps warm from its `cargo check`; for the Xvfb GUI probe) | **1m 38s** | build print ≈ |
 
 ## Hot
 | 2026-12-11 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 485 default / 498 mcp, +18 layers-window tests, 1 ignored) — the gates lane warmed by the `--warm` warm-up | verify.sh **36 s** | verify.sh print |

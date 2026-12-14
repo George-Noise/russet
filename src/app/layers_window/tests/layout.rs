@@ -1,5 +1,6 @@
-//! The uniform-row law: one ROW_HEIGHT per row, back-to-back, and the
-//! pointer-to-display-row mapping the drag rides.
+//! The uniform-row law: one ROW_HEIGHT per row, back-to-back, the
+//! pointer-to-display-row mapping the drag rides, and the scroll
+//! viewport's height cap.
 
 use super::super::*;
 use super::common::layers_pass;
@@ -44,4 +45,40 @@ fn every_row_keeps_one_uniform_height_and_pitch() {
         ROW_HEIGHT,
         "the uniform height is ROW_HEIGHT"
     );
+}
+
+#[test]
+fn the_list_viewport_is_five_and_a_half_rows_but_never_half_the_screen() {
+    // A tall screen: the designed five-and-a-half rows are the cap.
+    assert_eq!(layers_list_max_height(1000.0), 5.5 * ROW_HEIGHT);
+
+    // A short screen: half the screen wins.
+    assert_eq!(layers_list_max_height(500.0), 250.0);
+
+    // The boundary: both sides agree, so either reading is the answer.
+    assert_eq!(
+        layers_list_max_height(2.0 * 5.5 * ROW_HEIGHT),
+        5.5 * ROW_HEIGHT
+    );
+
+    // Below the boundary the half-screen cap binds.
+    assert_eq!(
+        layers_list_max_height(2.0 * 5.5 * ROW_HEIGHT - 1.0),
+        5.5 * ROW_HEIGHT - 0.5
+    );
+}
+
+#[test]
+fn the_list_viewport_cap_never_exceeds_either_limit() {
+    for screen_h in [1.0, 100.0, 615.9, 616.0, 616.1, 900.0, 4000.0] {
+        let cap = layers_list_max_height(screen_h);
+        assert!(
+            cap <= 5.5 * ROW_HEIGHT,
+            "screen {screen_h}: the cap stays within the row design"
+        );
+        assert!(
+            cap <= 0.5 * screen_h,
+            "screen {screen_h}: the cap stays within half the screen"
+        );
+    }
 }

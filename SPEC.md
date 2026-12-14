@@ -504,7 +504,24 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
   pointer; one "Layer moved" Tool Log row per drag, pushed at the drag's end; the dragged
   layer stays active). A right-click on a row opens a context menu at the pointer — the
   first cut of the actions over THAT row's layer: Rename, Show/Hide, Move to Top, Move to
-  Bottom, Delete layer (the owner will grow the set later).
+  Bottom, Delete layer (the owner will grow the set later). The 2026-12-14 polish pass
+  (owner request): the canvas miniature carries a THIN (1 pt) border with 0.25rem (4 pt)
+  rounded corners in the theme's non-interactive stroke color, painted over the picture so
+  the miniature reads as a bounded picture against the letterbox margins. The list SCROLLS:
+  the viewport shows FIVE AND A HALF rows by design (the cut-off sixth row hints the
+  scroll) and never exceeds half the screen height; the viewport height is
+  min(content, 5.5 rows, ½ screen) (`layers_list_max_height` + the ScrollArea's y
+  auto-shrink), so a list that fits keeps its natural height — the window hugs its content
+  every frame (no stretched-to-max empty space, no stuck-at-max after deletions). While
+  hovering a row (no drag) the cursor is the system's GRAB hand, while a drag session is
+  live the GRABBING hand (set after the pass so it wins the frame; a system without those
+  cursors renders its default arrow). During a drag an INSERTION INDICATOR marks the
+  hovered row's top edge — the boundary the dragged layer lands at — as a 2 pt line with
+  end caps in the theme's SELECTION-STROKE color (the selection fill's contrast partner —
+  a selection-colored line would merge into the selected row right above it), painted
+  AFTER the layout pass through the viewport-clipped painter: it has NO height of its own and the rows never shift for it (no layout jitter). The
+  visibility eye stays the dot/ring pair (the open/closed-eye icon rework is F26 in
+  DEBTS-functional.md).
 
 ### 3.7 Files: New / Open / Save / Save As
 

@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: the Layers window polish — the list scrolls, the miniature border, the drag cursors, the paint-only insertion line (owner request 2026-12-14) | done — full gate green + the headless GUI probe green | Viewport = min(content, 5.5 rows, ½ screen) (`layers_list_max_height` + the y auto-shrink; the window hugs content every frame — the Resize per-axis fact recorded in egui-quirks.md); 1 pt 0.25rem-rounded border over the miniature; Grab on row hover / Grabbing live / PointingHand on +/×; the drag paints a 2 pt selection-STROKE-colored line with end caps at the hovered row's top edge — paint-only, no layout shift. +6 tests (496/509 mcp); SPEC §3.6 reworded; F26 + V115 born. |
 | Fix: the Layers thumbnail's transparency checker covers only the fitted canvas miniature (owner report 2026-12-14) | done — full gate green + the headless GUI probe green | The checker (extreme-bg ± one gray step, 4 pt squares) paints ONLY the letterboxed canvas miniature's rect — the margins keep the plain row background (the box-wide checker read as canvas pixels on 200×600 / 600×200). Pure `checker_shapes` helper + `CHECKER_SQUARE_PT`; +5 tests (490/503 mcp); SPEC §3.6 reworded; V114 born. |
 | Extra: macOS builds — the CI lane ships arm64 + intel + universal .app zips (owner request 2026-12-11) | done — build-tooling/docs round; full gate green | NO Rust changes (the code compiles for macOS unchanged: the platform branches are `cfg!()` macros, `platform_label` already reports "macOS", rfd dispatches its native dialogs to the main thread itself, winit's wayland/x11 crates are target-gated away on macOS); NEW `.github/workflows/macos.yml` — manual dispatch on a macos-15 arm64 runner: pinned toolchain + both targets → unit tests native on arm64 (fail fast) → release builds aarch64-apple-darwin + x86_64-apple-darwin (cross-compiled) → lipo universal → unsigned Russet.app bundles (Info.plist + icns from build.rs's OUT_DIR icon.png) → three zips → prerelease ("create release" off = artifacts-only dry run); README gains the macOS section, SPEC §6 narrows "macOS and Linux builds/CI" to Linux-only by exception, §8 carries the lane; V113 born |
 | Extra: the Layers window reworked — letterboxed per-layer thumbnails, uniform row heights, the bottom toolbar (+/×/▲▼ on the ACTIVE layer), left-drag reordering, the RMB context menu (owner request 2026-12-11) | done — full gate green (485 default / 498 mcp, +18 tests); wasm check green | rows show eye + thumbnail + name back-to-back at ONE uniform height (56 pt); the thumbnail letterboxes the layer's pixmap into a fixed 4rem × 3rem box (64 × 48 pt, the §3.11 rem convention), box-average resample in PREMULTIPLIED space over a transparency checker (the theme's extreme background ± one gray step), the texture keyed by the layer's (size, head node id) — document-wide-unique node ids make an equal key IS equal pixels; the per-row ×/▲/▼ are GONE (the bottom toolbar owns add/delete/move for the ACTIVE layer, `+` renamed from "+ Add layer", × keeps the confirm dialog); a PRIMARY-button drag reorders the stack LIVE (the decision runs POST-pass over the rendered row rects; one "Layer moved" Tool Log row per drag; the dragged layer stays active); a right-click opens the context menu at the pointer — Rename / Show-Hide / Move to Top / Move to Bottom / Delete layer, all acting on THAT row's layer; the rename editor takes focus when it appears (a fresh egui TextEdit is never auto-focused — the typing went nowhere before). Durable laws: SPEC §3.6; V112 born |
@@ -65,6 +66,37 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading.
+
+### 2026-12-14 — `Feat:` the Layers window polish — the list scrolls, the miniature border, the drag cursors, the paint-only insertion line
+
+- **What:** the owner's chat batch. The list SCROLLS: the viewport cap
+  `layers_list_max_height` = min(5.5 rows = 308 pt, half the content_rect height) — the
+  cut-off sixth row hints the scroll, a list that fits keeps its natural height (the
+  ScrollArea's y auto-shrink; the window hugs its content EVERY frame — egui's
+  `Resize::end` sizes a `!with_stroke && !resizable` window from `last_content_size` per
+  axis; the sticky `desired_size` max() only shapes the OFFERED rect — the fact recorded
+  in `docs/agents/egui-quirks.md`). The canvas miniature carries a thin 1 pt border with
+  0.25rem (4 pt) rounded corners (`MINIATURE_CORNER_RADIUS`), inside-stroked over the
+  picture. Row hover = `CursorIcon::Grab`, a live drag = `Grabbing` (set after the pass,
+  wins the frame), the toolbar +/× = `PointingHand` (enabled only — the arrows' rule).
+  The drag paints an INSERTION LINE at the hovered row's top edge (`insertion_line_y` +
+  `insertion_indicator_shapes`, pure helpers): 2 pt with end caps in the SELECTION-STROKE
+  color (the fill's contrast partner — a selection-colored line merged into the active
+  row above it, caught by the headless probe), painted AFTER the layout through the
+  viewport-clipped painter — NO layout height, the rows never shift. The eye stays the
+  dot/ring pair (the open/closed-eye icon is F26 in DEBTS-functional.md, born this round).
+- **Files:** src/app/layers_window.rs, src/app/layers_window/tests/{common,layout,drag}.rs
+  (+6 tests: the viewport cap ×2, the insertion line y/shapes, the headless live-drag line
+  emission + the no-drag negative), SPEC.md §3.6, docs/agents/egui-quirks.md,
+  DEBTS-functional.md (F26 born), DEBTS-verification.md (V115 born), TIMING.md.
+- **Verified:** full gate green (rules/fmt/clippy default+mcp+fill-bench; `cargo test
+  --profile gates` 496 default / 509 mcp = 490/503 +6, 1 ignored); the headless Xvfb
+  probe GREEN (8 layers: the 5.5-row viewport cut mid-row, the border on every miniature,
+  the xdotool drag: the live reorder + the line pixel-verified (0,83,125) at the target
+  row's top edge, gone on release); `scripts/visual_driver.py` all scenarios green
+  (15 checks).
+- **Owner-checks:** V115 born (the Windows click-through of the polish pass).
+- **Commit title:** `Feat: the Layers list scrolls (5.5 rows, ≤ half the screen); the miniature border; the grab cursors; the paint-only insertion line`
 
 ### 2026-12-14 — `Fix:` the Layers thumbnail's transparency checker covers only the fitted canvas miniature
 

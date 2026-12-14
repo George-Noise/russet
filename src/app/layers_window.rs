@@ -7,7 +7,13 @@
 //! of stretching the row; the per-row ×/▲/▼ are gone (the toolbar at the
 //! window's BOTTOM owns add / delete / move, acting on the ACTIVE layer);
 //! a left-button drag on a row reorders the stack live; a right-click
-//! opens a context menu at the pointer. A plain floating window that since
+//! opens a context menu at the pointer. The owner request 2026-12-14
+//! polish pass: the list SCROLLS (five and a half rows in the viewport,
+//! capped at half the screen; a list that fits keeps its natural height),
+//! the canvas miniature carries a thin 0.25rem-rounded border, a row
+//! hover shows the grab hand and a live drag the grabbing hand, the drag
+//! paints a layout-free INSERTION LINE at the hovered row's top edge, and
+//! the toolbar buttons show the pointer cursor. A plain floating window that since
 //! the owner request 2026-11-11 follows the same §3.11 placement as
 //! "Tools" and "Palette" (drop-time edge anchoring + resize repositioning,
 //! via [`place_floating_window`]); its FIRST-open position stays the
@@ -58,6 +64,16 @@ const ROW_HEIGHT: f32 = 56.0;
 /// letterboxes along the other (owner request 2026-12-11).
 const THUMB_WIDTH: f32 = 64.0; // 4rem
 const THUMB_HEIGHT: f32 = 48.0; // 3rem
+
+/// How many rows the list viewport is designed to show: five and a HALF
+/// (owner request 2026-12-14 — the cut-off sixth row hints that the list
+/// scrolls). The viewport never exceeds half the screen height either
+/// ([`layers_list_max_height`]).
+const LIST_ROWS_VISIBLE: f32 = 5.5;
+
+/// The canvas miniature's border corner radius: 0.25rem = 4 pt (the
+/// §3.11 rem convention; owner request 2026-12-14).
+const MINIATURE_CORNER_RADIUS: f32 = 4.0;
 
 /// What one frame of the Layers window asked for. The rows are rendered
 /// from a CLONED snapshot of the layer list, so every mutation applies
@@ -161,30 +177,45 @@ impl App {
                 if info.is_empty() {
                     ui.weak("No layers.");
                 }
-                // Rows sit BACK-TO-BACK (one uniform pitch — the list look
-                // and the drag's row math depend on it).
-                let list_spacing = ui.spacing().item_spacing.y;
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let row_w = ui.available_width();
-                let mut rects = Vec::with_capacity(count);
-                for d in 0..count {
-                    let index = count - 1 - d;
-                    let (name, visible) = &info[index];
-                    self.layer_row(
-                        ui,
-                        index,
-                        name,
-                        *visible,
-                        index == active,
-                        count,
-                        row_w,
-                        &mut request,
-                        &mut rects,
-                    );
-                }
-                // The post-pass drag step reads THESE rects (below).
-                self.layer_row_rects = rects;
-                ui.spacing_mut().item_spacing.y = list_spacing;
+                // The list scrolls (owner request 2026-12-14): the
+                // viewport shows the designed five-and-a-half rows, never
+                // taller than half the screen ([`layers_list_max_height`]
+                // over the same content_rect the placement rides); a list
+                // that fits keeps its natural height (the y auto-shrink)
+                // — the window hugs its content every frame.
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, true])
+                    .max_height(layers_list_max_height(ctx.content_rect().height()))
+                    .show(ui, |ui| {
+                        // Rows sit BACK-TO-BACK (one uniform pitch — the
+                        // list look and the drag's row math depend on it).
+                        // The mutation stays inside the scroll's child Ui;
+                        // the parent keeps its own spacing.
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let row_w = ui.available_width();
+                        let mut rects = Vec::with_capacity(count);
+                        for d in 0..count {
+                            let index = count - 1 - d;
+                            let (name, visible) = &info[index];
+                            self.layer_row(
+                                ui,
+                                index,
+                                name,
+                                *visible,
+                                index == active,
+                                count,
+                                row_w,
+                                &mut request,
+                                &mut rects,
+                            );
+                        }
+                        // The drag's insertion indicator (owner request
+                        // 2026-12-14): paint-only, no layout height — the
+                        // rows never shift for it (no jitter).
+                        self.paint_drag_insertion_line(ui, &rects);
+                        // The post-pass drag step reads THESE rects (below).
+                        self.layer_row_rects = rects;
+                    });
                 self.layer_toolbar(ui, count, active, &mut request);
             });
         if let Some(response) = &shown {
@@ -270,6 +301,16 @@ impl App {
                 {
                     ui.painter()
                         .rect_filled(rect, 3.0, ui.style().visuals.widgets.active.bg_fill);
+                }
+
+                // The row's drag cursor (owner request 2026-12-14): the
+                // system's GRAB hand while hovering (a system without such
+                // a cursor keeps its default arrow — winit has no probe),
+                // while a session is live the GRABBING hand is set after
+                // the pass and wins the frame. The eye's own PointingHand
+                // (below) wins over the eye.
+                if !renaming_any && row.hovered() && self.layer_drag.is_none() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                 }
 
                 // Visibility eye: a filled dot when visible, a ring when
@@ -484,6 +525,60 @@ impl App {
         if let Some(t) = self.layer_thumbs[index].as_ref() {
             egui::Image::new((t.tex.id(), Vec2::new(fw, fh))).paint_at(ui, fitted);
         }
+
+        // The thin rounded border OVER the miniature (owner request
+        // 2026-12-14): the canvas miniature reads as a bounded picture
+        // against the letterbox margins — 1 pt, the theme's quiet
+        // non-interactive stroke, [`MINIATURE_CORNER_RADIUS`] rounded
+        // corners, drawn INSIDE the rect so it never spills into the
+        // margins.
+        let border = ui.style().visuals.widgets.noninteractive.bg_stroke;
+        ui.painter().rect_stroke(
+            fitted,
+            MINIATURE_CORNER_RADIUS,
+            border,
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    /// Paints the drag's insertion indicator (owner request 2026-12-14):
+    /// a paint-only accent line at the hovered display row's TOP edge —
+    /// the boundary the dragged layer lands at — see
+    /// [`insertion_indicator_shapes`]. Painted AFTER the rows through the
+    /// SAME painter, so it occupies NO layout height of its own: the rows
+    /// never shift for it (no jitter). No drag session, or the pointer
+    /// outside the viewport or the list = no paint.
+    fn paint_drag_insertion_line(&self, ui: &egui::Ui, rects: &[Rect]) {
+        if self.layer_drag.is_none() {
+            return;
+        }
+        let Some(first) = rects.first() else {
+            return;
+        };
+        let Some(pos) = ui.ctx().input(|i| i.pointer.latest_pos()) else {
+            return;
+        };
+        if !ui.clip_rect().contains(pos) {
+            return;
+        }
+        let Some(d) = display_row_at(first.top(), pos.y, rects.len()) else {
+            return;
+        };
+        let line_y = insertion_line_y(first.top(), d);
+        // The line rides the SELECTION STROKE color — the theme pairs it
+        // with the selection fill as its contrast partner, so the line
+        // stays distinct from the selection fill of a neighboring ACTIVE
+        // row in BOTH themes (a selection-colored line would merge into
+        // the selected row right above it — caught by the 2026-12-14
+        // headless probe).
+        let color = ui.style().visuals.selection.stroke.color;
+        ui.painter()
+            .add(egui::Shape::Vec(insertion_indicator_shapes(
+                first.left(),
+                first.right(),
+                line_y,
+                color,
+            )));
     }
 
     /// The bottom toolbar (owner request 2026-12-11): `+` adds a layer,
@@ -499,15 +594,23 @@ impl App {
         ui.separator();
         ui.horizontal(|ui| {
             // "+" adds a layer — the former "+ Add layer" button, moved to
-            // the bottom toolbar and shortened.
-            if ui.button("+").on_hover_text("Add layer").clicked() {
+            // the bottom toolbar and shortened. The pointer cursor on the
+            // toolbar buttons (owner request 2026-12-14, enabled only —
+            // the same rule the triangle arrows below follow).
+            let add = ui.button("+").on_hover_text("Add layer");
+            if add.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if add.clicked() {
                 request.add = true;
             }
-            if ui
+            let del = ui
                 .add_enabled(count > 1, egui::Button::new("×").small())
-                .on_hover_text("Delete layer")
-                .clicked()
-            {
+                .on_hover_text("Delete layer");
+            if del.hovered() && count > 1 {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if del.clicked() {
                 request.delete = Some(active);
             }
             // ▲▼ move the ACTIVE layer ("up" = toward the top of the list
@@ -530,6 +633,10 @@ impl App {
         let Some(drag_index) = self.layer_drag.as_ref().map(|drag| drag.index) else {
             return;
         };
+        // The live drag shows the GRABBING hand everywhere (owner request
+        // 2026-12-14); set after the pass, it wins over any in-pass icon
+        // (the rows' Grab, the eye's PointingHand).
+        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
         let Some(first_top) = self.layer_row_rects.first().map(|rect| rect.top()) else {
             // The list vanished (window closed/collapsed) — the session dies.
             self.layer_drag = None;
@@ -753,6 +860,61 @@ impl App {
 /// The checker's square side in points (the §3.11 rem convention minus a
 /// quarter: 16 pt / 4).
 const CHECKER_SQUARE_PT: f32 = 4.0;
+
+/// The Layers list's viewport height cap (owner request 2026-12-14): the
+/// designed [`LIST_ROWS_VISIBLE`] rows, never taller than half the screen
+/// height. The [`egui::ScrollArea`] shrinks BELOW this cap to the content
+/// on its own (the y auto-shrink) — a list that fits keeps its natural
+/// height instead of stretching to the cap, and the window hugs its
+/// content every frame (the Resize content-hug rule,
+/// `docs/agents/egui-quirks.md`). Pure — testable without a UI.
+fn layers_list_max_height(screen_height: f32) -> f32 {
+    (LIST_ROWS_VISIBLE * ROW_HEIGHT).min(0.5 * screen_height)
+}
+
+/// The insertion line's y for display row `d`: the row's TOP edge (the
+/// rows pitch [`ROW_HEIGHT`] from `list_top`; display row 0 is the top of
+/// the list). Pure — testable without a UI.
+fn insertion_line_y(list_top: f32, d: usize) -> f32 {
+    list_top + d as f32 * ROW_HEIGHT
+}
+
+/// The insertion indicator's paint-only shapes (owner request 2026-12-14):
+/// a 2 pt accent line across the row strip at `line_y` plus a 4 pt
+/// triangular cap at each end pointing inward. Pure — testable without a
+/// UI.
+fn insertion_indicator_shapes(
+    left: f32,
+    right: f32,
+    line_y: f32,
+    color: Color32,
+) -> Vec<egui::Shape> {
+    let mut shapes = vec![egui::Shape::line_segment(
+        [egui::pos2(left, line_y), egui::pos2(right, line_y)],
+        egui::Stroke::new(2.0, color),
+    )];
+    let half = 3.0;
+    let tip = 4.0;
+    shapes.push(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(left, line_y - half),
+            egui::pos2(left, line_y + half),
+            egui::pos2(left + tip, line_y),
+        ],
+        color,
+        egui::Stroke::NONE,
+    ));
+    shapes.push(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(right, line_y - half),
+            egui::pos2(right, line_y + half),
+            egui::pos2(right - tip, line_y),
+        ],
+        color,
+        egui::Stroke::NONE,
+    ));
+    shapes
+}
 
 /// The checker shapes covering `area` EXACTLY — the fitted canvas
 /// miniature's rect, never more (owner request 2026-12-14): `sq`-pt

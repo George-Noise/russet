@@ -20,6 +20,24 @@ pub(super) fn layers_pass(ctx: &egui::Context, events: Vec<egui::Event>, app: &m
     output.textures_delta.clear();
 }
 
+/// [`layers_pass`] with the frame output returned — the paint-shape
+/// checks need the shapes it discarded.
+pub(super) fn layers_pass_output(
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+    app: &mut App,
+) -> egui::FullOutput {
+    let input = egui::RawInput {
+        events,
+        ..Default::default()
+    };
+    let mut output = ctx.run_pass(input, |ctx| {
+        app.layers_window(ctx);
+    });
+    output.textures_delta.clear();
+    output
+}
+
 /// A pointer-button event at `pos`.
 pub(super) fn button(pos: Pos2, button: PointerButton, pressed: bool) -> egui::Event {
     egui::Event::PointerButton {
