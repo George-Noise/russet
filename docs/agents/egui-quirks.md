@@ -95,3 +95,49 @@ Reading route: UI / windows / egui work → this file.
   drag/rect tests never looked at colors). A test that asserts PAINTED COLORS feeds an
   advancing `RawInput { time: Some(seconds), .. }` across its warm-up passes
   (`app/layers_window/tests/miniature.rs`), or asserts colors only through pure helpers.
+- A 1 pt `rect_stroke` on a rounded rect renders a ~50 %-alpha ARC: epaint's thick-line
+  branch (`tessellator.rs` `stroke_and_fill_path`) paints a stroke as a triangular ridge —
+  `inner_rad = 0.5·(width − feathering)`, `outer_rad = midpoint(width, feathering)` — so a
+  stroke one feathering width wide (1 pt, feathering 1.0 at ppp 1) has a ZERO-width full-alpha
+  core: full alpha only ON the centerline, ~50 % at the band's edges. `StrokeKind::Inside`
+  shifts the path inward by half the width, which pixel-aligns the ridge with the pixel
+  CENTERS on the straight edges (a pixel-aligned `Rect` + an integer stroke = crisp 1 px
+  lines) but the CURVE can never align — the arc renders soft and anything beneath it
+  (a texture, a lighter fill) bleeds through. Verified by pixel-dump 2026-12-15 (the
+  Layers miniature's white layer bled through the border's arc at every corner). Fix:
+  paint the band as a HARD-EDGED MESH (two concentric polygon loops joined into a triangle
+  strip — full alpha everywhere, crisp on straight edges, slightly stepped on the curve at
+  8+ samples per corner; `app/layers_window.rs::miniature_border_ring`). The same
+  feathering rule applies to `PathShape` fills: the fill's AA fringe extends OUTWARD of the
+  boundary by ~1 pt, so a feathered polygon covering a corner region leaves a ~1 pt
+  PARTIAL-COVERAGE ring just inside its boundary — a mesh fan (`Shape::mesh` +
+  `Mesh::colored_vertex`, no AA) is the fix when the fringe zone must be exact
+  (`miniature_corner_cutters`).
+- A `Window` resize drag on a PIVOT-anchored window does NOT move the dragged edge to the
+  pointer: egui's `resize_response` writes the area through `set_left_top_pos(new_rect
+  .left_top())`, which converts through the stored pivot with the AreaState's LAGGING size
+  (the state's size updates only at `Area::end`, one frame behind the requested size). On a
+  `RIGHT_BOTTOM`-pivot window a bottom-edge drag therefore pins the pivot corner — the
+  window grows UPWARD while the dragged edge stays put (the owner 2026-12-15: "the window
+  starts moving") — and a top-edge drag doubles the per-frame delta. Fix (russet): latch the
+  drag-start top/bottom when the edge drag starts (`App::layer_height_drag`) and pin the
+  pivot ABSOLUTELY every drag frame via an `AreaState` rewrite right after `Window::show`
+  (`app/placement.rs::set_window_pivot_y`): the pointer's PREVIOUS-frame position for a
+  bottom-edge drag (matching egui's own one-frame size lag — the opposite edge stays
+  perfectly still), the drag-start bottom edge for a top-edge one; the release frame pins
+  the final pointer position. Incremental corrections do NOT converge (egui recomputes the
+  pivot from its own lagged geometry every drag frame, and the first drag frame runs twice —
+  the `Resize` sizing pass `request_discard`s and reruns the whole pass, running any
+  per-frame side effect twice: make such side effects IDEMPOTENT).
+- A `ScrollArea` with `auto_shrink([false, false])` and NO `max_height` inside a resizable
+  `Window` grows the window FOREVER (~one chrome per frame): the scroll fills the ENTIRE
+  offered height, the widgets below it overflow the `Resize` container's inner rect, the
+  container remeasures the content as `desired + overflow` every frame and re-expands
+  (`resize.rs` `end`: `desired_size[d] = max(desired_size[d], last_content_size[d])` for
+  every resizable axis — it never shrinks below the last content size, and the overflow
+  feeds it fresh growth every frame). The owner saw it as "the window re-expands by itself"
+  (2026-12-15). Fix: cap the scroll's `max_height` at the offered height MINUS the
+  below-content widgets' measured footprint (`app/layers_window.rs` records the toolbar's
+  height reserve the previous frame; `layers_scroll_max_height`). Corollary: a `ScrollArea`
+  NEVER scrolls below its content unless a `max_height` cap forces the viewport smaller —
+  `auto_shrink.y = true` only shrinks the viewport down TO the content, never past it.

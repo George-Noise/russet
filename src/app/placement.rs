@@ -400,6 +400,30 @@ pub(super) fn set_window_pos(ctx: &egui::Context, area_id: Id, left_top: Pos2) {
     }
 }
 
+/// Pins a floating window's stored pivot point to `pivot_y` on the y
+/// axis (owner bug report 2026-12-15, the Layers window's height resize):
+/// egui's own edge-drag resize re-derives the area position through
+/// `set_left_top_pos`, which converts through the stored pivot with the
+/// LAGGING size — on a pivot-anchored window (`RIGHT_BOTTOM`) a
+/// bottom-edge drag pinned the pivot corner (the window grew upward, the
+/// dragged edge never followed the pointer) and a top-edge drag doubled
+/// the per-frame delta. The Layers window pins the pivot to its ABSOLUTE
+/// intended position every drag frame right after `Window::show` (the
+/// pointer for a bottom-edge drag, the drag-start bottom edge for a
+/// top-edge one), so the dragged edge tracks the pointer and the opposite
+/// edge stays. The quirk is recorded in `docs/agents/egui-quirks.md`.
+pub(super) fn set_window_pivot_y(ctx: &egui::Context, area_id: Id, pivot_y: f32) {
+    if let Some(mut state) = AreaState::load(ctx, area_id)
+        && let Some(pivot_pos) = state.pivot_pos.as_mut()
+    {
+        pivot_pos.y = pivot_y;
+        ctx.memory_mut(|mem| {
+            mem.areas_mut()
+                .set_state(LayerId::new(Order::Middle, area_id), state)
+        });
+    }
+}
+
 /// Placement logic for one floating window, run right after `Window::show`:
 ///
 /// - while the window is dragged by its title bar it follows the pointer

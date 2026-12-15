@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Fix: the Layers follow-up — the miniature border stops bleeding, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, faster edge autoscroll (owner report 2026-12-15) | done — full gate green + the Xvfb pixel probe green (the corner: pure blue/gray/white, zero blends) | The miniature's cutters + border are HARD-EDGED MESHES (`miniature_corner_cutters` → a Mesh fan, the new `miniature_border_ring` → a concentric annulus strip; shared `arc_points` samples, the fitted rect pixel-snapped) — the feathered shapes' ~50 %-alpha arc and inward fringe let the content bleed past the border (2 new egui quirks). The height drag: the ½-screen `max_height` cap GONE; the dragged edge follows the pointer via the `LayerHeightDrag` latch + `set_window_pivot_y` (egui's pivot re-anchor pinned the corner with a lagging size — the window "moved" instead; a new egui quirk). A shrunk window STAYS shrunk: the user-mode viewport caps at the offered height MINUS the measured toolbar reserve (`layer_toolbar_height`, `layers_scroll_max_height`) — the unbounded viewport grew the window +32 pt/frame forever (a new egui quirk). Edge autoscroll 240 → 480 pt/s. +7 tests (518 default / 531 mcp); tests/resize.rs split by topic; V117 born, V116 marked failed. |
 | Fix: the Layers round — the thumbnail's corner specks, the height resize, the drag cursors, the insertion-line pair, the edge autoscroll, F2 rename (owner report 2026-12-15) | done — full gate green + the Xvfb GUI probes green (cutters/resize/F2 pixel-verified) | The miniature's square corner tips are CUT back to the border's arc with per-corner polygons in the ROW's own fill (`miniature_corner_cutters`; the selected row's light/dark checker specks gone, the PathShape-fan fact in egui-quirks.md). The window's HEIGHT resizes (`resizable([false, true])` + min/max brackets; the list hugs min(content, 5.5 rows, ½ screen) UNTIL the first height drag — then fills the user's size, session-lifetime flag). Row hover = the DEFAULT arrow, a live drag = the POINTER hand (grab/grabbing out). The drag paints the clamp PAIR: the hovered row's top edge + the dragged row's bottom edge. A drag within 24 pt of the viewport edge autoscrolls (240 pt/s, `scroll_with_delta` inside the scroll's own closure — no cross-window leak). F2 (§3.9) opens the inline rename of the ACTIVE layer. +15 tests (511 default / 524 mcp); SPEC §3.6+§3.9 reworded; V116 born. |
 | Feat: the Layers window polish — the list scrolls, the miniature border, the drag cursors, the paint-only insertion line (owner request 2026-12-14) | done — full gate green + the headless GUI probe green | Viewport = min(content, 5.5 rows, ½ screen) (`layers_list_max_height` + the y auto-shrink; the window hugs content every frame — the Resize per-axis fact recorded in egui-quirks.md); 1 pt 0.25rem-rounded border over the miniature; Grab on row hover / Grabbing live / PointingHand on +/×; the drag paints a 2 pt selection-STROKE-colored line with end caps at the hovered row's top edge — paint-only, no layout shift. +6 tests (496/509 mcp); SPEC §3.6 reworded; F26 + V115 born. |
 | Fix: the Layers thumbnail's transparency checker covers only the fitted canvas miniature (owner report 2026-12-14) | done — full gate green + the headless GUI probe green | The checker (extreme-bg ± one gray step, 4 pt squares) paints ONLY the letterboxed canvas miniature's rect — the margins keep the plain row background (the box-wide checker read as canvas pixels on 200×600 / 600×200). Pure `checker_shapes` helper + `CHECKER_SQUARE_PT`; +5 tests (490/503 mcp); SPEC §3.6 reworded; V114 born. |
@@ -67,7 +68,45 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted 2026-12-15).
+## older entries live in PROGRESS-archive.md (compacted 2026-12-15, again the same day:
+## the four pre-2026-12-14 entries moved).
+### 2026-12-15 — `Fix:` the Layers follow-up — no pixels past the miniature border, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, the edge autoscroll doubled
+
+- **What:** the owner's four-point follow-up (a Windows screenshot). (1) Stray pixels still
+  poked past the selected miniature's border — the ROOT CAUSE was the feathering: epaint
+  renders a 1 pt stroke as a triangular ridge (pixel-aligned on straight edges, ~50 % alpha
+  on the arc) and the PathShape cutters' fill fringe extends inward, leaving the band
+  partially covered — the white/checker content bled through both. The miniature's cutters
+  and border are now HARD-EDGED MESHES: `miniature_corner_cutters` returns a Mesh fan, the
+  new `miniature_border_ring` a concentric annulus strip, both sharing the `arc_points`
+  samples (no seam), the fitted rect snapped to physical pixels. (2) The height resize: the
+  builder's half-screen `max_height` cap is GONE (the screen is the only limit) and the
+  DRAGGED EDGE follows the pointer — egui's pivot re-anchor pinned the RIGHT_BOTTOM pivot
+  with a lagging size (bottom-edge drags grew the window upward, top-edge drags doubled the
+  delta); the `LayerHeightDrag` latch + `set_window_pivot_y` (placement.rs) pin the pivot
+  absolutely every drag frame — the pointer's previous-frame position while live (matching
+  egui's one-frame size lag, so the opposite edge stays still), the final position on the
+  release. (3) The re-expansion: the unbounded user-mode viewport let the ScrollArea eat the
+  toolbar's room and egui's `Resize` grew the window +32 pt/frame FOREVER; the user-mode
+  viewport now caps at the offered height MINUS the measured toolbar reserve
+  (`App::layer_toolbar_height`, `layers_scroll_max_height`). (4) The edge autoscroll:
+  240 → 480 pt/s.
+- **Files:** `src/app/layers_window.rs`, `src/app.rs` (2 App fields: `layer_toolbar_height`,
+  `layer_height_drag`), `src/app/placement.rs` (`set_window_pivot_y`),
+  `src/app/layers_window/tests/resize.rs` + `tests/resize/{edge_follow,viewport}.rs` (the
+  split per the 300-line test guard), `tests/miniature.rs` (the mesh/ring tests),
+  `docs/agents/egui-quirks.md` (3 new quirks: the 1-pt-stroke ridge, the pivot-vs-resize
+  drag, the unbounded-viewport runaway).
+- **Verified:** full gate green — fmt/clippy/`cargo test --profile gates` 518 default +
+  the mcp lane 531 (+7 tests); the Xvfb pixel probe green (the white miniature's TL corner:
+  every pixel pure blue/gray/white — the pre-fix bleed values 112–216 gone); the headless
+  drag simulations assert the edge-follow (bottom + top), the past-half-screen growth, the
+  shrink persistence over 10 quiet frames and the toolbar reserve.
+- **Owner-checks:** V117 born (the Windows click-through of this round); V116 marked
+  FAILED (this report). The file-size guard now flags `layers_window.rs` (1619 lines) and
+  `placement.rs` (511) — a split proposal rides the next natural Layers task, the owner
+  decides.
+- **Commit title:** `Fix: the Layers follow-up — no pixels past the miniature border, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, the edge autoscroll doubled`
 
 ### 2026-12-15 — `Fix:` the Layers round — the thumbnail's corner specks, the height resize, the drag cursors, the insertion-line pair, the edge autoscroll, F2 rename
 
@@ -145,29 +184,3 @@
   (15 checks).
 - **Owner-checks:** V115 born (the Windows click-through of the polish pass).
 - **Commit title:** `Feat: the Layers list scrolls (5.5 rows, ≤ half the screen); the miniature border; the grab cursors; the paint-only insertion line`
-
-### 2026-12-14 — `Fix:` the Layers thumbnail's transparency checker covers only the fitted canvas miniature
-
-- **What:** the owner's report (screenshots): on a 200×600 / 600×200 New document the
-  thumbnail's checker filled the whole 4rem × 3rem box, so squares showed where the canvas
-  miniature isn't and read as canvas pixels. Now the checker paints ONLY the letterboxed
-  canvas miniature's rect (the same rect the fitted picture covers, 1:1) and the letterbox
-  margins keep the plain row background — like the name column everywhere else; a fully
-  transparent layer's miniature still shows the checker through it. The tiling moved into a
-  pure helper (`checker_shapes(area, sq, base, alt)` — clipped edge tiles, corner parity
-  kept) + the `CHECKER_SQUARE_PT` const; `layer_thumbnail` computes the fitted rect once and
-  feeds it to both the checker and the picture.
-- **Files:** src/app/layers_window.rs (the fix + the helper), src/app/layers_window/tests/thumb.rs (+5
-  tests: the 600×200 / 200×600 area regression, edge clipping, tone parity, the empty-area
-  guard), SPEC.md §3.6 (the checker-area wording), TIMING.md, DEBTS-verification.md (V114 born).
-- **Verified:** full gate green (rules/fmt/clippy default+mcp+fill-bench; `cargo test --profile gates`
-  490 default / 503 mcp = base 485/498 +5, 1 ignored; the base counts probed via a stash run);
-  the headless Xvfb GUI probe GREEN against the real mcp binary (`--canvas-size 200x600`):
-  the white Layer 1's thumbnail = the solid 16×48 white miniature with the row fill in the
-  margins (no checker tones anywhere), and after MCP `add_layer` the transparent layer's
-  checker lives ONLY in the 16 pt strip (tones 255/223, light theme), margins plain — both
-  frames grabbed and pixel-checked; `scripts/visual_driver.py` all scenarios green (15 checks).
-- **Owner-checks:** V114 — the Windows click-through of the checker area (folds into the
-  V112 Layers-rework pass if it hasn't run yet).
-- **Commit title:** `Fix: the Layers thumbnail's transparency checker covers only the fitted canvas miniature`
-

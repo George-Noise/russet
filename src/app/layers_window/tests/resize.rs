@@ -1,97 +1,61 @@
-//! The window's height resize (owner request 2026-12-15): egui 0.37
-//! registers the vertical edge-drag widgets for a vertically-resizable
-//! window, the user's first height drag flips the list to FILL the
-//! window (the auto-hug stays until then), and the builder brackets the
-//! drag with a min height and the half-screen law's ceiling.
+//! The window's height resize (owner request 2026-12-15, the follow-up
+//! bug report the same day), split by topic (AGENTS.md "Tests" rule 7 —
+//! the file grew past ~300 lines): [`edge_follow`] the dragged-edge
+//! follows-the-pointer behavior, [`viewport`] the auto-hug handover, the
+//! shrink persistence and the toolbar's height reserve.
 
-use super::super::*;
-use super::common::layers_pass;
+mod edge_follow;
+mod viewport;
+
+use super::super::*; // the layers_window namespace (App, the helpers)
+use super::common::{button, layers_pass};
 
 use eframe::egui;
 
-#[test]
-fn the_window_registers_its_vertical_resize_edges() {
-    let mut app = App::new_headless();
-    let ctx = egui::Context::default();
-
-    layers_pass(&ctx, vec![], &mut app);
-
-    // The edge widgets exist only on a vertically-resizable window (the
-    // builder's `.resizable([false, true])`) — their presence is the
-    // resize affordance the owner asked for; the width stays fixed.
-    let (top, bottom) = layers_window_edge_ids();
-    assert!(
-        ctx.read_response(top).is_some(),
-        "the top resize edge is registered"
-    );
-    assert!(
-        ctx.read_response(bottom).is_some(),
-        "the bottom resize edge is registered"
-    );
+/// The window's drawn rect from the area state (position + size).
+pub(super) fn window_rect(ctx: &egui::Context) -> egui::Rect {
+    egui::AreaState::load(ctx, layers_window_id())
+        .map(|state| state.rect())
+        .expect("the window's area state exists")
 }
 
-#[test]
-fn the_auto_list_hugs_until_the_user_resizes_the_height() {
-    let mut app = App::new_headless();
-    app.add_layer(); // two rows — comfortably below any viewport cap
-    let ctx = egui::Context::default();
-    for _ in 0..3 {
-        layers_pass(&ctx, vec![], &mut app);
+/// Presses one vertical edge of the window and moves the pointer in
+/// `steps` frames by `total` points (positive = down), keeping the button
+/// down. Returns the press position.
+pub(super) fn press_and_drag(
+    ctx: &egui::Context,
+    app: &mut App,
+    edge: HeightDragEdge,
+    total: f32,
+    steps: usize,
+) -> egui::Pos2 {
+    let rect = window_rect(ctx);
+    let x = rect.center().x;
+    let press_y = match edge {
+        HeightDragEdge::Top => rect.top() + 2.0,
+        HeightDragEdge::Bottom => rect.bottom() - 2.0,
+    };
+    layers_pass(
+        ctx,
+        vec![button(
+            egui::pos2(x, press_y),
+            egui::PointerButton::Primary,
+            true,
+        )],
+        app,
+    );
+    for step in 1..=steps {
+        let y = press_y + total * (step as f32 / steps as f32);
+        layers_pass(ctx, vec![egui::Event::PointerMoved(egui::pos2(x, y))], app);
     }
-    let auto_size = egui::AreaState::load(&ctx, layers_window_id())
-        .and_then(|state| state.size)
-        .expect("the window's area state exists");
-    assert!(
-        !app.layers_height_user_set,
-        "no drag happened yet — the auto-hug is live"
-    );
-
-    // The user's height drag (simulated the way the app sees it: the
-    // flag the edge-drag detection sets) — the list now FILLS the window,
-    // so the window takes its offered (sticky) height instead of hugging.
-    app.layers_height_user_set = true;
-    for _ in 0..3 {
-        layers_pass(&ctx, vec![], &mut app);
-    }
-    let user_size = egui::AreaState::load(&ctx, layers_window_id())
-        .and_then(|state| state.size)
-        .expect("the window's area state exists");
-
-    assert!(
-        user_size.y > auto_size.y,
-        "user mode fills the offered height ({} > {})",
-        user_size.y,
-        auto_size.y
-    );
-    assert_eq!(
-        user_size.x, auto_size.x,
-        "the width never changes — the resize is height-only"
-    );
-    let screen_h = ctx.content_rect().height();
-    assert!(
-        user_size.y <= 0.5 * screen_h + 1.0,
-        "the builder caps the window at half the screen ({} vs {})",
-        user_size.y,
-        0.5 * screen_h
-    );
+    egui::pos2(x, press_y + total)
 }
 
-#[test]
-fn the_scroll_cap_follows_the_user_mode() {
-    // Auto mode: the designed cap (5.5 rows, never half the screen).
-    // User mode: no cap — the list fills the window the user sized (the
-    // window itself is builder-capped, so the ½-screen law survives).
-    assert_eq!(
-        layers_scroll_max_height(false, 1000.0),
-        layers_list_max_height(1000.0)
-    );
-    assert_eq!(
-        layers_scroll_max_height(false, 500.0),
-        layers_list_max_height(500.0)
-    );
-    assert_eq!(
-        layers_scroll_max_height(true, 1000.0),
-        f32::INFINITY,
-        "the cap lifts in user mode"
+/// Releases the pointer at the end position of [`press_and_drag`].
+pub(super) fn release(ctx: &egui::Context, app: &mut App, end: egui::Pos2) {
+    layers_pass(
+        ctx,
+        vec![button(end, egui::PointerButton::Primary, false)],
+        app,
     );
 }

@@ -20,7 +20,18 @@
 //! the first height drag the list fills the window instead of hugging),
 //! a row hover keeps the DEFAULT arrow and a live drag the POINTER hand
 //! (the grab/grabbing hands and the four-way move arrows are both out),
-//! and F2 (§3.9) starts the inline rename of the ACTIVE layer. A plain floating window that since
+//! and F2 (§3.9) starts the inline rename of the ACTIVE layer. The owner
+//! round 2026-12-15 (the follow-up bug report): the height drag has NO
+//! half-screen ceiling anymore — the window grows to any height the
+//! user wants (the screen is the only limit) and the DRAGGED EDGE
+//! follows the pointer (a height resize used to pin the pivot corner
+//! and move the window body instead — the egui quirk recorded in
+//! `docs/agents/egui-quirks.md`); a shrunk window STAYS shrunk (the
+//! former user-mode list could eat the toolbar's room every frame and
+//! egui's `Resize` grew the window back forever); and the miniature's
+//! border + corner cutters are HARD-EDGED meshes (an anti-aliased 1 pt
+//! stroke renders a ~50 %-alpha arc that let the content bleed past the
+//! border — the owner's stray-pixels screenshot). A plain floating window that since
 //! the owner request 2026-11-11 follows the same §3.11 placement as
 //! "Tools" and "Palette" (drop-time edge anchoring + resize repositioning,
 //! via [`place_floating_window`]); its FIRST-open position stays the
@@ -35,10 +46,13 @@
 //! constant and literal moved verbatim; no behavior change.
 
 use eframe::egui::{self, Color32, Context, Rect, Sense, TextureOptions, Vec2};
+use eframe::emath::GuiRounding as _;
 
 use super::App;
 use super::dialogs::dialog_button_row;
-use super::placement::{first_open_gap, layers_first_open_lift, place_floating_window};
+use super::placement::{
+    first_open_gap, layers_first_open_lift, place_floating_window, set_window_pivot_y,
+};
 use crate::history_tree::NodeId;
 
 /// Stable ids, same idea as `windows.rs`: independent of the title text so
@@ -88,14 +102,34 @@ const MINIATURE_CORNER_RADIUS: f32 = 4.0;
 /// against it.
 const LAYERS_MIN_HEIGHT: f32 = 140.0;
 
+/// The toolbar's height reserve for the scroll viewport's user-mode cap
+/// (owner bug report 2026-12-15): the list viewport may never eat the
+/// toolbar's room — an unbounded viewport is remeasured by egui's
+/// `Resize` as a TALLER content every frame and the window grows forever
+/// (the re-expansion bug). The reserve rides the toolbar height measured
+/// the previous frame ([`App::layer_toolbar_height`]); this fallback
+/// covers the theoretical first frame (a drag before any toolbar was
+/// drawn — the generous side, so the first frame can only UNDER-shoot
+/// the viewport, never start the growth loop).
+const TOOLBAR_RESERVE_FALLBACK: f32 = 48.0;
+
+/// How many straight samples each corner arc of the miniature's border
+/// ring and corner cutters gets. The shapes are HARD-EDGED meshes (an
+/// anti-aliased 1 pt stroke renders a ~50 %-alpha arc — see the egui
+/// quirk file), so the arc is a polygon: 8 samples per 90° keep the
+/// chord sagitta (~0.02 pt) far below a pixel.
+const MINIATURE_ARC_SAMPLES: usize = 8;
+
 /// The edge-autoscroll margin of a live drag (owner request 2026-12-15):
 /// the pointer within this distance of the list viewport's top/bottom
 /// edge scrolls the list toward that edge.
 const AUTO_SCROLL_MARGIN_PT: f32 = 24.0;
 
 /// The edge-autoscroll speed in points per second at the edge; a frame's
-/// step is this times the frame's `stable_dt`.
-const AUTO_SCROLL_SPEED_PT_PER_SEC: f32 = 240.0;
+/// step is this times the frame's `stable_dt`. Doubled on the owner
+/// request 2026-12-15 (the follow-up round: «автопрокрутка должна работать
+/// быстрее») — the former 240 pt/s (~4 rows/s) read as too slow.
+const AUTO_SCROLL_SPEED_PT_PER_SEC: f32 = 480.0;
 
 /// How far the miniature's corner cutters reach BEYOND the fitted rect:
 /// the cutter polygon's straight edges sit outside the picture so the
@@ -135,6 +169,19 @@ struct LayerRequest {
 pub(super) struct LayerDrag {
     index: usize,
     moved: bool,
+}
+
+/// A live HEIGHT-resize drag of the Layers window (owner bug report
+/// 2026-12-15): the edge being dragged plus the window's TOP and BOTTOM
+/// edges at the drag start. The pivot correction needs the start
+/// geometry because it sets the pivot ABSOLUTELY every drag frame (see
+/// the `layers_window` comment): a bottom-edge drag keeps the top edge
+/// at `top_start`, a top-edge drag keeps the bottom edge at
+/// `bottom_start`. `pub(super)`: the `App` fields in `app.rs` carry it.
+pub(super) struct LayerHeightDrag {
+    edge: HeightDragEdge,
+    top_start: f32,
+    bottom_start: f32,
 }
 
 /// The cached thumbnail texture of ONE stack slot: the key is the layer's
@@ -203,10 +250,13 @@ impl App {
             // egui 0.37 resizes the window through its own edge widgets
             // (the inner `Resize` is forced non-resizable); the width
             // stays fixed, see [`LAYERS_DEFAULT_WIDTH`] for why it must.
-            // The floor and the half-screen ceiling bracket the drag.
+            // The floor brackets the drag; there is NO ceiling — the owner
+            // follow-up round 2026-12-15: the window grows to any height
+            // the user wants (egui's own screen constrain is the only
+            // limit; the former half-screen builder cap stopped the
+            // growth and read as a bug).
             .resizable([false, true])
             .min_height(LAYERS_MIN_HEIGHT)
-            .max_height(0.5 * content.height())
             .show(ctx, |ui| {
                 ui.set_min_width(190.0);
                 if info.is_empty() {
@@ -220,14 +270,22 @@ impl App {
                 // keeps its natural height (the y auto-shrink) — the
                 // window hugs its content. AFTER the user's first height
                 // drag the list FILLS the window ([`layers_scroll_max_height`]
-                // lifts the cap, the y auto-shrink turns off) — the user's
-                // size wins from then on (egui's window resize only
-                // persists while the content fills the offered rect).
+                // caps the viewport at the offered height MINUS the
+                // toolbar's room, the y auto-shrink turns off) — the
+                // user's size wins from then on. The toolbar's room is
+                // RESERVED, never eaten: an unbounded viewport is
+                // remeasured by egui's `Resize` as a taller content every
+                // frame and the window grows forever (the owner's
+                // "shrinks itself back open" bug — see the egui quirk
+                // file).
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, !self.layers_height_user_set])
                     .max_height(layers_scroll_max_height(
                         self.layers_height_user_set,
                         ctx.content_rect().height(),
+                        ui.available_height(),
+                        self.layer_toolbar_height
+                            .unwrap_or(TOOLBAR_RESERVE_FALLBACK),
                     ))
                     .show(ui, |ui| {
                         // The live drag's edge autoscroll (owner request
@@ -277,9 +335,85 @@ impl App {
             // A height drag flips the list to FILL the window (the user's
             // size wins over the auto hug) — egui registers the edge drag
             // widgets itself, so the drag is read through the responses
-            // ([`layers_window_height_dragged`]).
-            if !self.layers_height_user_set && layers_window_height_dragged(ctx) {
+            // ([`layers_window_height_drag_edge`]).
+            let drag_edge = layers_window_height_drag_edge(ctx);
+            if !self.layers_height_user_set && drag_edge.is_some() {
                 self.layers_height_user_set = true;
+            }
+            // The DRAGGED EDGE follows the pointer (owner bug report
+            // 2026-12-15: the window body moved instead). egui's own edge
+            // drag re-derives the area position through `set_left_top_pos`,
+            // which converts through the stored RIGHT_BOTTOM pivot with the
+            // LAGGING size — a bottom-edge drag pinned the pivot corner
+            // (the window grew upward, the dragged edge never followed) and
+            // a top-edge drag doubled the per-frame delta. The fix pins the
+            // pivot to its ABSOLUTE intended position every drag frame,
+            // from the drag-start geometry latched at [`LayerHeightDrag`]:
+            // a bottom-edge drag pins the pivot at the pointer (the top
+            // edge stays), a top-edge drag pins it at the drag-start bottom
+            // edge (the top edge follows). Absolute, not incremental: egui
+            // recomputes the pivot from its own lagged geometry every drag
+            // frame (and a sizing pass can run the pass twice), so only a
+            // target recomputed from the latch is stable. While the drag is
+            // live the pivot rides the pointer's PREVIOUS-frame position —
+            // the same one-frame lag egui's own size pipeline has (the
+            // requested size renders next frame), so the opposite edge
+            // stays perfectly still instead of wiggling by one frame's
+            // pointer movement; the release frame catches the pivot up to
+            // the pointer's final position. The egui quirk is recorded in
+            // `docs/agents/egui-quirks.md`.
+            let released = ctx.input(|i| i.pointer.any_released());
+            let drag = self.layer_height_drag.take();
+            match (drag_edge, drag) {
+                (Some(edge), None) => {
+                    // The drag starts: latch THIS frame's rendered rect —
+                    // the pre-drag geometry.
+                    let rect = response.response.rect;
+                    let drag = LayerHeightDrag {
+                        edge,
+                        top_start: rect.top(),
+                        bottom_start: rect.bottom(),
+                    };
+                    set_window_pivot_y(
+                        ctx,
+                        layers_window_id(),
+                        height_drag_pivot_y(ctx, &drag, released),
+                    );
+                    if !released {
+                        self.layer_height_drag = Some(drag);
+                    }
+                }
+                (Some(edge), Some(mut drag)) => {
+                    if drag.edge != edge {
+                        // Switched edges: re-latch at the current geometry.
+                        let rect = response.response.rect;
+                        drag = LayerHeightDrag {
+                            edge,
+                            top_start: rect.top(),
+                            bottom_start: rect.bottom(),
+                        };
+                    }
+                    set_window_pivot_y(
+                        ctx,
+                        layers_window_id(),
+                        height_drag_pivot_y(ctx, &drag, released),
+                    );
+                    if !released {
+                        self.layer_height_drag = Some(drag);
+                    }
+                }
+                (None, Some(drag)) => {
+                    // The drag just ended: the last drag frame's pivot rode
+                    // the previous-frame pointer (matching egui's one-frame
+                    // size lag) — catch it up to the pointer's final
+                    // position.
+                    set_window_pivot_y(
+                        ctx,
+                        layers_window_id(),
+                        height_drag_pivot_y(ctx, &drag, true),
+                    );
+                }
+                (None, None) => {}
             }
             place_floating_window(
                 ctx,
@@ -295,6 +429,7 @@ impl App {
             self.layer_drag = None;
             self.layer_drag_scroll = 0.0;
             self.layer_list_viewport = None;
+            self.layer_height_drag = None;
         }
         // The drag decision runs AFTER the layout pass: it reads THIS
         // frame's rendered row rects ([`Self::layer_row_rects`]) and the
@@ -589,7 +724,11 @@ impl App {
         // The fitted picture's rect: the canvas miniature inside the box —
         // BOTH the checker (below) and the picture itself cover exactly
         // this rect, 1:1 (the texture is built at exactly the fitted size).
-        let fitted = Rect::from_center_size(box_rect.center(), Vec2::new(fw, fh));
+        // Snapped to physical pixels: the hard-edged meshes below (the
+        // cutters, the border ring) and the picture must share ONE rect —
+        // a fractional edge would leave half-covered pixel columns.
+        let fitted = Rect::from_center_size(box_rect.center(), Vec2::new(fw, fh))
+            .round_to_pixels(ui.pixels_per_point());
 
         // The transparency checker under the CANVAS MINIATURE ONLY (owner
         // request 2026-12-14 — the letterbox margins stay the plain row
@@ -609,32 +748,39 @@ impl App {
             egui::Image::new((t.tex.id(), Vec2::new(fw, fh))).paint_at(ui, fitted);
         }
 
-        // The corner CUTTERS (owner bug report 2026-12-14): the content
-        // (checker + picture) is square, the border below rounds its
-        // corners — the tips between the arc and the square corner stay
-        // content-colored and on the SELECTED row the checker's
-        // theme-contrasting tones poke out as stray specks. The cutters
-        // paint those tips in the row's own background color (the fill
-        // above), so the miniature reads as rounded in BOTH themes.
-        ui.painter().add(egui::Shape::Vec(miniature_corner_cutters(
+        // The corner CUTTERS (owner bug report 2026-12-14, hard-edged
+        // since the follow-up round 2026-12-15): the content (checker +
+        // picture) is square, the border rounds its corners — the tips
+        // between the arc and the square corner stay content-colored and
+        // on light miniatures they read as stray pixels past the border.
+        // The cutters paint those tips in the row's own background color
+        // (the fill above), so the miniature reads as rounded in BOTH
+        // themes. Plain triangles — the former feathered `PathShape`
+        // left the border band partially covered and the content bled
+        // through (the egui quirk file).
+        ui.painter().add(egui::Shape::mesh(miniature_corner_cutters(
             fitted,
             MINIATURE_CORNER_RADIUS,
             row_fill,
         )));
 
         // The thin rounded border OVER the miniature (owner request
-        // 2026-12-14): the canvas miniature reads as a bounded picture
+        // 2026-12-14, a hard-edged mesh since the follow-up round
+        // 2026-12-15): the canvas miniature reads as a bounded picture
         // against the letterbox margins — 1 pt, the theme's quiet
-        // non-interactive stroke, [`MINIATURE_CORNER_RADIUS`] rounded
-        // corners, drawn INSIDE the rect so it never spills into the
-        // margins.
+        // non-interactive stroke color, [`MINIATURE_CORNER_RADIUS`]
+        // rounded corners, drawn INSIDE the rect so it never spills into
+        // the margins. The former anti-aliased `rect_stroke` rendered a
+        // ~50 %-alpha arc (the 1-pt-stroke quirk) and the content bled
+        // through it at every corner — the mesh ring is full-alpha
+        // everywhere.
         let border = ui.style().visuals.widgets.noninteractive.bg_stroke;
-        ui.painter().rect_stroke(
+        ui.painter().add(egui::Shape::mesh(miniature_border_ring(
             fitted,
             MINIATURE_CORNER_RADIUS,
-            border,
-            egui::StrokeKind::Inside,
-        );
+            border.width,
+            border.color,
+        )));
     }
 
     /// Paints the drag's insertion indicators (owner request 2026-12-14,
@@ -695,6 +841,11 @@ impl App {
     /// The bottom toolbar (owner request 2026-12-11): `+` adds a layer,
     /// `×` deletes the ACTIVE layer (the same confirm dialog as the former
     /// per-row ×), ▲/▼ move the ACTIVE layer — the per-row ×/▲/▼ are gone.
+    /// The toolbar's full height reserve (its own rect plus the one
+    /// item-spacing gap above it) is recorded for the NEXT frame's
+    /// user-mode scroll cap ([`TOOLBAR_RESERVE_FALLBACK`]): the list
+    /// viewport may never eat this room, or egui's `Resize` grows the
+    /// window every frame forever (the owner's re-expansion bug).
     fn layer_toolbar(
         &mut self,
         ui: &mut egui::Ui,
@@ -702,6 +853,7 @@ impl App {
         active: usize,
         request: &mut LayerRequest,
     ) {
+        let toolbar_top = ui.cursor().top();
         ui.separator();
         ui.horizontal(|ui| {
             // "+" adds a layer — the former "+ Add layer" button, moved to
@@ -734,6 +886,7 @@ impl App {
                 request.down = Some(active);
             }
         });
+        self.layer_toolbar_height = Some(ui.cursor().top() - toolbar_top);
     }
 
     /// The post-pass drag-reorder step (owner request 2026-12-11): the
@@ -1005,15 +1158,21 @@ fn layers_list_max_height(screen_height: f32) -> f32 {
     (LIST_ROWS_VISIBLE * ROW_HEIGHT).min(0.5 * screen_height)
 }
 
-/// The list's `max_height` for one frame (owner request 2026-12-15):
-/// while the window's height is egui's own (no user drag yet) the
-/// designed cap applies; after the user's first height drag the cap
-/// LIFTS so the list fills the window they sized (the window itself is
-/// builder-capped at half the screen, so the law survives). Pure —
-/// testable without a UI.
-fn layers_scroll_max_height(user_set: bool, screen_height: f32) -> f32 {
+/// The list's `max_height` for one frame (owner request 2026-12-15): in
+/// AUTO mode (no user height drag yet) the designed cap applies and the
+/// window hugs its content; in USER mode the viewport fills the offered
+/// height MINUS the toolbar's reserve — the reserve is what keeps egui's
+/// `Resize` from remeasuring a taller content every frame and growing the
+/// window forever (the owner's re-expansion bug; the quirk lives in
+/// `docs/agents/egui-quirks.md`). Pure — testable without a UI.
+fn layers_scroll_max_height(
+    user_set: bool,
+    screen_height: f32,
+    available_height: f32,
+    toolbar_reserve: f32,
+) -> f32 {
     if user_set {
-        f32::INFINITY
+        (available_height - toolbar_reserve).max(0.0)
     } else {
         layers_list_max_height(screen_height)
     }
@@ -1047,72 +1206,233 @@ fn layers_window_edge_ids() -> (egui::Id, egui::Id) {
     (root.with("top"), root.with("bottom"))
 }
 
-/// Whether the user is dragging one of the Layers window's vertical
-/// resize edges THIS frame ([`layers_window_edge_ids`]). Read right
-/// after `Window::show` — the edge responses exist for the whole frame.
-fn layers_window_height_dragged(ctx: &Context) -> bool {
-    let (top, bottom) = layers_window_edge_ids();
-    ctx.read_response(top).is_some_and(|r| r.dragged())
-        || ctx.read_response(bottom).is_some_and(|r| r.dragged())
+/// Which vertical resize edge the user is dragging (owner bug report
+/// 2026-12-15 — the dragged edge must follow the pointer, which egui's
+/// pivot re-anchor alone does not do).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeightDragEdge {
+    Top,
+    Bottom,
 }
 
-/// The miniature's corner CUTTERS (owner bug report 2026-12-14): the
-/// miniature's content (checker + picture) paints SQUARE while the 1 pt
-/// border rounds its corners at `radius` — the region between the
-/// border's outer arc and the square corner tip stays content-colored,
-/// and on the SELECTED row the theme-contrasting checker tips read as
-/// stray specks at the rectangle's corners (light squares in the light
-/// theme, near-black in the dark one; canvas-colored tips on opaque
-/// layers too). One polygon per corner paints that region in the row's
-/// own background color, cutting the tips back to the arc; the border
-/// stroke (painted after) covers the fan's chord-vs-arc seam (the chords
-/// hug the arc closer than the stroke's band). Each polygon's straight
-/// edges sit [`CUTTER_PAD_PT`] OUTSIDE the rect (plain row background
-/// there) so the anti-aliased fill seals the corner tip completely.
-/// Pure — testable without a UI.
-fn miniature_corner_cutters(fitted: Rect, radius: f32, color: Color32) -> Vec<egui::Shape> {
+/// The intended pivot y of the Layers window while a height drag is live
+/// (owner bug report 2026-12-15): a bottom-edge drag pins the pivot at
+/// the pointer — the pointer's PREVIOUS-frame position while the drag is
+/// live (matching egui's one-frame size pipeline so the opposite edge
+/// stays perfectly still) and its final position on the release frame —
+/// clamped by the minimum height and the screen; a top-edge drag pins it
+/// at the drag-start bottom edge. Pure-ish — reads the pointer through
+/// `ctx`.
+fn height_drag_pivot_y(ctx: &Context, drag: &LayerHeightDrag, final_frame: bool) -> f32 {
+    match drag.edge {
+        HeightDragEdge::Top => drag.bottom_start,
+        HeightDragEdge::Bottom => {
+            let pointer_y = ctx
+                .input(|i| {
+                    i.pointer.latest_pos().map(|pos| {
+                        if final_frame {
+                            pos.y
+                        } else {
+                            pos.y - i.pointer.delta().y
+                        }
+                    })
+                })
+                .unwrap_or(drag.bottom_start);
+            pointer_y
+                .max(drag.top_start + LAYERS_MIN_HEIGHT)
+                .min(ctx.content_rect().bottom())
+        }
+    }
+}
+
+/// The edge the user is dragging one of the Layers window's vertical
+/// resize edges THIS frame ([`layers_window_edge_ids`]). Read right after
+/// `Window::show` — the edge responses exist for the whole frame.
+fn layers_window_height_drag_edge(ctx: &Context) -> Option<HeightDragEdge> {
+    let (top, bottom) = layers_window_edge_ids();
+    if ctx.read_response(top).is_some_and(|r| r.dragged()) {
+        Some(HeightDragEdge::Top)
+    } else if ctx.read_response(bottom).is_some_and(|r| r.dragged()) {
+        Some(HeightDragEdge::Bottom)
+    } else {
+        None
+    }
+}
+
+/// One corner arc sampled from `start_angle` to `end_angle` (radians,
+/// screen convention: +y points down, so 180°→270° is the top-left arc).
+/// Pure.
+fn arc_points(
+    center: egui::Pos2,
+    radius: f32,
+    start_angle: f32,
+    end_angle: f32,
+) -> Vec<egui::Pos2> {
+    (0..=MINIATURE_ARC_SAMPLES)
+        .map(|i| {
+            let a =
+                start_angle + (end_angle - start_angle) * (i as f32 / MINIATURE_ARC_SAMPLES as f32);
+            egui::pos2(center.x + radius * a.cos(), center.y + radius * a.sin())
+        })
+        .collect()
+}
+
+/// The top-left corner arc's center of a rounded rect with corner radius
+/// `radius` (the concentric-anchor fact the border ring relies on: the
+/// inner outline's arc centers coincide with the outer ones). Pure.
+fn corner_arc_center(corner: egui::Pos2, dir: egui::Vec2, radius: f32) -> egui::Pos2 {
+    egui::pos2(corner.x + dir.x * radius, corner.y + dir.y * radius)
+}
+
+/// The miniature's corner CUTTERS (owner bug report 2026-12-14, rebuilt
+/// 2026-12-15): the miniature's content (checker + picture) paints SQUARE
+/// while the border rounds its corners at `radius` — the region between
+/// the border's outer arc and the square corner tip stays content-colored,
+/// and on light miniatures (an opaque white layer, the light checker
+/// squares) the tips read as stray pixels past the border. One polygon
+/// per corner paints that region in the row's own background color,
+/// cutting the tips back to the arc. The polygons are a HARD-EDGED MESH
+/// (plain triangles, no epaint anti-aliasing): the former `PathShape`
+/// fill feathered 1 pt INWARD from its boundary, leaving the border band
+/// partially uncovered — with the border's own arc rendering at ~50 %
+/// alpha (the 1-pt-stroke quirk in `docs/agents/egui-quirks.md`) the
+/// content bled through and the owner still saw stray pixels. Each
+/// polygon's straight edges sit [`CUTTER_PAD_PT`] OUTSIDE the rect (plain
+/// row background there). Pure — testable without a UI.
+fn miniature_corner_cutters(fitted: Rect, radius: f32, color: Color32) -> egui::Mesh {
     // egui clamps a rounded rect's radius to half its shortest side —
     // the cutters follow, and skip entirely when nothing sticks out.
     let radius = radius.min(0.5 * fitted.width()).min(0.5 * fitted.height());
+    let mut mesh = egui::Mesh::default();
     if radius < 0.5 {
-        return Vec::new();
+        return mesh;
     }
-    let steps = 6; // arc samples per corner; the chord dip stays inside the border band
+    // (corner, inward direction, arc start/end angle) per corner — the
+    // same arc samples the border ring's outer outline uses, so the two
+    // meshes tile without a seam.
+    let half_pi = core::f32::consts::FRAC_PI_2;
     let corners = [
-        (fitted.left_top(), egui::vec2(1.0, 1.0)),
-        (fitted.right_top(), egui::vec2(-1.0, 1.0)),
-        (fitted.left_bottom(), egui::vec2(1.0, -1.0)),
-        (fitted.right_bottom(), egui::vec2(-1.0, -1.0)),
+        (
+            fitted.left_top(),
+            egui::vec2(1.0, 1.0),
+            core::f32::consts::PI,
+            1.5 * core::f32::consts::PI,
+        ),
+        (
+            fitted.right_top(),
+            egui::vec2(-1.0, 1.0),
+            1.5 * core::f32::consts::PI,
+            2.0 * core::f32::consts::PI,
+        ),
+        (fitted.right_bottom(), egui::vec2(-1.0, -1.0), 0.0, half_pi),
+        (
+            fitted.left_bottom(),
+            egui::vec2(1.0, -1.0),
+            half_pi,
+            core::f32::consts::PI,
+        ),
     ];
-    let mut shapes = Vec::with_capacity(corners.len());
-    for (corner, dir) in corners {
+    for (corner, dir, start_angle, end_angle) in corners {
+        let center = corner_arc_center(corner, dir, radius);
+        let arc = arc_points(center, radius, start_angle, end_angle);
         // The polygon: a point outside the corner, along the outside of
-        // one edge to the arc's start, the arc samples, along the
-        // outside of the other edge, close. Star-shaped from the first
-        // point — epaint's fan triangulation covers it exactly.
-        let arc_x = |t: f32| corner.x + dir.x * radius * (1.0 - t.cos());
-        let arc_y = |t: f32| corner.y + dir.y * radius * (1.0 - t.sin());
+        // one edge to the arc's start, the arc samples, along the outside
+        // of the other edge, close. Star-shaped from the first point —
+        // the fan covers it exactly.
         let mut points = vec![egui::pos2(
             corner.x - dir.x * CUTTER_PAD_PT,
             corner.y - dir.y * CUTTER_PAD_PT,
         )];
-        points.push(egui::pos2(corner.x - dir.x * CUTTER_PAD_PT, arc_y(0.0)));
-        for i in 0..=steps {
-            let t = (i as f32 / steps as f32) * core::f32::consts::FRAC_PI_2;
-            points.push(egui::pos2(arc_x(t), arc_y(t)));
+        points.push(egui::pos2(corner.x - dir.x * CUTTER_PAD_PT, arc[0].y));
+        let arc_last = arc[arc.len() - 1];
+        points.extend(arc);
+        points.push(egui::pos2(arc_last.x, corner.y - dir.y * CUTTER_PAD_PT));
+        let first = mesh.vertices.len() as u32;
+        for &point in &points {
+            mesh.colored_vertex(point, color);
         }
-        points.push(egui::pos2(
-            arc_x(core::f32::consts::FRAC_PI_2),
-            corner.y - dir.y * CUTTER_PAD_PT,
-        ));
-        shapes.push(egui::Shape::Path(egui::epaint::PathShape {
-            points,
-            closed: true,
-            fill: color,
-            stroke: egui::Stroke::NONE.into(),
-        }));
+        let n = points.len() as u32;
+        for i in 1..n - 1 {
+            mesh.add_triangle(first, first + i, first + i + 1);
+        }
     }
-    shapes
+    mesh
+}
+
+/// The miniature's border RING (owner request 2026-12-14, rebuilt
+/// 2026-12-15): the thin rounded border over the canvas miniature — the
+/// band between the rect's rounded outer outline and the same outline
+/// inset by `width` (a concentric 1 pt annulus; the inner arc's center
+/// coincides with the outer one's). A HARD-EDGED MESH, full alpha
+/// everywhere: the former `rect_stroke` rendered a ~50 %-alpha arc (a
+/// 1 pt stroke is one feathering width wide — epaint paints it as a
+/// triangular ridge that pixel-aligns on the straight edges but stays
+/// soft on the curve; the quirk lives in `docs/agents/egui-quirks.md`),
+/// and the content bled through it at every corner. Pure — testable
+/// without a UI.
+fn miniature_border_ring(fitted: Rect, radius: f32, width: f32, color: Color32) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    // egui clamps a rounded rect's radius to half its shortest side —
+    // the ring follows.
+    let radius = radius.min(0.5 * fitted.width()).min(0.5 * fitted.height());
+    if radius < 0.5 || width <= 0.0 {
+        return mesh;
+    }
+    let inner_radius = (radius - width).max(0.0);
+    // The two concentric outlines, sampled clockwise with the SAME
+    // per-corner sample count (the inner rect is `width` smaller on every
+    // side, so its arcs share the outer arcs' centers).
+    let outer = rounded_rect_outline(fitted, radius);
+    let inner = rounded_rect_outline(fitted.shrink(width), inner_radius);
+    if outer.len() != inner.len() || outer.len() < 2 {
+        return mesh;
+    }
+    let first = mesh.vertices.len() as u32;
+    for &point in &outer {
+        mesh.colored_vertex(point, color);
+    }
+    let inner_base = mesh.vertices.len() as u32;
+    for &point in &inner {
+        mesh.colored_vertex(point, color);
+    }
+    let n = outer.len() as u32;
+    for i in 0..n {
+        let j = (i + 1) % n;
+        mesh.add_triangle(first + i, first + j, inner_base + j);
+        mesh.add_triangle(first + i, inner_base + j, inner_base + i);
+    }
+    mesh
+}
+
+/// The clockwise outline of a rounded rect: per corner the arc samples
+/// ([`arc_points`], 180°→270°→360°→0°→90°→180° around the four corner
+/// centers), joined by the straight edges. The last point does NOT repeat
+/// the first. Pure.
+fn rounded_rect_outline(rect: Rect, radius: f32) -> Vec<egui::Pos2> {
+    if radius < 0.5 {
+        return vec![
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ];
+    }
+    let pi = core::f32::consts::PI;
+    let half_pi = core::f32::consts::FRAC_PI_2;
+    let mut points = Vec::with_capacity(4 * (MINIATURE_ARC_SAMPLES + 1));
+    // Top-left arc: from the left edge to the top edge.
+    let tl = corner_arc_center(rect.left_top(), egui::vec2(1.0, 1.0), radius);
+    points.extend(arc_points(tl, radius, pi, 1.5 * pi));
+    // Top-right arc: from the top edge to the right edge.
+    let tr = corner_arc_center(rect.right_top(), egui::vec2(-1.0, 1.0), radius);
+    points.extend(arc_points(tr, radius, 1.5 * pi, 2.0 * pi));
+    // Bottom-right arc: from the right edge to the bottom edge.
+    let br = corner_arc_center(rect.right_bottom(), egui::vec2(-1.0, -1.0), radius);
+    points.extend(arc_points(br, radius, 0.0, half_pi));
+    // Bottom-left arc: from the bottom edge to the left edge.
+    let bl = corner_arc_center(rect.left_bottom(), egui::vec2(1.0, -1.0), radius);
+    points.extend(arc_points(bl, radius, half_pi, pi));
+    points
 }
 
 /// The insertion line's y for display row `d`: the row's TOP edge (the

@@ -302,6 +302,18 @@ pub struct App {
     /// window the user sized. Session-lifetime — a restart returns the
     /// window to the auto-hug (egui's own resize state resets with it).
     layers_height_user_set: bool,
+    /// The Layers window's bottom toolbar's height RESERVE, measured the
+    /// previous frame (owner bug report 2026-12-15): the user-mode list
+    /// viewport caps itself at the offered height MINUS this reserve — an
+    /// unbounded viewport is remeasured by egui's `Resize` as a taller
+    /// content every frame and the window grows forever (the
+    /// re-expansion bug). `None` until the toolbar's first draw.
+    layer_toolbar_height: Option<f32>,
+    /// A live HEIGHT-resize drag of the Layers window (owner bug report
+    /// 2026-12-15, [`layers_window::LayerHeightDrag`]): the dragged edge
+    /// plus the drag-start top/bottom — the pivot correction's latch.
+    /// `None` while no height drag is live.
+    layer_height_drag: Option<layers_window::LayerHeightDrag>,
     /// The `--atlas-test` diagnostic (owner request 2026-11-21): paint a
     /// static 1 px black-and-white speckle ring on the outer edge of every
     /// atlas picture (`tool_icons::paint_debug_border`) — the owner's tool
@@ -596,6 +608,8 @@ impl App {
             layer_list_viewport: None,
             layer_drag_scroll: 0.0,
             layers_height_user_set: false,
+            layer_toolbar_height: None,
+            layer_height_drag: None,
             tree_window_open: true,
             tree_views: vec![TreeView::main()],
             tree_clones: 0,

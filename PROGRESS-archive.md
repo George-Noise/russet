@@ -5388,3 +5388,31 @@ the `PROGRESS.md` verification stamp. Newest first, same format as the live log.
   V87, V86, V85 (the 4 newest of 8 open).
 - **Commit title:** `Fix: the fill icon's sixth pass — clockwise re-tilt, centered band, drop from scratch`
 
+---
+
+## Entries moved from PROGRESS.md 2026-12-15 (the second compaction the same day)
+
+### 2026-12-14 — `Fix:` the Layers thumbnail's transparency checker covers only the fitted canvas miniature
+
+- **What:** the owner's report (screenshots): on a 200×600 / 600×200 New document the
+  thumbnail's checker filled the whole 4rem × 3rem box, so squares showed where the canvas
+  miniature isn't and read as canvas pixels. Now the checker paints ONLY the letterboxed
+  canvas miniature's rect (the same rect the fitted picture covers, 1:1) and the letterbox
+  margins keep the plain row background — like the name column everywhere else; a fully
+  transparent layer's miniature still shows the checker through it. The tiling moved into a
+  pure helper (`checker_shapes(area, sq, base, alt)` — clipped edge tiles, corner parity
+  kept) + the `CHECKER_SQUARE_PT` const; `layer_thumbnail` computes the fitted rect once and
+  feeds it to both the checker and the picture.
+- **Files:** src/app/layers_window.rs (the fix + the helper), src/app/layers_window/tests/thumb.rs (+5
+  tests: the 600×200 / 200×600 area regression, edge clipping, tone parity, the empty-area
+  guard), SPEC.md §3.6 (the checker-area wording), TIMING.md, DEBTS-verification.md (V114 born).
+- **Verified:** full gate green (rules/fmt/clippy default+mcp+fill-bench; `cargo test --profile gates`
+  490 default / 503 mcp = base 485/498 +5, 1 ignored; the base counts probed via a stash run);
+  the headless Xvfb GUI probe GREEN against the real mcp binary (`--canvas-size 200x600`):
+  the white Layer 1's thumbnail = the solid 16×48 white miniature with the row fill in the
+  margins (no checker tones anywhere), and after MCP `add_layer` the transparent layer's
+  checker lives ONLY in the 16 pt strip (tones 255/223, light theme), margins plain — both
+  frames grabbed and pixel-checked; `scripts/visual_driver.py` all scenarios green (15 checks).
+- **Owner-checks:** V114 — the Windows click-through of the checker area (folds into the
+  V112 Layers-rework pass if it hasn't run yet).
+- **Commit title:** `Fix: the Layers thumbnail's transparency checker covers only the fitted canvas miniature`
