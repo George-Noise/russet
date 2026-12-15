@@ -286,6 +286,22 @@ pub struct App {
     /// reads them ([`layers_window::App::layers_drag_update`]); rebuilt
     /// every frame the window body renders.
     layer_row_rects: Vec<Rect>,
+    /// The Layers list's scroll viewport (the content clip rect) of THIS
+    /// frame ([`layers_window`]): the live drag's edge autoscroll reads
+    /// it in the post-pass update ([`layers_window::App::layers_drag_update`]);
+    /// `None` while the window is closed.
+    layer_list_viewport: Option<Rect>,
+    /// The edge-autoscroll step of a live Layers drag (owner request
+    /// 2026-12-15), decided in the post-pass update and applied by the
+    /// NEXT frame's scroll closure ([`layers_window`]); positive = the
+    /// content moves down (scroll up). Zero when no drag is live.
+    layer_drag_scroll: f32,
+    /// The user has resized the Layers window's height at least once
+    /// (owner request 2026-12-15): until then the list hugs its content
+    /// (min(content, 5.5 rows, ½ screen)); afterwards the list FILLS the
+    /// window the user sized. Session-lifetime — a restart returns the
+    /// window to the auto-hug (egui's own resize state resets with it).
+    layers_height_user_set: bool,
     /// The `--atlas-test` diagnostic (owner request 2026-11-21): paint a
     /// static 1 px black-and-white speckle ring on the outer edge of every
     /// atlas picture (`tool_icons::paint_debug_border`) — the owner's tool
@@ -577,6 +593,9 @@ impl App {
             layer_drag: None,
             layer_thumbs: Vec::new(),
             layer_row_rects: Vec::new(),
+            layer_list_viewport: None,
+            layer_drag_scroll: 0.0,
+            layers_height_user_set: false,
             tree_window_open: true,
             tree_views: vec![TreeView::main()],
             tree_clones: 0,

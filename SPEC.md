@@ -505,21 +505,45 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
   layer stays active). A right-click on a row opens a context menu at the pointer — the
   first cut of the actions over THAT row's layer: Rename, Show/Hide, Move to Top, Move to
   Bottom, Delete layer (the owner will grow the set later). The 2026-12-14 polish pass
-  (owner request): the canvas miniature carries a THIN (1 pt) border with 0.25rem (4 pt)
-  rounded corners in the theme's non-interactive stroke color, painted over the picture so
-  the miniature reads as a bounded picture against the letterbox margins. The list SCROLLS:
-  the viewport shows FIVE AND A HALF rows by design (the cut-off sixth row hints the
-  scroll) and never exceeds half the screen height; the viewport height is
+  (owner request, amended 2026-12-15): the canvas miniature carries a THIN (1 pt) border
+  with 0.25rem (4 pt) rounded corners in the theme's non-interactive stroke color, painted
+  over the picture so the miniature reads as a bounded picture against the letterbox
+  margins — and the content's square corner tips (the checker/picture pixels between the
+  border's outer arc and the square corner) are CUT back to the arc by per-corner polygons
+  painted in the ROW's own background color (`miniature_corner_cutters`; owner bug report:
+  on the SELECTED row the checker's theme-contrasting tips read as stray specks — light
+  squares in the light theme, near-black in the dark one), so the miniature reads as
+  rounded in both themes; the border stroke covers the cutters' chord-vs-arc seam. The
+  list SCROLLS: until the user resizes the window's height, the viewport shows FIVE AND A
+  HALF rows by design (the cut-off sixth row hints the scroll) and never exceeds half the
+  screen height; the viewport height is
   min(content, 5.5 rows, ½ screen) (`layers_list_max_height` + the ScrollArea's y
   auto-shrink), so a list that fits keeps its natural height — the window hugs its content
-  every frame (no stretched-to-max empty space, no stuck-at-max after deletions). While
-  hovering a row (no drag) the cursor is the system's GRAB hand, while a drag session is
-  live the GRABBING hand (set after the pass so it wins the frame; a system without those
-  cursors renders its default arrow). During a drag an INSERTION INDICATOR marks the
-  hovered row's top edge — the boundary the dragged layer lands at — as a 2 pt line with
+  every frame (no stretched-to-max empty space, no stuck-at-max after deletions). The
+  window's HEIGHT is user-resizable (owner request 2026-12-15; egui 0.37's per-axis
+  `resizable([false, true])` — the width stays fixed, see the width's history at
+  `LAYERS_DEFAULT_WIDTH`): the builder brackets the drag with a min height and the same
+  half-screen ceiling, and the user's FIRST height drag flips the list to FILL the window
+  (`layers_scroll_max_height` lifts the cap, the y auto-shrink turns off) — from then on
+  the user's size wins over the auto-hug (egui's window resize only persists while the
+  content fills the offered rect; the flag is session-lifetime — a restart returns the
+  auto-hug). A drag near the viewport's edges AUTOSCROLLS the list (owner request
+  2026-12-15): the pointer within 24 pt of the viewport's top/bottom edge scrolls toward
+  that edge at 240 pt/s (dt-scaled; the step is decided in the post-pass drag update and
+  applied by the next frame's scroll — pushed through `Ui::scroll_with_delta` INSIDE the
+  scroll's own closure, so the delta is consumed at that scroll's end and never leaks into
+  another window's scroll area). While
+  hovering a row (no drag) the cursor stays the DEFAULT arrow, while a drag session is
+  live the POINTER hand (set after the pass so it wins the frame; owner request
+  2026-12-15 — the grab/grabbing hands and the four-way move arrows are both out). During
+  a drag a PAIR of INSERTION INDICATORS marks the boundaries — the hovered row's top edge
+  (the boundary the dragged layer lands at) and the DRAGGED row's bottom edge, so the
+  dragged layer sits visually clamped between its own two lines (owner request
+  2026-12-15) — as 2 pt lines with
   end caps in the theme's SELECTION-STROKE color (the selection fill's contrast partner —
   a selection-colored line would merge into the selected row right above it), painted
-  AFTER the layout pass through the viewport-clipped painter: it has NO height of its own and the rows never shift for it (no layout jitter). The
+  AFTER the layout pass through the viewport-clipped painter: they have NO height of their own and the rows never shift for them (no layout jitter). F2 (§3.9) starts the inline
+  rename of the ACTIVE layer. The
   visibility eye stays the dot/ring pair (the open/closed-eye icon rework is F26 in
   DEBTS-functional.md).
 
@@ -573,6 +597,7 @@ happened and the size model needs a decision.
 | `I` / `L` / `U` / `T` | Eyedropper / Line / Shape / Text (owner request 2026-11-10, see §6 exception) |
 | `V` | Select (owner request 2026-11-20, §3.13) |
 | `F` | Fill — the flood fill (owner request 2026-11-23, §3.13) |
+| `F2` | Rename the ACTIVE layer in place (owner request 2026-12-14, §3.6): the inline editor opens in the Layers window's row — the same editor the row's double-click starts, seeded from the layer's name — so the key means anything only while the Layers window is open; a live drag session or an editor already open keeps it out, and the `egui_wants_keyboard_input` gate holds (a focused text field keeps its own keyboard). The key is consumed unconditionally (no other meaning anywhere — the redo-keys convention), so a closed window is a silent no-op |
 | `Esc` | Deselect — drops the active selection from ANY tool (owner request 2026-11-23): the global guard skips the key while a pending gesture owns it (a Select region/move drag cancels via its own handler, a Line/Shape/Text preview cancels via the preview's, the Text entry window closes itself — and typing holds the keyboard behind the `egui_wants_keyboard_input` gate), so each local consumer still sees its Esc; a no-op with nothing selected. The Select tool's own Esc branch keeps its meaning — the global consume runs first, so no second "Deselected" lands in the Tool Log |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Y`, `Ctrl+Shift+Z` | Redo (both keys) |

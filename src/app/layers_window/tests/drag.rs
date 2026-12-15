@@ -166,3 +166,40 @@ fn shape_has_line_at(shape: &egui::Shape, y: f32) -> bool {
         _ => false,
     }
 }
+
+#[test]
+fn a_live_drag_also_paints_the_second_line_at_the_dragged_rows_bottom() {
+    // The clamp pair (owner request 2026-12-15): the first line marks the
+    // hovered row's top edge, the SECOND rides the dragged row's bottom
+    // edge — the dragged layer sits between its own two lines.
+    let mut app = App::new_headless();
+    app.add_layer();
+    app.add_layer(); // bottom→top: L1, L2, L3; display top first
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        layers_pass(&ctx, vec![], &mut app);
+    }
+    let rects = app.layer_row_rects.clone();
+    let from = rects[0].center();
+    let to = rects[1].center();
+
+    layers_pass(
+        &ctx,
+        vec![button(from, PointerButton::Primary, true)],
+        &mut app,
+    );
+    layers_pass(&ctx, vec![egui::Event::PointerMoved(to)], &mut app);
+    // The swap applied at the pass's end — the NEXT pass paints the pair
+    // with the dragged layer (L3) sitting at display row 1; its bottom
+    // edge is the boundary below it.
+    let output = layers_pass_output(&ctx, vec![egui::Event::PointerMoved(to)], &mut app);
+    let expected_y = rects[1].bottom();
+    let line = output
+        .shapes
+        .iter()
+        .any(|clipped| shape_has_line_at(&clipped.shape, expected_y));
+    assert!(
+        line,
+        "the second insertion line paints at the dragged row's bottom ({expected_y})"
+    );
+}

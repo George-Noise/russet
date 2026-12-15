@@ -1,5 +1,54 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-11 — `Feat:` macOS builds — the CI lane ships arm64 + intel + universal .app zips (owner request)
+
+- **What:** macOS joined the release matrix with ZERO Rust changes — the code compiles for macOS unchanged (the platform branches are `cfg!()` macros; `platform_label` already reports "macOS"; rfd 0.15.4 dispatches its native dialogs to the main thread itself, so the FileTask worker-thread pattern is safe there; winit's wayland/x11 crates are target-gated away on macOS — all verified against the pinned vendored sources). NEW `.github/workflows/macos.yml` (manual dispatch, macos-15 arm64 runner — the owner-approved build-tooling change): pinned 1.99.1 + both targets → unit tests native on arm64 (fail fast) → release builds `aarch64-apple-darwin` + `x86_64-apple-darwin` (cross-compiled — the Apple SDK ships both slices) → `lipo` universal → unsigned `Russet.app` bundles (Info.plist + a one-entry icns packed from build.rs's OUT_DIR `icon.png`, which renders on every target) → three zips → a prerelease via `gh release create` ("create release" off = artifacts-only dry run). README gains the macOS section (from-source setup + the CI lane + the Gatekeeper fixes); SPEC §6's "macOS and Linux builds/CI" narrows to Linux-only by exception, §8 documents the lane. The builds are unsigned: right-click → Open / `xattr -cr Russet.app` / System Settings → Privacy & Security → Open Anyway (macOS 15+) — in README + the INSTALL.txt inside every zip.
+- **Files:** `.github/workflows/macos.yml` (NEW — the CI lane, owner-approved), README.md (the macOS section + the launch-arguments intro line), SPEC.md (§6 exception + §8), PROGRESS.md, DEBTS-verification.md (V113 born).
+- **Verified:** rules.sh + `cargo fmt --check` clean; full gate green (clippy `-D warnings` default + mcp + fill-bench; `cargo test --profile gates` 485 green, ± mcp → 498; 1 ignored); the workflow YAML parsed; the pack step REHEARSED in-sandbox with mock binaries + the real OUT_DIR icon.png (the zip layout, the substituted Info.plist, the icns byte layout, the exec bit all checked). macOS itself is NOT verifiable in this Linux sandbox — the lane's first real run is the owner's (V113). The wasm check skipped per the economy rule — nothing web-facing changed.
+- **Owner-checks:** V113 — run the lane, hand the prerelease link to the friend, his M-chip Mac smoke test.
+- **Commit title:** `Feat: macOS builds — the CI lane ships arm64 + intel + universal .app zips`
+
+### 2026-12-11 — `Feat:` the Layers window reworked — letterboxed thumbnails, uniform rows, the bottom toolbar, drag reordering, the RMB context menu
+
+- **What:** the owner's request (improve the Layers window for users; the message lists
+  the expectations). Rows: eye + THUMBNAIL + name, back-to-back, ONE uniform height — the
+  thumbnail letterboxes the layer's own pixmap into a fixed 4rem × 3rem box (64 × 48 pt;
+  wide canvases letterbox vertically, tall ones horizontally); the resample is a
+  box-average in PREMULTIPLIED space (shrink) / center-nearest (grow), no straight-alpha
+  conversion, no new dependencies; a transparency CHECKER (the theme's extreme background
+  ± one gray step, 4 pt squares) sits under every preview — a fully transparent layer's
+  preview must stay readable; the texture rebuilds only when the layer's
+  (size, head node id) key changes — node ids are document-wide unique, so an equal key
+  IS equal pixels (a reorder swaps the keys). The per-row ×/▲/▼ are gone: the BOTTOM
+  toolbar owns `+` (renamed from "+ Add layer"), `×` (the ACTIVE layer, the same confirm
+  dialog) and ▲/▼ (the ACTIVE layer, the old per-row semantics). A PRIMARY-button drag on
+  a row reorders the stack LIVE: the decision runs AFTER the layout pass, reading the
+  frame's rendered row rects (`App::layer_row_rects`) + the pointer (`display_row_at`'s
+  uniform-pitch math); one "Layer moved" Tool Log row per drag, not per crossed row; the
+  dragged layer stays active. A right-click opens the context menu at the pointer —
+  Rename / Show-Hide / Move to Top / Move to Bottom / Delete layer, all acting on THAT
+  row's layer (the first cut — the owner grows it later). Incidental fix: the rename
+  editor now takes focus when it appears (a fresh egui TextEdit is never auto-focused —
+  the typing went nowhere until a manual click).
+- **Files:** src/app/layers_window.rs (the rework + the pure helpers `fit_size` /
+  `axis_boxes` / `thumbnail_image` / `display_row_at` + the `LayerDrag`/`LayerThumb`
+  state), src/app/layers_window/tests.rs (NEW — the topic split per "Tests" rule 7,
+  mod decls only) + tests/{common,fit,thumb,layout,drag,row_interactions,toolbar}.rs
+  (NEW — the +18 tests), src/app.rs (the three new fields + the module-map note),
+  SPEC.md §3.6 (the durable laws), DEBTS-verification.md
+  (V112 born; V111+V105+V104 → Resolved per the owner's "Проверил долги V111 V105 V104"),
+  TIMING.md, PROGRESS.md (this entry + the snapshot).
+- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 36 s (485 default / 498 mcp,
+  +18, 1 ignored); `cargo check --target wasm32-unknown-unknown` green (42 s — the shared
+  window code rides the web build). The drag test proven RED on the temporarily disabled
+  drag-start line (the stack order stayed put); the uniform-pitch test caught the real
+  bug on the way: the eye's hand-positioned `allocate_rect` advanced the PARENT cursor
+  36 pt past the row top (rows overlapped) — the fix renders each row inside its own
+  scoped Ui pinned to the strip rect, so the parent gets exactly one ROW_HEIGHT step.
+- **Owner-checks:** V112 (the rework's Windows click-through — the items live in
+  DEBTS-verification.md).
+- **Commit title:** `Feat: the Layers window reworked — letterboxed thumbnails, uniform rows, the bottom toolbar, drag reordering, the RMB context menu`
+
 ### 2026-12-10 — `Feat:` the web release build sets the favicon — the frozen SVG rides the page through trunk's icon pipeline
 
 - **What:** the owner's request ("сделай так чтобы при билде для web в релизе иконка

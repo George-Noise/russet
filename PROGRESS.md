@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Fix: the Layers round — the thumbnail's corner specks, the height resize, the drag cursors, the insertion-line pair, the edge autoscroll, F2 rename (owner report 2026-12-15) | done — full gate green + the Xvfb GUI probes green (cutters/resize/F2 pixel-verified) | The miniature's square corner tips are CUT back to the border's arc with per-corner polygons in the ROW's own fill (`miniature_corner_cutters`; the selected row's light/dark checker specks gone, the PathShape-fan fact in egui-quirks.md). The window's HEIGHT resizes (`resizable([false, true])` + min/max brackets; the list hugs min(content, 5.5 rows, ½ screen) UNTIL the first height drag — then fills the user's size, session-lifetime flag). Row hover = the DEFAULT arrow, a live drag = the POINTER hand (grab/grabbing out). The drag paints the clamp PAIR: the hovered row's top edge + the dragged row's bottom edge. A drag within 24 pt of the viewport edge autoscrolls (240 pt/s, `scroll_with_delta` inside the scroll's own closure — no cross-window leak). F2 (§3.9) opens the inline rename of the ACTIVE layer. +15 tests (511 default / 524 mcp); SPEC §3.6+§3.9 reworded; V116 born. |
 | Feat: the Layers window polish — the list scrolls, the miniature border, the drag cursors, the paint-only insertion line (owner request 2026-12-14) | done — full gate green + the headless GUI probe green | Viewport = min(content, 5.5 rows, ½ screen) (`layers_list_max_height` + the y auto-shrink; the window hugs content every frame — the Resize per-axis fact recorded in egui-quirks.md); 1 pt 0.25rem-rounded border over the miniature; Grab on row hover / Grabbing live / PointingHand on +/×; the drag paints a 2 pt selection-STROKE-colored line with end caps at the hovered row's top edge — paint-only, no layout shift. +6 tests (496/509 mcp); SPEC §3.6 reworded; F26 + V115 born. |
 | Fix: the Layers thumbnail's transparency checker covers only the fitted canvas miniature (owner report 2026-12-14) | done — full gate green + the headless GUI probe green | The checker (extreme-bg ± one gray step, 4 pt squares) paints ONLY the letterboxed canvas miniature's rect — the margins keep the plain row background (the box-wide checker read as canvas pixels on 200×600 / 600×200). Pure `checker_shapes` helper + `CHECKER_SQUARE_PT`; +5 tests (490/503 mcp); SPEC §3.6 reworded; V114 born. |
 | Extra: macOS builds — the CI lane ships arm64 + intel + universal .app zips (owner request 2026-12-11) | done — build-tooling/docs round; full gate green | NO Rust changes (the code compiles for macOS unchanged: the platform branches are `cfg!()` macros, `platform_label` already reports "macOS", rfd dispatches its native dialogs to the main thread itself, winit's wayland/x11 crates are target-gated away on macOS); NEW `.github/workflows/macos.yml` — manual dispatch on a macos-15 arm64 runner: pinned toolchain + both targets → unit tests native on arm64 (fail fast) → release builds aarch64-apple-darwin + x86_64-apple-darwin (cross-compiled) → lipo universal → unsigned Russet.app bundles (Info.plist + icns from build.rs's OUT_DIR icon.png) → three zips → prerelease ("create release" off = artifacts-only dry run); README gains the macOS section, SPEC §6 narrows "macOS and Linux builds/CI" to Linux-only by exception, §8 carries the lane; V113 born |
@@ -65,7 +66,54 @@
   open HUMAN checks live in DEBTS-verification.md, open functional debts in
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
-## Log — newest first. Insert a new entry directly under this heading.
+## Log — newest first. Insert a new entry directly under this heading. The
+## older entries live in PROGRESS-archive.md (compacted 2026-12-15).
+
+### 2026-12-15 — `Fix:` the Layers round — the thumbnail's corner specks, the height resize, the drag cursors, the insertion-line pair, the edge autoscroll, F2 rename
+
+- **What:** the owner's six-point bug report. (1) The selected row's miniature
+  corner specks: the content (checker/picture) paints square while the 1 pt border
+  rounds at 4 pt — the tips between the arc and the square corner stayed
+  content-colored (light squares in the light theme, near-black in the dark one).
+  Fixed by per-corner CUTTER polygons in the row's own background color (selection
+  fill / active fill / window fill — `miniature_corner_cutters`), painted between
+  the picture and the border; the border stroke covers the fan's chord-vs-arc seam.
+  (2) The height resize: `.resizable([false, true])` (egui 0.37's per-axis idiom;
+  the inner `Resize` is forced non-resizable — the window drives its own edge
+  widgets) + `.min_height(140)` + the half-screen ceiling; the list hugs
+  min(content, 5.5 rows, ½ screen) UNTIL the first edge drag (detected through
+  `ctx.read_response` on the reconstructed `edge_drag` widget ids — the resize
+  state itself is pub(crate)), then FILLS the user's height for the session (egui's
+  resize persists only while the content fills the offered rect — the y
+  auto-shrink flips off, `layers_scroll_max_height` lifts the cap). (3) The
+  cursors: row hover = the DEFAULT arrow, a live drag = the POINTER hand (the
+  grab/grabbing hands and the four-way move arrows are both out). (4) The drag
+  paints the clamp PAIR: the hovered row's top edge + the DRAGGED row's bottom
+  edge (`paint_drag_insertion_line`). (5) The edge autoscroll: the pointer within
+  24 pt of the viewport's top/bottom edge scrolls at 240 pt/s (dt-scaled), the
+  step decided post-pass and applied by the next frame through
+  `Ui::scroll_with_delta` INSIDE the scroll's own closure — the delta is consumed
+  at that scroll's end and never leaks into another window's scroll area; the live
+  reorder keeps stepping under the stationary pointer. (6) F2 (SPEC §3.9) opens
+  the inline rename editor for the ACTIVE layer — window open, no drag session,
+  no editor running (the want-keyboard gate holds); consumed unconditionally.
+  Durable facts: the per-axis window resize + the fan-only PathShape fill + the
+  headless fade-in opacity trap → `docs/agents/egui-quirks.md`.
+- **Files:** src/app/layers_window.rs, src/app.rs (the three window fields),
+  src/app/input.rs (F2), src/app/layers_window/tests/{miniature,resize,scroll}.rs
+  (new) + drag.rs (+2) + tests.rs (the module tree), src/app/input/tests.rs (+2),
+  SPEC.md §3.6+§3.9, docs/agents/egui-quirks.md (+3 quirks), TIMING.md (+4 rows),
+  DEBTS-verification.md (V116 born), scripts/gui_layers_2026_12_15_check.sh (new).
+- **Verified:** full gate green (rules/fmt/clippy default+mcp+fill-bench; `cargo
+  test --profile gates` 511 default / 524 mcp = 496/509 +15, 1 ignored); the Xvfb
+  GUI probes GREEN (the corner tips pixel-read as the row fill / arc blend — no
+  white or checker pixels; the top-edge drag grows the window mid-drag AND the
+  size persists after release; F2 opens the editor — 6350 editor-field pixels in
+  the active row, the SANDBOX.md `windowfocus` trick needed for keys under a bare
+  Xvfb); `scripts/visual_driver.py` all scenarios green (15 checks).
+- **Owner-checks:** V116 born (the Windows click-through of this round; folds
+  into the V115/V112/V114 Layers passes if they haven't run yet).
+- **Commit title:** `Fix: the Layers thumbnail's rounded corners stop leaking checker specks; the window height resize; the drag cursor pair; the insertion-line clamp; the drag edge autoscroll; F2 rename`
 
 ### 2026-12-14 — `Feat:` the Layers window polish — the list scrolls, the miniature border, the drag cursors, the paint-only insertion line
 
@@ -123,51 +171,3 @@
   V112 Layers-rework pass if it hasn't run yet).
 - **Commit title:** `Fix: the Layers thumbnail's transparency checker covers only the fitted canvas miniature`
 
-### 2026-12-11 — `Feat:` macOS builds — the CI lane ships arm64 + intel + universal .app zips (owner request)
-
-- **What:** macOS joined the release matrix with ZERO Rust changes — the code compiles for macOS unchanged (the platform branches are `cfg!()` macros; `platform_label` already reports "macOS"; rfd 0.15.4 dispatches its native dialogs to the main thread itself, so the FileTask worker-thread pattern is safe there; winit's wayland/x11 crates are target-gated away on macOS — all verified against the pinned vendored sources). NEW `.github/workflows/macos.yml` (manual dispatch, macos-15 arm64 runner — the owner-approved build-tooling change): pinned 1.99.1 + both targets → unit tests native on arm64 (fail fast) → release builds `aarch64-apple-darwin` + `x86_64-apple-darwin` (cross-compiled — the Apple SDK ships both slices) → `lipo` universal → unsigned `Russet.app` bundles (Info.plist + a one-entry icns packed from build.rs's OUT_DIR `icon.png`, which renders on every target) → three zips → a prerelease via `gh release create` ("create release" off = artifacts-only dry run). README gains the macOS section (from-source setup + the CI lane + the Gatekeeper fixes); SPEC §6's "macOS and Linux builds/CI" narrows to Linux-only by exception, §8 documents the lane. The builds are unsigned: right-click → Open / `xattr -cr Russet.app` / System Settings → Privacy & Security → Open Anyway (macOS 15+) — in README + the INSTALL.txt inside every zip.
-- **Files:** `.github/workflows/macos.yml` (NEW — the CI lane, owner-approved), README.md (the macOS section + the launch-arguments intro line), SPEC.md (§6 exception + §8), PROGRESS.md, DEBTS-verification.md (V113 born).
-- **Verified:** rules.sh + `cargo fmt --check` clean; full gate green (clippy `-D warnings` default + mcp + fill-bench; `cargo test --profile gates` 485 green, ± mcp → 498; 1 ignored); the workflow YAML parsed; the pack step REHEARSED in-sandbox with mock binaries + the real OUT_DIR icon.png (the zip layout, the substituted Info.plist, the icns byte layout, the exec bit all checked). macOS itself is NOT verifiable in this Linux sandbox — the lane's first real run is the owner's (V113). The wasm check skipped per the economy rule — nothing web-facing changed.
-- **Owner-checks:** V113 — run the lane, hand the prerelease link to the friend, his M-chip Mac smoke test.
-- **Commit title:** `Feat: macOS builds — the CI lane ships arm64 + intel + universal .app zips`
-
-### 2026-12-11 — `Feat:` the Layers window reworked — letterboxed thumbnails, uniform rows, the bottom toolbar, drag reordering, the RMB context menu
-
-- **What:** the owner's request (improve the Layers window for users; the message lists
-  the expectations). Rows: eye + THUMBNAIL + name, back-to-back, ONE uniform height — the
-  thumbnail letterboxes the layer's own pixmap into a fixed 4rem × 3rem box (64 × 48 pt;
-  wide canvases letterbox vertically, tall ones horizontally); the resample is a
-  box-average in PREMULTIPLIED space (shrink) / center-nearest (grow), no straight-alpha
-  conversion, no new dependencies; a transparency CHECKER (the theme's extreme background
-  ± one gray step, 4 pt squares) sits under every preview — a fully transparent layer's
-  preview must stay readable; the texture rebuilds only when the layer's
-  (size, head node id) key changes — node ids are document-wide unique, so an equal key
-  IS equal pixels (a reorder swaps the keys). The per-row ×/▲/▼ are gone: the BOTTOM
-  toolbar owns `+` (renamed from "+ Add layer"), `×` (the ACTIVE layer, the same confirm
-  dialog) and ▲/▼ (the ACTIVE layer, the old per-row semantics). A PRIMARY-button drag on
-  a row reorders the stack LIVE: the decision runs AFTER the layout pass, reading the
-  frame's rendered row rects (`App::layer_row_rects`) + the pointer (`display_row_at`'s
-  uniform-pitch math); one "Layer moved" Tool Log row per drag, not per crossed row; the
-  dragged layer stays active. A right-click opens the context menu at the pointer —
-  Rename / Show-Hide / Move to Top / Move to Bottom / Delete layer, all acting on THAT
-  row's layer (the first cut — the owner grows it later). Incidental fix: the rename
-  editor now takes focus when it appears (a fresh egui TextEdit is never auto-focused —
-  the typing went nowhere until a manual click).
-- **Files:** src/app/layers_window.rs (the rework + the pure helpers `fit_size` /
-  `axis_boxes` / `thumbnail_image` / `display_row_at` + the `LayerDrag`/`LayerThumb`
-  state), src/app/layers_window/tests.rs (NEW — the topic split per "Tests" rule 7,
-  mod decls only) + tests/{common,fit,thumb,layout,drag,row_interactions,toolbar}.rs
-  (NEW — the +18 tests), src/app.rs (the three new fields + the module-map note),
-  SPEC.md §3.6 (the durable laws), DEBTS-verification.md
-  (V112 born; V111+V105+V104 → Resolved per the owner's "Проверил долги V111 V105 V104"),
-  TIMING.md, PROGRESS.md (this entry + the snapshot).
-- **Verified:** `bash scripts/verify.sh` — ALL GATES GREEN, 36 s (485 default / 498 mcp,
-  +18, 1 ignored); `cargo check --target wasm32-unknown-unknown` green (42 s — the shared
-  window code rides the web build). The drag test proven RED on the temporarily disabled
-  drag-start line (the stack order stayed put); the uniform-pitch test caught the real
-  bug on the way: the eye's hand-positioned `allocate_rect` advanced the PARENT cursor
-  36 pt past the row top (rows overlapped) — the fix renders each row inside its own
-  scoped Ui pinned to the strip rect, so the parent gets exactly one ROW_HEIGHT step.
-- **Owner-checks:** V112 (the rework's Windows click-through — the items live in
-  DEBTS-verification.md).
-- **Commit title:** `Feat: the Layers window reworked — letterboxed thumbnails, uniform rows, the bottom toolbar, drag reordering, the RMB context menu`

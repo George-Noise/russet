@@ -20,6 +20,10 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-15 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 511 default / 524 mcp, +15 corner-cutter/scroll/resize/F2 tests, 1 ignored) — the gates lane COLD on a fresh clone (rustup + the pinned toolchain fetched first; rustup-init itself ~9 min on the slow mirror) | verify.sh **44 s** (second run, all lanes warm from the first) | verify.sh print |
+| 2026-12-15 | this round's cold `cargo check --all-targets` (fresh clone, the dev lane's deps from zero; the 1.99.1 toolchain downloaded separately) | **1m 26s** | check print ≈ |
+| 2026-12-15 | this round's `cargo build` + `cargo build --features mcp` (the dev lane, for the Xvfb GUI probes; deps warm from the check) | **1m 38s** + **5 s** | build print ≈ |
+| 2026-12-15 | the gates-lane background warm-up (clippy --all-targets + cargo test --no-run from zero, launched at session start while editing) | **≈ 14 min** (06:39→06:53 per the log) | observed ≈ |
 | 2026-12-14 | the polish round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 496 default / 509 mcp, +6 insertion-line/viewport tests, 1 ignored) — the gates lane COLD on a fresh clone (rustup + the toolchain installed first) | verify.sh **229 s** | `time`d |
 | 2026-12-14 | this round's dev-lane `cargo test app::layers_window` (the dev lane's deps from zero after `cargo check`; for the module's 29 tests) | **1m 39s** | test print ≈ |
 | 2026-12-14 | this round's cold `cargo check` (fresh clone, the dev lane's deps from zero; the 1.99.1 toolchain fetched separately in the background) | **1m 29s** | check print ≈ |

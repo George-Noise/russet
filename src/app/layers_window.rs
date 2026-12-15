@@ -10,10 +10,17 @@
 //! opens a context menu at the pointer. The owner request 2026-12-14
 //! polish pass: the list SCROLLS (five and a half rows in the viewport,
 //! capped at half the screen; a list that fits keeps its natural height),
-//! the canvas miniature carries a thin 0.25rem-rounded border, a row
-//! hover shows the grab hand and a live drag the grabbing hand, the drag
-//! paints a layout-free INSERTION LINE at the hovered row's top edge, and
-//! the toolbar buttons show the pointer cursor. A plain floating window that since
+//! the canvas miniature carries a thin 0.25rem-rounded border whose corner
+//! arcs the content's square tips are CUT back to, the drag paints
+//! layout-free INSERTION LINES (the hovered row's top edge plus the
+//! dragged row's bottom edge — the clamp pair), the toolbar buttons show
+//! the pointer cursor, and a live drag autoscrolls the list at the
+//! viewport's edges. The owner round 2026-12-15: the window's HEIGHT is
+//! user-resizable (width stays fixed — [`LAYERS_DEFAULT_WIDTH`]; after
+//! the first height drag the list fills the window instead of hugging),
+//! a row hover keeps the DEFAULT arrow and a live drag the POINTER hand
+//! (the grab/grabbing hands and the four-way move arrows are both out),
+//! and F2 (§3.9) starts the inline rename of the ACTIVE layer. A plain floating window that since
 //! the owner request 2026-11-11 follows the same §3.11 placement as
 //! "Tools" and "Palette" (drop-time edge anchoring + resize repositioning,
 //! via [`place_floating_window`]); its FIRST-open position stays the
@@ -74,6 +81,27 @@ const LIST_ROWS_VISIBLE: f32 = 5.5;
 /// The canvas miniature's border corner radius: 0.25rem = 4 pt (the
 /// §3.11 rem convention; owner request 2026-12-14).
 const MINIATURE_CORNER_RADIUS: f32 = 4.0;
+
+/// The Layers window's MINIMUM outer height — the floor of the height
+/// resize (owner request 2026-12-15): the title bar, the frame margins,
+/// the toolbar row and one list row. An estimate; egui clamps the drag
+/// against it.
+const LAYERS_MIN_HEIGHT: f32 = 140.0;
+
+/// The edge-autoscroll margin of a live drag (owner request 2026-12-15):
+/// the pointer within this distance of the list viewport's top/bottom
+/// edge scrolls the list toward that edge.
+const AUTO_SCROLL_MARGIN_PT: f32 = 24.0;
+
+/// The edge-autoscroll speed in points per second at the edge; a frame's
+/// step is this times the frame's `stable_dt`.
+const AUTO_SCROLL_SPEED_PT_PER_SEC: f32 = 240.0;
+
+/// How far the miniature's corner cutters reach BEYOND the fitted rect:
+/// the cutter polygon's straight edges sit outside the picture so the
+/// anti-aliased fill seals the square corner tip completely (the strip
+/// it paints past the rect is the plain row background anyway).
+const CUTTER_PAD_PT: f32 = 1.5;
 
 /// What one frame of the Layers window asked for. The rows are rendered
 /// from a CLONED snapshot of the layer list, so every mutation applies
@@ -171,22 +199,49 @@ impl App {
                 content.bottom() - first_open_gap(smartphone) - layers_first_open_lift(smartphone),
             ))
             .default_width(LAYERS_DEFAULT_WIDTH)
-            .resizable(false) // `.auto_sized()` was non-resizable too; see LAYERS_DEFAULT_WIDTH
+            // Height only (owner request 2026-12-15: "resize по высоте") —
+            // egui 0.37 resizes the window through its own edge widgets
+            // (the inner `Resize` is forced non-resizable); the width
+            // stays fixed, see [`LAYERS_DEFAULT_WIDTH`] for why it must.
+            // The floor and the half-screen ceiling bracket the drag.
+            .resizable([false, true])
+            .min_height(LAYERS_MIN_HEIGHT)
+            .max_height(0.5 * content.height())
             .show(ctx, |ui| {
                 ui.set_min_width(190.0);
                 if info.is_empty() {
                     ui.weak("No layers.");
                 }
-                // The list scrolls (owner request 2026-12-14): the
-                // viewport shows the designed five-and-a-half rows, never
-                // taller than half the screen ([`layers_list_max_height`]
-                // over the same content_rect the placement rides); a list
-                // that fits keeps its natural height (the y auto-shrink)
-                // — the window hugs its content every frame.
+                // The list scrolls (owner request 2026-12-14): until the
+                // user resizes the window's height the viewport shows the
+                // designed five-and-a-half rows, never taller than half
+                // the screen ([`layers_list_max_height`] over the same
+                // content_rect the placement rides); a list that fits
+                // keeps its natural height (the y auto-shrink) — the
+                // window hugs its content. AFTER the user's first height
+                // drag the list FILLS the window ([`layers_scroll_max_height`]
+                // lifts the cap, the y auto-shrink turns off) — the user's
+                // size wins from then on (egui's window resize only
+                // persists while the content fills the offered rect).
                 egui::ScrollArea::vertical()
-                    .auto_shrink([false, true])
-                    .max_height(layers_list_max_height(ctx.content_rect().height()))
+                    .auto_shrink([false, !self.layers_height_user_set])
+                    .max_height(layers_scroll_max_height(
+                        self.layers_height_user_set,
+                        ctx.content_rect().height(),
+                    ))
                     .show(ui, |ui| {
+                        // The live drag's edge autoscroll (owner request
+                        // 2026-12-15): the step was decided by the PREVIOUS
+                        // frame's post-pass drag update; pushed HERE, the
+                        // scroll consumes it at ITS OWN end — before the
+                        // later windows render, so the delta can never leak
+                        // into another window's scroll area.
+                        if self.layer_drag_scroll != 0.0 {
+                            ui.scroll_with_delta(egui::vec2(0.0, self.layer_drag_scroll));
+                        }
+                        // The drag's edge zones read THIS viewport (the
+                        // content clip rect) after the pass.
+                        self.layer_list_viewport = Some(ui.clip_rect());
                         // Rows sit BACK-TO-BACK (one uniform pitch — the
                         // list look and the drag's row math depend on it).
                         // The mutation stays inside the scroll's child Ui;
@@ -219,6 +274,13 @@ impl App {
                 self.layer_toolbar(ui, count, active, &mut request);
             });
         if let Some(response) = &shown {
+            // A height drag flips the list to FILL the window (the user's
+            // size wins over the auto hug) — egui registers the edge drag
+            // widgets itself, so the drag is read through the responses
+            // ([`layers_window_height_dragged`]).
+            if !self.layers_height_user_set && layers_window_height_dragged(ctx) {
+                self.layers_height_user_set = true;
+            }
             place_floating_window(
                 ctx,
                 layers_window_id(),
@@ -231,6 +293,8 @@ impl App {
         if !open {
             self.layers_window_open = false;
             self.layer_drag = None;
+            self.layer_drag_scroll = 0.0;
+            self.layer_list_viewport = None;
         }
         // The drag decision runs AFTER the layout pass: it reads THIS
         // frame's rendered row rects ([`Self::layer_row_rects`]) and the
@@ -290,7 +354,20 @@ impl App {
 
                 // The row background: the selection fill for the active
                 // layer, the pressed fill for the row being dragged (it
-                // may not be active).
+                // may not be active), the plain window fill elsewhere —
+                // the same color the thumbnail's corner cutters blend into
+                // (see [`App::layer_thumbnail`]).
+                let row_fill = if is_active {
+                    ui.style().visuals.selection.bg_fill
+                } else if self
+                    .layer_drag
+                    .as_ref()
+                    .is_some_and(|drag| drag.index == index)
+                {
+                    ui.style().visuals.widgets.active.bg_fill
+                } else {
+                    ui.style().visuals.window_fill
+                };
                 if is_active {
                     ui.painter()
                         .rect_filled(rect, 3.0, ui.style().visuals.selection.bg_fill);
@@ -303,14 +380,14 @@ impl App {
                         .rect_filled(rect, 3.0, ui.style().visuals.widgets.active.bg_fill);
                 }
 
-                // The row's drag cursor (owner request 2026-12-14): the
-                // system's GRAB hand while hovering (a system without such
-                // a cursor keeps its default arrow — winit has no probe),
-                // while a session is live the GRABBING hand is set after
-                // the pass and wins the frame. The eye's own PointingHand
-                // (below) wins over the eye.
+                // The row's drag cursor (owner request 2026-12-15): the
+                // DEFAULT arrow while hovering — no special cursor (the
+                // grab hand read as a text-drag and the four-way move
+                // arrows were wrong); while a session is live the POINTER
+                // hand is set after the pass and wins the frame. The
+                // eye's own PointingHand (below) wins over the eye.
                 if !renaming_any && row.hovered() && self.layer_drag.is_none() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
                 }
 
                 // Visibility eye: a filled dot when visible, a ring when
@@ -353,7 +430,7 @@ impl App {
                     ),
                     Vec2::new(THUMB_WIDTH, THUMB_HEIGHT),
                 );
-                self.layer_thumbnail(ui, index, thumb_box);
+                self.layer_thumbnail(ui, index, thumb_box, row_fill);
 
                 // The name column: the rest of the strip. Painted by hand (a
                 // wide clipped label — the former fixed-width column fed the
@@ -474,7 +551,13 @@ impl App {
     /// and the rest of the window; a fully transparent layer's miniature
     /// still shows the checker through it (the picture blends over it,
     /// premultiplied source-over).
-    fn layer_thumbnail(&mut self, ui: &mut egui::Ui, index: usize, box_rect: Rect) {
+    fn layer_thumbnail(
+        &mut self,
+        ui: &mut egui::Ui,
+        index: usize,
+        box_rect: Rect,
+        row_fill: Color32,
+    ) {
         let Some(layer) = self.layers.layer(index) else {
             return;
         };
@@ -526,6 +609,19 @@ impl App {
             egui::Image::new((t.tex.id(), Vec2::new(fw, fh))).paint_at(ui, fitted);
         }
 
+        // The corner CUTTERS (owner bug report 2026-12-14): the content
+        // (checker + picture) is square, the border below rounds its
+        // corners — the tips between the arc and the square corner stay
+        // content-colored and on the SELECTED row the checker's
+        // theme-contrasting tones poke out as stray specks. The cutters
+        // paint those tips in the row's own background color (the fill
+        // above), so the miniature reads as rounded in BOTH themes.
+        ui.painter().add(egui::Shape::Vec(miniature_corner_cutters(
+            fitted,
+            MINIATURE_CORNER_RADIUS,
+            row_fill,
+        )));
+
         // The thin rounded border OVER the miniature (owner request
         // 2026-12-14): the canvas miniature reads as a bounded picture
         // against the letterbox margins — 1 pt, the theme's quiet
@@ -541,17 +637,20 @@ impl App {
         );
     }
 
-    /// Paints the drag's insertion indicator (owner request 2026-12-14):
-    /// a paint-only accent line at the hovered display row's TOP edge —
-    /// the boundary the dragged layer lands at — see
-    /// [`insertion_indicator_shapes`]. Painted AFTER the rows through the
-    /// SAME painter, so it occupies NO layout height of its own: the rows
-    /// never shift for it (no jitter). No drag session, or the pointer
-    /// outside the viewport or the list = no paint.
+    /// Paints the drag's insertion indicators (owner request 2026-12-14,
+    /// the clamp PAIR from 2026-12-15): paint-only accent lines with NO
+    /// layout height — the rows never shift for them (no jitter). The
+    /// FIRST line rides the hovered display row's TOP edge — the boundary
+    /// the dragged layer lands at; the SECOND rides the DRAGGED row's
+    /// BOTTOM edge, so the dragged layer sits visually clamped between
+    /// its own two lines (the top line follows the live swaps while the
+    /// bottom one pins the row itself). Painted AFTER the rows through
+    /// the SAME painter. No drag session, or the pointer outside the
+    /// viewport or the list = no paint at all.
     fn paint_drag_insertion_line(&self, ui: &egui::Ui, rects: &[Rect]) {
-        if self.layer_drag.is_none() {
+        let Some(drag) = self.layer_drag.as_ref() else {
             return;
-        }
+        };
         let Some(first) = rects.first() else {
             return;
         };
@@ -561,24 +660,36 @@ impl App {
         if !ui.clip_rect().contains(pos) {
             return;
         }
-        let Some(d) = display_row_at(first.top(), pos.y, rects.len()) else {
-            return;
-        };
-        let line_y = insertion_line_y(first.top(), d);
-        // The line rides the SELECTION STROKE color — the theme pairs it
-        // with the selection fill as its contrast partner, so the line
+        let count = rects.len();
+        // The lines ride the SELECTION STROKE color — the theme pairs it
+        // with the selection fill as its contrast partner, so a line
         // stays distinct from the selection fill of a neighboring ACTIVE
         // row in BOTH themes (a selection-colored line would merge into
         // the selected row right above it — caught by the 2026-12-14
         // headless probe).
         let color = ui.style().visuals.selection.stroke.color;
-        ui.painter()
-            .add(egui::Shape::Vec(insertion_indicator_shapes(
+        let mut shapes = Vec::new();
+        if let Some(d) = display_row_at(first.top(), pos.y, count) {
+            shapes.extend(insertion_indicator_shapes(
                 first.left(),
                 first.right(),
-                line_y,
+                insertion_line_y(first.top(), d),
                 color,
-            )));
+            ));
+        }
+        // The dragged row's bottom edge — the second line of the clamp
+        // pair. The dragged layer may be scrolled out of the viewport:
+        // the viewport-clipped painter paints nothing then.
+        let dragged = count - 1 - drag.index;
+        shapes.extend(insertion_indicator_shapes(
+            first.left(),
+            first.right(),
+            insertion_line_y(first.top(), dragged + 1),
+            color,
+        ));
+        if !shapes.is_empty() {
+            ui.painter().add(egui::Shape::Vec(shapes));
+        }
     }
 
     /// The bottom toolbar (owner request 2026-12-11): `+` adds a layer,
@@ -628,23 +739,45 @@ impl App {
     /// The post-pass drag-reorder step (owner request 2026-12-11): the
     /// dragged row follows the pointer LIVE — each frame the pointer sits
     /// over another row's rect, the layer steps there. Ends when a pointer
-    /// button comes up.
+    /// button comes up. Also decides the edge-autoscroll step (owner
+    /// request 2026-12-15) the NEXT frame's scroll applies.
     fn layers_drag_update(&mut self, ctx: &Context, request: &mut LayerRequest) {
         let Some(drag_index) = self.layer_drag.as_ref().map(|drag| drag.index) else {
+            self.layer_drag_scroll = 0.0;
             return;
         };
-        // The live drag shows the GRABBING hand everywhere (owner request
-        // 2026-12-14); set after the pass, it wins over any in-pass icon
-        // (the rows' Grab, the eye's PointingHand).
-        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        // The live drag shows the POINTER hand everywhere (owner request
+        // 2026-12-15: the grab/grabbing hands and the four-way move
+        // arrows were both out — the pointer matches the toolbar);
+        // set after the pass, it wins over any in-pass icon (the eye's
+        // PointingHand).
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
         let Some(first_top) = self.layer_row_rects.first().map(|rect| rect.top()) else {
             // The list vanished (window closed/collapsed) — the session dies.
             self.layer_drag = None;
+            self.layer_drag_scroll = 0.0;
             return;
         };
         let count = self.layer_row_rects.len();
-        if let Some(pos) = ctx.input(|i| i.pointer.latest_pos())
-            && let Some(d) = display_row_at(first_top, pos.y, count)
+        let pointer_y = ctx.input(|i| i.pointer.latest_pos()).map(|pos| pos.y);
+        // The edge autoscroll: the pointer within [`AUTO_SCROLL_MARGIN_PT`]
+        // of the viewport's top/bottom edge scrolls the list toward that
+        // edge at [`AUTO_SCROLL_SPEED_PT_PER_SEC`] (dt-scaled — the step
+        // rides the NEXT frame's scroll, see the pass's closure).
+        let dt = ctx.input(|i| i.stable_dt);
+        self.layer_drag_scroll = pointer_y
+            .zip(self.layer_list_viewport)
+            .map(|(y, viewport)| {
+                drag_scroll_step(
+                    y,
+                    viewport,
+                    AUTO_SCROLL_MARGIN_PT,
+                    AUTO_SCROLL_SPEED_PT_PER_SEC * dt,
+                )
+            })
+            .unwrap_or(0.0);
+        if let Some(y) = pointer_y
+            && let Some(d) = display_row_at(first_top, y, count)
         {
             let target = count - 1 - d;
             if target != drag_index {
@@ -870,6 +1003,116 @@ const CHECKER_SQUARE_PT: f32 = 4.0;
 /// `docs/agents/egui-quirks.md`). Pure — testable without a UI.
 fn layers_list_max_height(screen_height: f32) -> f32 {
     (LIST_ROWS_VISIBLE * ROW_HEIGHT).min(0.5 * screen_height)
+}
+
+/// The list's `max_height` for one frame (owner request 2026-12-15):
+/// while the window's height is egui's own (no user drag yet) the
+/// designed cap applies; after the user's first height drag the cap
+/// LIFTS so the list fills the window they sized (the window itself is
+/// builder-capped at half the screen, so the law survives). Pure —
+/// testable without a UI.
+fn layers_scroll_max_height(user_set: bool, screen_height: f32) -> f32 {
+    if user_set {
+        f32::INFINITY
+    } else {
+        layers_list_max_height(screen_height)
+    }
+}
+
+/// The per-frame autoscroll step of a live drag (owner request
+/// 2026-12-15): the pointer within `margin` of the viewport's TOP edge
+/// scrolls the list UP (the content moves DOWN — a positive step), the
+/// bottom edge scrolls DOWN; elsewhere no scroll. `speed` is THIS
+/// frame's step in points (the caller scales the points-per-second speed
+/// by the frame's dt). Pure — testable without a UI.
+fn drag_scroll_step(pointer_y: f32, viewport: Rect, margin: f32, speed: f32) -> f32 {
+    if pointer_y < viewport.top() + margin {
+        speed
+    } else if pointer_y > viewport.bottom() - margin {
+        -speed
+    } else {
+        0.0
+    }
+}
+
+/// The egui widget ids of the Layers window's vertical resize edges: egui
+/// 0.37 resizes a window through edge-drag widgets its `window.rs`
+/// registers under `Id::unique(window_layer_id).with("edge_drag").with(
+/// "top"|"bottom")` (the inner `Resize` is forced non-resizable and its
+/// requested-size state is `pub(crate)` — the responses are the only
+/// app-visible handle). `Order::Middle` is every `egui::Window`'s layer.
+fn layers_window_edge_ids() -> (egui::Id, egui::Id) {
+    let root = egui::Id::unique(egui::LayerId::new(egui::Order::Middle, layers_window_id()))
+        .with("edge_drag");
+    (root.with("top"), root.with("bottom"))
+}
+
+/// Whether the user is dragging one of the Layers window's vertical
+/// resize edges THIS frame ([`layers_window_edge_ids`]). Read right
+/// after `Window::show` — the edge responses exist for the whole frame.
+fn layers_window_height_dragged(ctx: &Context) -> bool {
+    let (top, bottom) = layers_window_edge_ids();
+    ctx.read_response(top).is_some_and(|r| r.dragged())
+        || ctx.read_response(bottom).is_some_and(|r| r.dragged())
+}
+
+/// The miniature's corner CUTTERS (owner bug report 2026-12-14): the
+/// miniature's content (checker + picture) paints SQUARE while the 1 pt
+/// border rounds its corners at `radius` — the region between the
+/// border's outer arc and the square corner tip stays content-colored,
+/// and on the SELECTED row the theme-contrasting checker tips read as
+/// stray specks at the rectangle's corners (light squares in the light
+/// theme, near-black in the dark one; canvas-colored tips on opaque
+/// layers too). One polygon per corner paints that region in the row's
+/// own background color, cutting the tips back to the arc; the border
+/// stroke (painted after) covers the fan's chord-vs-arc seam (the chords
+/// hug the arc closer than the stroke's band). Each polygon's straight
+/// edges sit [`CUTTER_PAD_PT`] OUTSIDE the rect (plain row background
+/// there) so the anti-aliased fill seals the corner tip completely.
+/// Pure — testable without a UI.
+fn miniature_corner_cutters(fitted: Rect, radius: f32, color: Color32) -> Vec<egui::Shape> {
+    // egui clamps a rounded rect's radius to half its shortest side —
+    // the cutters follow, and skip entirely when nothing sticks out.
+    let radius = radius.min(0.5 * fitted.width()).min(0.5 * fitted.height());
+    if radius < 0.5 {
+        return Vec::new();
+    }
+    let steps = 6; // arc samples per corner; the chord dip stays inside the border band
+    let corners = [
+        (fitted.left_top(), egui::vec2(1.0, 1.0)),
+        (fitted.right_top(), egui::vec2(-1.0, 1.0)),
+        (fitted.left_bottom(), egui::vec2(1.0, -1.0)),
+        (fitted.right_bottom(), egui::vec2(-1.0, -1.0)),
+    ];
+    let mut shapes = Vec::with_capacity(corners.len());
+    for (corner, dir) in corners {
+        // The polygon: a point outside the corner, along the outside of
+        // one edge to the arc's start, the arc samples, along the
+        // outside of the other edge, close. Star-shaped from the first
+        // point — epaint's fan triangulation covers it exactly.
+        let arc_x = |t: f32| corner.x + dir.x * radius * (1.0 - t.cos());
+        let arc_y = |t: f32| corner.y + dir.y * radius * (1.0 - t.sin());
+        let mut points = vec![egui::pos2(
+            corner.x - dir.x * CUTTER_PAD_PT,
+            corner.y - dir.y * CUTTER_PAD_PT,
+        )];
+        points.push(egui::pos2(corner.x - dir.x * CUTTER_PAD_PT, arc_y(0.0)));
+        for i in 0..=steps {
+            let t = (i as f32 / steps as f32) * core::f32::consts::FRAC_PI_2;
+            points.push(egui::pos2(arc_x(t), arc_y(t)));
+        }
+        points.push(egui::pos2(
+            arc_x(core::f32::consts::FRAC_PI_2),
+            corner.y - dir.y * CUTTER_PAD_PT,
+        ));
+        shapes.push(egui::Shape::Path(egui::epaint::PathShape {
+            points,
+            closed: true,
+            fill: color,
+            stroke: egui::Stroke::NONE.into(),
+        }));
+    }
+    shapes
 }
 
 /// The insertion line's y for display row `d`: the row's TOP edge (the

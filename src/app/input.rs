@@ -99,6 +99,26 @@ impl App {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F)) {
             self.tools.tool = Tool::Fill;
         }
+        // F2 renames the ACTIVE layer (owner request 2026-12-14): the
+        // inline editor opens in the Layers window's row — the same editor
+        // the row's double-click starts, so the window must be open; a
+        // live drag session or an editor already open keeps it out. The
+        // key is consumed unconditionally (no other meaning anywhere —
+        // the redo-keys convention); a focused text field never sees it
+        // (the wants-keyboard gate above).
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F2))
+            && self.layers_window_open
+            && self.layer_rename.is_none()
+            && self.layer_drag.is_none()
+        {
+            let index = self.layers.active_layer();
+            let name = self
+                .layers
+                .layer(index)
+                .map(|layer| layer.name().to_string())
+                .unwrap_or_default();
+            self.layer_rename = Some((index, name));
+        }
         // Esc (owner request 2026-11-23: "make the Esc button clear
         // the selection") — the GLOBAL deselect: the selection is
         // DOCUMENT state, not a Select-tool fixture, so any tool's Esc

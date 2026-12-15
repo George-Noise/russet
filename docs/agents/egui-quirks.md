@@ -58,3 +58,40 @@ Reading route: UI / windows / egui work → this file.
   window gives `viewport = min(content, cap)` per frame and the window takes exactly
   that height — no stretching to the cap when the list is short, no stuck-at-max after
   deletions (used by the Layers list, `layers_window.rs::layers_list_max_height`).
+- WINDOW RESIZE IS PER-AXIS AND RUNS THROUGH THE WINDOW'S OWN EDGE WIDGETS, NOT THE INNER
+  `Resize` (read against egui 0.37 `window.rs`, 2026-12-15, the Layers height-resize
+  round): `Window::resizable` takes `impl Into<Vec2b>` — `.resizable([false, true])` is
+  the height-only idiom (the width axis never moves; the row-width history at
+  `layers_window.rs::LAYERS_DEFAULT_WIDTH` stays safe). `show_dyn` FORCES the inner
+  `Resize` to `resizable(false)` ("We resize it manually") and registers SIDE drag widgets
+  under `Id::unique(window_layer_id).with("edge_drag").with("top"|"bottom"|"left"|"right")`
+  (`do_resize_interaction` — `movable` windows get BOTH edges per axis regardless of the
+  pivot) plus a painted resize grip at the corner; the drag writes `requested_size` into
+  the `resize::State` — `pub(crate)`, UNREACHABLE from the app, so "the user is resizing"
+  can only be detected through `ctx.read_response(edge_id).is_some_and(|r| r.dragged())`
+  read right after `Window::show` (the ids reconstruct deterministically: `Id::unique`
+  hashes with fixed seeds). THE CATCH: the drag persists ONLY while the content FILLS the
+  offered rect — `Resize::begin` takes `desired_size = requested_size` during a drag but
+  `Resize::end` sizes a `!with_stroke && !resizable` window from `last_content_size` (the
+  hug rule above), so a y-`auto_shrink`ing ScrollArea SNAPS BACK to its content the moment
+  the drag ends. A user-resizable height therefore flips the content to fill
+  (`auto_shrink([false, false])` + an uncapped `max_height`) once the first edge drag is
+  detected — the Layers window keeps the auto-hug until then via an app-side flag.
+- `PathShape` FILL IS A FAN FROM THE FIRST VERTEX — CONCAVE POLYGONS MUST BE STAR-SHAPED
+  FROM `points[0]` (read against egui 0.37 `tessellator.rs`, 2026-12-15): the closed-path
+  fill routes through `triangulate_convex_path` despite the general path machinery, so a
+  concave `PathShape` with a fill overdraws or underdraws unpredictably ("Fill is only
+  supported for convex polygons"). A star-shaped region (every point visible from
+  `points[0]`) fills EXACTLY — the Layers thumbnail's corner cutters
+  (`layers_window.rs::miniature_corner_cutters`) start each corner polygon at an outside
+  point and hug the arc, star-shaped from that point; the chord-vs-arc sampling gap hides
+  under the border stroke painted after. `Shape::convex_polygon` pieces from a shared
+  corner vertex would instead show per-triangle anti-aliasing seams.
+- A FRESH HEADLESS `Context` NEVER ADVANCES TIME, AND THE WINDOW FADE-IN STALLS AT HALF
+  OPACITY (caught 2026-12-15 by the first color-asserting headless pass test): with
+  `RawInput::default()` every pass runs at the same instant, the window's openness
+  animation never completes, and EVERY painted shape of the animating window arrives
+  alpha-halved (`#RR_GG_BB_7F`) — position/geometry assertions are unaffected (the older
+  drag/rect tests never looked at colors). A test that asserts PAINTED COLORS feeds an
+  advancing `RawInput { time: Some(seconds), .. }` across its warm-up passes
+  (`app/layers_window/tests/miniature.rs`), or asserts colors only through pure helpers.

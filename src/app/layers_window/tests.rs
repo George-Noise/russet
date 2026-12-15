@@ -2,15 +2,21 @@
 //! topic (AGENTS.md "Tests" rule 7 — the file grew past ~300 lines on its
 //! first pass): [`common`] carries the shared headless-pass helpers,
 //! [`fit`] the letterbox fit math, [`thumb`] the premultiplied thumbnail
-//! resample + the texture keying + the checker tones, [`layout`] the
-//! uniform row pitch and the pointer-row mapping, [`drag`] the left-drag
-//! reorder session, [`row_interactions`] the click/double-click/context-
-//! menu row semantics, [`toolbar`] the bottom-toolbar requests.
+//! resample + the texture keying + the checker tones, [`miniature`] the
+//! thumbnail's corner cutters, [`layout`] the uniform row pitch and the
+//! pointer-row mapping, [`drag`] the left-drag reorder session (the
+//! insertion-line pair + the drag cursors), [`scroll`] the drag's edge
+//! autoscroll, [`row_interactions`] the click/double-click/context-menu
+//! row semantics, [`toolbar`] the bottom-toolbar requests, [`resize`] the
+//! window's height resize.
 
 mod common;
 mod drag;
 mod fit;
 mod layout;
+mod miniature;
+mod resize;
 mod row_interactions;
+mod scroll;
 mod thumb;
 mod toolbar;
