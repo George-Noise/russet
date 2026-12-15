@@ -145,7 +145,7 @@ const ZOOM_STEP_FACTOR: f32 = 1.12;
 const ZOOM_SNAP_RATIO: f32 = 0.06;
 /// One physical wheel notch pans a FIXED 15 pt on EVERY platform (F12
 /// variant B, owner pick 2026-11-16, INTERIM — not the final design; see
-/// `app/camera.rs::wheel_notches` for the unit → notch conversion). The
+/// `app/camera/zoom.rs::wheel_notches` for the unit → notch conversion). The
 /// value folds in F11 (owner: wheel pan ×5, calibrated on Windows — the
 /// pre-F12 Windows notch was ±1 line × `SCROLL_PAN_SPEED` 3.0 = ±3 pt, and
 /// 3.0 × 5 = 15.0). Plain-wheel vertical and Shift+wheel horizontal alike.
@@ -202,7 +202,7 @@ pub struct App {
     /// The W/A/S/D combo latch ([`camera::PanKeyLatch`]): a letter pressed
     /// under an accelerator (the Ctrl+A / Ctrl+S / Ctrl+Shift+S tail) pans
     /// nothing until the letter is released — owner bug report 2026-11-24.
-    /// Updated from the frame's raw key events in `camera::handle_key_pan`.
+    /// Updated from the frame's raw key events in `camera/pan.rs::handle_key_pan`.
     pan_key_latch: camera::PanKeyLatch,
     /// The multi-touch gesture session ([`camera::TouchGesture`], owner
     /// requests 2026-11-25/2026-11-26): while a two-plus-finger gesture is
@@ -213,19 +213,19 @@ pub struct App {
     /// lands in, the gesture's seeding is never the trigger) fires the
     /// takeover below and poisons the session, which then stays
     /// "panning" until the last finger lifts. Updated in
-    /// `camera::handle_touch_gesture`.
+    /// `camera/touch.rs::handle_touch_gesture`.
     touch_gesture: camera::TouchGesture,
     /// The ROLLING touch-session BASELINE for the gesture takeover (owner
     /// bug reports 2026-11-26, three passes — the last: "no new node should
     /// happen at all on web smartphones during a two-finger pan/zoom"):
     /// the active layer + its history head + the Tool Log length, latched
     /// at every QUIET pass and at every FRESH primary press with no touches
-    /// down (`camera::handle_touch_gesture` — the web pipeline runs a
+    /// down (`camera/touch.rs::handle_touch_gesture` — the web pipeline runs a
     /// tap's first press in its OWN pass, before any touch exists, so the
     /// latch must precede that press's dispatch to cover instant tools:
     /// a Fill records its node in the press pass). When the SECOND finger
     /// lands (the raw Touch stream's 1→2 transition),
-    /// [`input::touch_takeover`] reverts the active layer to this
+    /// `input/touch_takeover.rs` reverts the active layer to this
     /// baseline — REMOVING the session's nodes, restoring the baseline
     /// snapshot and truncating the log back, leaving no fork behind.
     touch_baseline: Option<(usize, Option<NodeId>, usize)>,

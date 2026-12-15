@@ -1,5 +1,82 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-15 — `Fix:` the Layers round — the thumbnail's corner specks, the height resize, the drag cursors, the insertion-line pair, the edge autoscroll, F2 rename
+
+- **What:** the owner's six-point bug report. (1) The selected row's miniature
+  corner specks: the content (checker/picture) paints square while the 1 pt border
+  rounds at 4 pt — the tips between the arc and the square corner stayed
+  content-colored (light squares in the light theme, near-black in the dark one).
+  Fixed by per-corner CUTTER polygons in the row's own background color (selection
+  fill / active fill / window fill — `miniature_corner_cutters`), painted between
+  the picture and the border; the border stroke covers the fan's chord-vs-arc seam.
+  (2) The height resize: `.resizable([false, true])` (egui 0.37's per-axis idiom;
+  the inner `Resize` is forced non-resizable — the window drives its own edge
+  widgets) + `.min_height(140)` + the half-screen ceiling; the list hugs
+  min(content, 5.5 rows, ½ screen) UNTIL the first edge drag (detected through
+  `ctx.read_response` on the reconstructed `edge_drag` widget ids — the resize
+  state itself is pub(crate)), then FILLS the user's height for the session (egui's
+  resize persists only while the content fills the offered rect — the y
+  auto-shrink flips off, `layers_scroll_max_height` lifts the cap). (3) The
+  cursors: row hover = the DEFAULT arrow, a live drag = the POINTER hand (the
+  grab/grabbing hands and the four-way move arrows are both out). (4) The drag
+  paints the clamp PAIR: the hovered row's top edge + the DRAGGED row's bottom
+  edge (`paint_drag_insertion_line`). (5) The edge autoscroll: the pointer within
+  24 pt of the viewport's top/bottom edge scrolls at 240 pt/s (dt-scaled), the
+  step decided post-pass and applied by the next frame through
+  `Ui::scroll_with_delta` INSIDE the scroll's own closure — the delta is consumed
+  at that scroll's end and never leaks into another window's scroll area; the live
+  reorder keeps stepping under the stationary pointer. (6) F2 (SPEC §3.9) opens
+  the inline rename editor for the ACTIVE layer — window open, no drag session,
+  no editor running (the want-keyboard gate holds); consumed unconditionally.
+  Durable facts: the per-axis window resize + the fan-only PathShape fill + the
+  headless fade-in opacity trap → `docs/agents/egui-quirks.md`.
+- **Files:** src/app/layers_window.rs, src/app.rs (the three window fields),
+  src/app/input.rs (F2), src/app/layers_window/tests/{miniature,resize,scroll}.rs
+  (new) + drag.rs (+2) + tests.rs (the module tree), src/app/input/tests.rs (+2),
+  SPEC.md §3.6+§3.9, docs/agents/egui-quirks.md (+3 quirks), TIMING.md (+4 rows),
+  DEBTS-verification.md (V116 born), scripts/gui_layers_2026_12_15_check.sh (new).
+- **Verified:** full gate green (rules/fmt/clippy default+mcp+fill-bench; `cargo
+  test --profile gates` 511 default / 524 mcp = 496/509 +15, 1 ignored); the Xvfb
+  GUI probes GREEN (the corner tips pixel-read as the row fill / arc blend — no
+  white or checker pixels; the top-edge drag grows the window mid-drag AND the
+  size persists after release; F2 opens the editor — 6350 editor-field pixels in
+  the active row, the SANDBOX.md `windowfocus` trick needed for keys under a bare
+  Xvfb); `scripts/visual_driver.py` all scenarios green (15 checks).
+- **Owner-checks:** V116 born (the Windows click-through of this round; folds
+  into the V115/V112/V114 Layers passes if they haven't run yet).
+- **Commit title:** `Fix: the Layers thumbnail's rounded corners stop leaking checker specks; the window height resize; the drag cursor pair; the insertion-line clamp; the drag edge autoscroll; F2 rename`
+
+### 2026-12-14 — `Feat:` the Layers window polish — the list scrolls, the miniature border, the drag cursors, the paint-only insertion line
+
+- **What:** the owner's chat batch. The list SCROLLS: the viewport cap
+  `layers_list_max_height` = min(5.5 rows = 308 pt, half the content_rect height) — the
+  cut-off sixth row hints the scroll, a list that fits keeps its natural height (the
+  ScrollArea's y auto-shrink; the window hugs its content EVERY frame — egui's
+  `Resize::end` sizes a `!with_stroke && !resizable` window from `last_content_size` per
+  axis; the sticky `desired_size` max() only shapes the OFFERED rect — the fact recorded
+  in `docs/agents/egui-quirks.md`). The canvas miniature carries a thin 1 pt border with
+  0.25rem (4 pt) rounded corners (`MINIATURE_CORNER_RADIUS`), inside-stroked over the
+  picture. Row hover = `CursorIcon::Grab`, a live drag = `Grabbing` (set after the pass,
+  wins the frame), the toolbar +/× = `PointingHand` (enabled only — the arrows' rule).
+  The drag paints an INSERTION LINE at the hovered row's top edge (`insertion_line_y` +
+  `insertion_indicator_shapes`, pure helpers): 2 pt with end caps in the SELECTION-STROKE
+  color (the fill's contrast partner — a selection-colored line merged into the active
+  row above it, caught by the headless probe), painted AFTER the layout through the
+  viewport-clipped painter — NO layout height, the rows never shift. The eye stays the
+  dot/ring pair (the open/closed-eye icon is F26 in DEBTS-functional.md, born this round).
+- **Files:** src/app/layers_window.rs, src/app/layers_window/tests/{common,layout,drag}.rs
+  (+6 tests: the viewport cap ×2, the insertion line y/shapes, the headless live-drag line
+  emission + the no-drag negative), SPEC.md §3.6, docs/agents/egui-quirks.md,
+  DEBTS-functional.md (F26 born), DEBTS-verification.md (V115 born), TIMING.md.
+- **Verified:** full gate green (rules/fmt/clippy default+mcp+fill-bench; `cargo test
+  --profile gates` 496 default / 509 mcp = 490/503 +6, 1 ignored); the headless Xvfb
+  probe GREEN (8 layers: the 5.5-row viewport cut mid-row, the border on every miniature,
+  the xdotool drag: the live reorder + the line pixel-verified (0,83,125) at the target
+  row's top edge, gone on release); `scripts/visual_driver.py` all scenarios green
+  (15 checks).
+- **Owner-checks:** V115 born (the Windows click-through of the polish pass).
+- **Commit title:** `Feat: the Layers list scrolls (5.5 rows, ≤ half the screen); the miniature border; the grab cursors; the paint-only insertion line`
+
 ### 2026-12-11 — `Feat:` macOS builds — the CI lane ships arm64 + intel + universal .app zips (owner request)
 
 - **What:** macOS joined the release matrix with ZERO Rust changes — the code compiles for macOS unchanged (the platform branches are `cfg!()` macros; `platform_label` already reports "macOS"; rfd 0.15.4 dispatches its native dialogs to the main thread itself, so the FileTask worker-thread pattern is safe there; winit's wayland/x11 crates are target-gated away on macOS — all verified against the pinned vendored sources). NEW `.github/workflows/macos.yml` (manual dispatch, macos-15 arm64 runner — the owner-approved build-tooling change): pinned 1.99.1 + both targets → unit tests native on arm64 (fail fast) → release builds `aarch64-apple-darwin` + `x86_64-apple-darwin` (cross-compiled — the Apple SDK ships both slices) → `lipo` universal → unsigned `Russet.app` bundles (Info.plist + a one-entry icns packed from build.rs's OUT_DIR `icon.png`, which renders on every target) → three zips → a prerelease via `gh release create` ("create release" off = artifacts-only dry run). README gains the macOS section (from-source setup + the CI lane + the Gatekeeper fixes); SPEC §6's "macOS and Linux builds/CI" narrows to Linux-only by exception, §8 documents the lane. The builds are unsigned: right-click → Open / `xattr -cr Russet.app` / System Settings → Privacy & Security → Open Anyway (macOS 15+) — in README + the INSTALL.txt inside every zip.
