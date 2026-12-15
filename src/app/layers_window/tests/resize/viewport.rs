@@ -4,6 +4,9 @@
 //! unbounded viewport grew the window forever), and the toolbar's height
 //! reserve feeds the user-mode viewport cap.
 
+use super::super::super::viewport::{
+    HeightDragEdge, layers_list_max_height, layers_scroll_max_height,
+};
 use super::super::super::*;
 use super::super::common::layers_pass;
 use super::{press_and_drag, release, window_rect};

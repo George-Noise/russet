@@ -1,3 +1,10 @@
+### 2026-12-15 — this sandbox's umask 0002 broke deliver.sh's patched-base mode compare
+
+- Expected: `deliver.sh` passes its four compares; actual: "MODE MISMATCH patched-base <-> worktree (content matches, modes do not)" on the first run — the tree was green and mode-clean.
+- How it showed up: this session's shell runs umask 0002, so the script's `git archive | tar -xf` extracted the base as 664 while the staged worktree files were 644; git itself ignores the group-write bit, so every git-level mode check stayed green and only the filesystem compare caught it. (A second sandbox fact the same session: the rustup install raced when `sandbox_check.sh --warm` ran detached while the baseline ran in the foreground — the pinned toolchain half-installed and cargo reported "binary not applicable"; a full uninstall/reinstall fixed it. Lesson: serialize the toolchain-touching steps.)
+- Cost: ~10 minutes (one failed delivery + the diagnosis loop).
+- What could improve: a `umask 022` line inside `deliver.sh` itself (repo tooling — owner's call, not made this round); running deliver.sh under `umask 022` works today. The sandbox_check race is avoidable by waiting for the warm-up before the first foreground cargo command.
+
 ### 2026-12-14 — recycled sandbox: the rustup install fights the tool-call timeouts
 
 - What happened: session start on a fresh sandbox (no rustup, no registry). The documented

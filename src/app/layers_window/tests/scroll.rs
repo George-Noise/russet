@@ -3,6 +3,7 @@
 //! post-pass step bookkeeping (set during a drag at an edge, zeroed
 //! otherwise, dead with the session).
 
+use super::super::viewport::drag_scroll_step;
 use super::super::*;
 use super::common::{button, layers_pass, layers_pass_output};
 

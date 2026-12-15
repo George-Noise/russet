@@ -2,6 +2,7 @@
 //! pointer-to-display-row mapping the drag rides, and the scroll
 //! viewport's height cap.
 
+use super::super::viewport::{display_row_at, layers_list_max_height};
 use super::super::*;
 use super::common::layers_pass;
 

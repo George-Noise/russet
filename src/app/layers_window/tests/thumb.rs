@@ -4,6 +4,9 @@
 //! letterbox margins stay the plain row background, owner request
 //! 2026-12-14).
 
+use super::super::thumbnail::{
+    CHECKER_SQUARE_PT, checker_alt, checker_shapes, fit_size, thumbnail_image,
+};
 use super::super::*;
 use super::common::layers_pass;
 

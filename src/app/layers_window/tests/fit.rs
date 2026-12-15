@@ -1,6 +1,7 @@
 //! The letterbox fit math: the scale is the smaller axis ratio, both
 //! fitted dims integral and inside the box.
 
+use super::super::thumbnail::fit_size;
 use super::super::*;
 
 #[test]

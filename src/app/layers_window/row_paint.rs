@@ -1,0 +1,346 @@
+//! The Layers window's ROW painting: the row itself (eye, letterboxed
+//! thumbnail slot, the name, the selection fill, the inline rename) and
+//! the drag's paint-only insertion indicator (the hovered row's top edge
+//! plus the dragged row's bottom edge — the clamp pair, owner request
+//! 2026-12-14). Pure code motion out of the parent (the file-guard
+//! split): every line moved verbatim, no behavior change.
+
+use super::super::App;
+use super::viewport::display_row_at;
+use super::{LayerDrag, LayerRequest, ROW_HEIGHT, THUMB_HEIGHT, THUMB_WIDTH};
+use eframe::egui;
+use eframe::egui::{Color32, Rect, Sense, Vec2};
+
+/// The insertion line's y for display row `d`: the row's TOP edge (the
+/// rows pitch [`ROW_HEIGHT`] from `list_top`; display row 0 is the top of
+/// the list). Pure — testable without a UI.
+pub(super) fn insertion_line_y(list_top: f32, d: usize) -> f32 {
+    list_top + d as f32 * ROW_HEIGHT
+}
+
+/// The insertion indicator's paint-only shapes (owner request 2026-12-14):
+/// a 2 pt accent line across the row strip at `line_y` plus a 4 pt
+/// triangular cap at each end pointing inward. Pure — testable without a
+/// UI.
+pub(super) fn insertion_indicator_shapes(
+    left: f32,
+    right: f32,
+    line_y: f32,
+    color: Color32,
+) -> Vec<egui::Shape> {
+    let mut shapes = vec![egui::Shape::line_segment(
+        [egui::pos2(left, line_y), egui::pos2(right, line_y)],
+        egui::Stroke::new(2.0, color),
+    )];
+    let half = 3.0;
+    let tip = 4.0;
+    shapes.push(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(left, line_y - half),
+            egui::pos2(left, line_y + half),
+            egui::pos2(left + tip, line_y),
+        ],
+        color,
+        egui::Stroke::NONE,
+    ));
+    shapes.push(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(right, line_y - half),
+            egui::pos2(right, line_y + half),
+            egui::pos2(right - tip, line_y),
+        ],
+        color,
+        egui::Stroke::NONE,
+    ));
+    shapes
+}
+
+impl App {
+    /// One Layers-window row: visibility eye, letterboxed thumbnail, name.
+    /// The whole strip is the interaction target: left-click selects,
+    /// double-click renames, a LEFT-button drag starts the reorder session
+    /// ([`Self::layers_drag_update`] decides the target after the pass), a
+    /// right-click opens the context menu. The eye keeps its own click and
+    /// never changes the active layer.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn layer_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        index: usize,
+        name: &str,
+        visible: bool,
+        is_active: bool,
+        count: usize,
+        row_w: f32,
+        request: &mut LayerRequest,
+        rects: &mut Vec<Rect>,
+    ) {
+        let renaming_this = self.layer_rename.as_ref().is_some_and(|(i, _)| *i == index);
+        let renaming_any = self.layer_rename.is_some();
+
+        // The whole row renders inside its own scoped Ui pinned to the
+        // strip's rect: the eye's and the rename editor's allocations
+        // advance the CHILD's cursor, never the parent's — a hand-
+        // positioned `allocate_rect`/`put` between rows would drag the
+        // next row's position (the eye advanced the parent cursor 36 pt
+        // past the row top: measured pitch 36 instead of the uniform
+        // ROW_HEIGHT). The parent gets exactly one ROW_HEIGHT step.
+        let strip_rect = Rect::from_min_size(ui.cursor().min, Vec2::new(row_w, ROW_HEIGHT));
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(strip_rect)
+                .id_salt(("layer_row", index)),
+            |ui| {
+                // The full strip senses clicks AND drags (select, rename,
+                // reorder); while THIS row renames it is click-only — the
+                // TextEdit must own the keyboard and a drag must not
+                // restart under it.
+                let (rect, row) = ui.allocate_exact_size(
+                    Vec2::new(row_w, ROW_HEIGHT),
+                    if renaming_this {
+                        Sense::click()
+                    } else {
+                        Sense::click_and_drag()
+                    },
+                );
+                rects.push(rect);
+
+                // The row background: the selection fill for the active
+                // layer, the pressed fill for the row being dragged (it
+                // may not be active), the plain window fill elsewhere —
+                // the same color the thumbnail's corner cutters blend into
+                // (see [`App::layer_thumbnail`]).
+                let row_fill = if is_active {
+                    ui.style().visuals.selection.bg_fill
+                } else if self
+                    .layer_drag
+                    .as_ref()
+                    .is_some_and(|drag| drag.index == index)
+                {
+                    ui.style().visuals.widgets.active.bg_fill
+                } else {
+                    ui.style().visuals.window_fill
+                };
+                if is_active {
+                    ui.painter()
+                        .rect_filled(rect, 3.0, ui.style().visuals.selection.bg_fill);
+                } else if self
+                    .layer_drag
+                    .as_ref()
+                    .is_some_and(|drag| drag.index == index)
+                {
+                    ui.painter()
+                        .rect_filled(rect, 3.0, ui.style().visuals.widgets.active.bg_fill);
+                }
+
+                // The row's drag cursor (owner request 2026-12-15): the
+                // DEFAULT arrow while hovering — no special cursor (the
+                // grab hand read as a text-drag and the four-way move
+                // arrows were wrong); while a session is live the POINTER
+                // hand is set after the pass and wins the frame. The
+                // eye's own PointingHand (below) wins over the eye.
+                if !renaming_any && row.hovered() && self.layer_drag.is_none() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
+                }
+
+                // Visibility eye: a filled dot when visible, a ring when
+                // hidden — painted, so no font glyph is needed. Allocated
+                // AFTER the strip so the eye wins the hit-test tie (the
+                // later widget is topmost); its allocation only moves the
+                // CHILD cursor (the scope above).
+                let eye_rect = Rect::from_center_size(
+                    egui::pos2(rect.left() + 6.0 + 8.0, rect.center().y),
+                    Vec2::splat(16.0),
+                );
+                let eye = ui.allocate_rect(eye_rect, Sense::click());
+                let painter = ui.painter();
+                let center = eye_rect.center();
+                let eye_color = if visible {
+                    ui.visuals().text_color()
+                } else {
+                    Color32::from_gray(120)
+                };
+                if visible {
+                    painter.circle_filled(center, 5.0, eye_color);
+                } else {
+                    painter.circle_stroke(center, 5.0, egui::Stroke::new(1.5, eye_color));
+                }
+                if eye.clicked() {
+                    request.toggle = Some(index);
+                }
+                if eye.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                eye.on_hover_text(if visible { "Hide layer" } else { "Show layer" });
+
+                // The thumbnail: the layer's own pixmap letterboxed into the
+                // fixed 4rem × 3rem box (empty space stays transparent — the
+                // row's own background shows through).
+                let thumb_box = Rect::from_min_size(
+                    egui::pos2(
+                        rect.left() + 6.0 + 16.0 + 6.0,
+                        rect.center().y - THUMB_HEIGHT / 2.0,
+                    ),
+                    Vec2::new(THUMB_WIDTH, THUMB_HEIGHT),
+                );
+                self.layer_thumbnail(ui, index, thumb_box, row_fill);
+
+                // The name column: the rest of the strip. Painted by hand (a
+                // wide clipped label — the former fixed-width column fed the
+                // auto-size growth loop, see LAYERS_DEFAULT_WIDTH), the
+                // inline TextEdit while renaming (its `put` advances only
+                // THIS row's child cursor — see the scope above).
+                let name_left = thumb_box.right() + 6.0;
+                let name_w = (rect.right() - 4.0 - name_left).max(60.0);
+                let name_rect = Rect::from_min_size(
+                    egui::pos2(name_left, rect.top()),
+                    Vec2::new(name_w, ROW_HEIGHT),
+                );
+                if renaming_this {
+                    if let Some((_, buffer)) = self.layer_rename.as_mut() {
+                        let response = ui.put(
+                            name_rect,
+                            egui::TextEdit::singleline(buffer)
+                                .desired_width(name_w)
+                                .font(egui::TextStyle::Body)
+                                .id(egui::Id::unique(("layer_rename", index))),
+                        );
+                        // Focus the editor on the frame it appears: a fresh
+                        // TextEdit is never auto-focused, so without this the
+                        // typing went nowhere until a manual click.
+                        if !response.has_focus() && !response.lost_focus() {
+                            response.request_focus();
+                        }
+                        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                        if (response.lost_focus() && !escape) || enter {
+                            request.rename_commit = Some((index, buffer.trim().to_string()));
+                        }
+                        if escape {
+                            request.rename_cancel = true;
+                        }
+                        if request.rename_commit.is_some() || request.rename_cancel {
+                            self.layer_rename = None;
+                        }
+                    }
+                } else {
+                    ui.painter().with_clip_rect(name_rect).text(
+                        egui::pos2(name_rect.left(), name_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        name,
+                        egui::TextStyle::Body.resolve(ui.style()),
+                        ui.visuals().text_color(),
+                    );
+                }
+
+                // Row interactions: select on click, rename on double-click,
+                // the left-drag session (the PRIMARY button only — a
+                // right-drag is not a reorder), the right-click context
+                // menu. A rename in progress owns the row: no
+                // select/rename/drag retargeting while it runs.
+                if !renaming_any {
+                    if row.clicked() {
+                        request.select = Some(index);
+                    }
+                    if row.double_clicked() {
+                        request.rename_start = Some(index);
+                    }
+                    if row.drag_started_by(egui::PointerButton::Primary)
+                        && self.layer_drag.is_none()
+                    {
+                        self.layer_drag = Some(LayerDrag {
+                            index,
+                            moved: false,
+                        });
+                    }
+                }
+                // The context menu (right-click, opens at the pointer): the
+                // first cut of the actions over THIS row's layer (owner
+                // request 2026-12-11 — the set will grow later).
+                row.context_menu(|ui| {
+                    if ui.button("Rename").clicked() {
+                        request.rename_start = Some(index);
+                    }
+                    if ui
+                        .button(if visible { "Hide layer" } else { "Show layer" })
+                        .clicked()
+                    {
+                        request.toggle = Some(index);
+                    }
+                    if ui
+                        .add_enabled(index + 1 < count, egui::Button::new("Move to Top"))
+                        .clicked()
+                    {
+                        request.reorder = Some((index, count - 1));
+                    }
+                    if ui
+                        .add_enabled(index > 0, egui::Button::new("Move to Bottom"))
+                        .clicked()
+                    {
+                        request.reorder = Some((index, 0));
+                    }
+                    if ui
+                        .add_enabled(count > 1, egui::Button::new("Delete layer…"))
+                        .clicked()
+                    {
+                        request.delete = Some(index);
+                    }
+                });
+            },
+        );
+    }
+    /// Paints the drag's insertion indicators (owner request 2026-12-14,
+    /// the clamp PAIR from 2026-12-15): paint-only accent lines with NO
+    /// layout height — the rows never shift for them (no jitter). The
+    /// FIRST line rides the hovered display row's TOP edge — the boundary
+    /// the dragged layer lands at; the SECOND rides the DRAGGED row's
+    /// BOTTOM edge, so the dragged layer sits visually clamped between
+    /// its own two lines (the top line follows the live swaps while the
+    /// bottom one pins the row itself). Painted AFTER the rows through
+    /// the SAME painter. No drag session, or the pointer outside the
+    /// viewport or the list = no paint at all.
+    pub(super) fn paint_drag_insertion_line(&self, ui: &egui::Ui, rects: &[Rect]) {
+        let Some(drag) = self.layer_drag.as_ref() else {
+            return;
+        };
+        let Some(first) = rects.first() else {
+            return;
+        };
+        let Some(pos) = ui.ctx().input(|i| i.pointer.latest_pos()) else {
+            return;
+        };
+        if !ui.clip_rect().contains(pos) {
+            return;
+        }
+        let count = rects.len();
+        // The lines ride the SELECTION STROKE color — the theme pairs it
+        // with the selection fill as its contrast partner, so a line
+        // stays distinct from the selection fill of a neighboring ACTIVE
+        // row in BOTH themes (a selection-colored line would merge into
+        // the selected row right above it — caught by the 2026-12-14
+        // headless probe).
+        let color = ui.style().visuals.selection.stroke.color;
+        let mut shapes = Vec::new();
+        if let Some(d) = display_row_at(first.top(), pos.y, count) {
+            shapes.extend(insertion_indicator_shapes(
+                first.left(),
+                first.right(),
+                insertion_line_y(first.top(), d),
+                color,
+            ));
+        }
+        // The dragged row's bottom edge — the second line of the clamp
+        // pair. The dragged layer may be scrolled out of the viewport:
+        // the viewport-clipped painter paints nothing then.
+        let dragged = count - 1 - drag.index;
+        shapes.extend(insertion_indicator_shapes(
+            first.left(),
+            first.right(),
+            insertion_line_y(first.top(), dragged + 1),
+            color,
+        ));
+        if !shapes.is_empty() {
+            ui.painter().add(egui::Shape::Vec(shapes));
+        }
+    }
+}

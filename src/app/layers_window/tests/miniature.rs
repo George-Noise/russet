@@ -7,6 +7,7 @@
 //! full alpha, both in every theme and on every row state (selected,
 //! dragged, plain).
 
+use super::super::thumbnail::{miniature_border_ring, miniature_corner_cutters};
 use super::super::*;
 use super::common::layers_pass_output;
 

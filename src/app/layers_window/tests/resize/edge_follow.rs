@@ -2,6 +2,7 @@
 //! the window body used to move instead). The headless drag simulations
 //! press the egui edge widgets and read the area state back.
 
+use super::super::super::viewport::{HeightDragEdge, layers_window_edge_ids};
 use super::super::super::*;
 use super::super::common::layers_pass;
 use super::{press_and_drag, release, window_rect};

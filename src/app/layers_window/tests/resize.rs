@@ -7,7 +7,8 @@
 mod edge_follow;
 mod viewport;
 
-use super::super::*; // the layers_window namespace (App, the helpers)
+use super::super::viewport::HeightDragEdge; // the layers_window namespace (App, the helpers)
+use super::super::*;
 use super::common::{button, layers_pass};
 
 use eframe::egui;

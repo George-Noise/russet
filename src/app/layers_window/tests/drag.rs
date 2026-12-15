@@ -2,6 +2,7 @@
 //! passes, the (from, to) request the context menu shares, and the
 //! paint-only insertion indicator.
 
+use super::super::row_paint::{insertion_indicator_shapes, insertion_line_y};
 use super::super::*;
 use super::common::{button, layers_pass, layers_pass_output, stack_names};
 

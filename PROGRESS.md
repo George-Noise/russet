@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Refactor: the owner-approved split round — the six biggest over-guard files come apart along their task seams (agent-context economy, pure code motion) | done — full gate green, test counts byte-identical (518 default / 531 mcp) | `app/layers_window.rs` 1619 → parent + `row_paint`/`thumbnail`/`toolbar`/`viewport` (each maps to one Layers task type); `selection.rs` 1213 → parent(core+ants) + `region`/`flood`/`pixels`; `tools/shapes.rs` 1158 → parent(entries+scratches) + `open_stroke`/`outline`; `input/tests.rs` 932 → 6 topics + `common`; `selection/tests.rs` 807 → 5 topics + `common`; `preview/tests.rs` 715 → 6 topics. External `crate::selection::*` / `tools::shapes::*` paths preserved via re-exports — call sites untouched. Remaining over-guard files = the next-round proposal (camera 742, input 918, app/selection 736, touch_takeover_web tests 1197 lead it); history_tree.rs stays owner-deferred. V118 born. |
 | Fix: the Layers follow-up — the miniature border stops bleeding, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, faster edge autoscroll (owner report 2026-12-15) | done — full gate green + the Xvfb pixel probe green (the corner: pure blue/gray/white, zero blends) | The miniature's cutters + border are HARD-EDGED MESHES (`miniature_corner_cutters` → a Mesh fan, the new `miniature_border_ring` → a concentric annulus strip; shared `arc_points` samples, the fitted rect pixel-snapped) — the feathered shapes' ~50 %-alpha arc and inward fringe let the content bleed past the border (2 new egui quirks). The height drag: the ½-screen `max_height` cap GONE; the dragged edge follows the pointer via the `LayerHeightDrag` latch + `set_window_pivot_y` (egui's pivot re-anchor pinned the corner with a lagging size — the window "moved" instead; a new egui quirk). A shrunk window STAYS shrunk: the user-mode viewport caps at the offered height MINUS the measured toolbar reserve (`layer_toolbar_height`, `layers_scroll_max_height`) — the unbounded viewport grew the window +32 pt/frame forever (a new egui quirk). Edge autoscroll 240 → 480 pt/s. +7 tests (518 default / 531 mcp); tests/resize.rs split by topic; V117 born, V116 marked failed. |
 | Fix: the Layers round — the thumbnail's corner specks, the height resize, the drag cursors, the insertion-line pair, the edge autoscroll, F2 rename (owner report 2026-12-15) | done — full gate green + the Xvfb GUI probes green (cutters/resize/F2 pixel-verified) | The miniature's square corner tips are CUT back to the border's arc with per-corner polygons in the ROW's own fill (`miniature_corner_cutters`; the selected row's light/dark checker specks gone, the PathShape-fan fact in egui-quirks.md). The window's HEIGHT resizes (`resizable([false, true])` + min/max brackets; the list hugs min(content, 5.5 rows, ½ screen) UNTIL the first height drag — then fills the user's size, session-lifetime flag). Row hover = the DEFAULT arrow, a live drag = the POINTER hand (grab/grabbing out). The drag paints the clamp PAIR: the hovered row's top edge + the dragged row's bottom edge. A drag within 24 pt of the viewport edge autoscrolls (240 pt/s, `scroll_with_delta` inside the scroll's own closure — no cross-window leak). F2 (§3.9) opens the inline rename of the ACTIVE layer. +15 tests (511 default / 524 mcp); SPEC §3.6+§3.9 reworded; V116 born. |
 | Feat: the Layers window polish — the list scrolls, the miniature border, the drag cursors, the paint-only insertion line (owner request 2026-12-14) | done — full gate green + the headless GUI probe green | Viewport = min(content, 5.5 rows, ½ screen) (`layers_list_max_height` + the y auto-shrink; the window hugs content every frame — the Resize per-axis fact recorded in egui-quirks.md); 1 pt 0.25rem-rounded border over the miniature; Grab on row hover / Grabbing live / PointingHand on +/×; the drag paints a 2 pt selection-STROKE-colored line with end caps at the hovered row's top edge — paint-only, no layout shift. +6 tests (496/509 mcp); SPEC §3.6 reworded; F26 + V115 born. |
@@ -59,7 +60,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 485 green (± `--features mcp` → 498; 1 ignored) — 2026-12-11, the macOS-builds round. The previous stamp carried the stale favicon numbers (467/480) — the Layers round's 485/498 refreshed here. No web-facing change this round, so the wasm green stands from the favicon round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 518 green (± `--features mcp` → 531; 1 ignored) — 2026-12-15, the split round. The counts are byte-identical to the pre-split 518/531 — pure code motion, no test added or lost. No web-facing change, so the wasm green stands from the favicon round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -70,6 +71,36 @@
 ## Log — newest first. Insert a new entry directly under this heading. The
 ## older entries live in PROGRESS-archive.md (compacted 2026-12-15, again the same day:
 ## the four pre-2026-12-14 entries moved).
+
+### 2026-12-15 — `Refactor:` the owner-approved split round — the six biggest over-guard files come apart along their task seams
+
+- **What:** the owner's "пора делать сплит" with the AGENT-CONTEXT criterion (not the guard
+  for its own sake). Six files whose size taxed every agent task in their area, split along
+  the seams the task types already follow: `app/layers_window.rs` 1619 → the parent (the
+  window shell + shared consts/structs + `layer_delete_dialog`) + `row_paint` / `thumbnail`
+  / `toolbar` / `viewport`; `selection.rs` 1213 → the parent (Mask/Selection + the ants) +
+  `region` / `flood` / `pixels`; `tools/shapes.rs` 1158 → the parent (the entries + the
+  scratch plumbing) + `open_stroke` / `outline`; the three worst test suites split by topic
+  per Tests rule 7: `input/tests.rs` 932 → 6 topics + `common`, `selection/tests.rs` 807 →
+  5 topics + `common`, `preview/tests.rs` 715 → 6 topics. External paths
+  (`crate::selection::*`, `tools::shapes::*`) preserved by re-exports — call sites
+  untouched; moved methods widened to `pub(super)` inside their subtree only.
+- **Files:** the six above + 20 new child/topic files; no other file changed (the
+  re-exports kept `tools.rs`, `app/selection.rs`, `app/input.rs`, `fill_bench.rs`, the
+  tests as-is).
+- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
+  fill-bench), `cargo test --profile gates` 518 default / 531 mcp — BYTE-IDENTICAL counts
+  to the pre-split run, the pure-code-motion proof. verify.sh 45 s (warm).
+- **Owner-checks:** V118 born (a Windows `cargo run` smoke: the app opens, a stroke draws,
+  the Layers window + the Select tool behave as before). The remaining over-guard list is
+  the NEXT-ROUND proposal, the owner picks: `app/input.rs` 918, `app/camera.rs` 742,
+  `app/selection.rs` 736, `camera/tests/touch_takeover_web.rs` 1197 (the touch cluster
+  leads); then `tool_icons.rs` 731, `settings_panel.rs` 544, `tools/tests.rs` 569 + the
+  500–650 test topics; `tools.rs` 593 (the module's shared vocabulary, like app.rs) and the
+  five 500–521 files (placement/preview/file_io/layers/tree paint) are recommended LEAVE —
+  a split there adds indirection, not readability; `history_tree.rs` stays owner-deferred.
+- **Commit title:** `Refactor: split the six biggest over-guard files along their task seams — layers_window, selection, shapes + the three worst test suites; pure code motion`
+
 ### 2026-12-15 — `Fix:` the Layers follow-up — no pixels past the miniature border, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, the edge autoscroll doubled
 
 - **What:** the owner's four-point follow-up (a Windows screenshot). (1) Stray pixels still
