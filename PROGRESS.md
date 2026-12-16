@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: the Layers window's canvas-size pseudo-row — the canvas becomes the list's pinned, text-only bottom row whose double-click and one-item RMB menu open the same Resize Canvas dialog (owner request 2026-12-16) | done — full gate green (532 default / 545 mcp, +8 tests); wasm check green; the Xvfb visual-driver pass green + a frame grab eyeballed the row | The canvas size decouples from the bottom layer's ROW in the Layers list: the list ends UNDER the bottom layer with one PINNED pseudo-row (36 pt = about 2/3 of the 56-pt layer row, `CANVAS_ROW_HEIGHT` — no thumbnail to house, never cramped) that carries NO eye and NO thumbnail, only the label "Canvas size: <width> × <height>" reading the LIVE canvas (`canvas_row_label`; it follows every resize). The text starts at the row's CONTENT column (`THUMB_LEFT_INSET` — the same x the previews start at, the eye/thumb offsets became shared EYE_* constants) and is CENTERED vertically. The row is inert toward the stack: its rect never joins `layer_row_rects` (the drag's row mapping cannot see it — unmovable, no insertion line lands inside it), a click never selects, it never becomes ACTIVE (so F2 rename cannot reach it), and no rename path exists. A double-click and its ONE-item context menu ("Resize Canvas…") both open the SAME dialog the Canvas menu opens (`LayerRequest::resize_canvas` → `open_resize_dialog`). The size MODEL untouched — the bottom layer still owns the canvas (SPEC §3.6 Sizes law); the pseudo-row is the list's display of it plus the resize entry point. SPEC §3.6 Layers bullet; V124 born |
 | UX: the Layers window's first-open position drops to the zoom % label's breathing room — the gap above the label equals its inset below (owner request 2026-12-16) | done — full gate green (524 default / 537 mcp, +1 test); the Xvfb pixel probe green (9 px below the label vs 10 px above) | The static 36-pt bottom gap (0.5rem + 1.75rem, owner request 2026-11-10) becomes LABEL-DERIVED: `layers_first_open_lift` reads the label's painted galley rect (`App::zoom_label_rect` — `draw_canvas` stores it before the windows render) and pins the window's bottom edge exactly one `ZOOM_LABEL_INSET_BOTTOM` (6 pt) above the label's top edge — symmetric breathing room, font-change-proof; the static 1.75rem stays as the None-fallback; the label's font/insets became shared constants (the two literal call sites could drift before). First-open bottom gap 36 → 28 pt; the smartphone flush-0 rule and every §3.11 mechanic untouched. SPEC §3.11 "First-open positions" paragraph; V123 born |
 | UX: the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever (owner request 2026-12-16) | done — full gate green (523 default / 536 mcp, +1 test) | `history_window_open` flips to FALSE in `App::build` — every platform and viewport, the former smartphone-only compact rule made global; the phone branch of `latch_smartphone_session` is GONE (redundant) while the latch itself stays — the frozen verdict still drives the compact first-open flush-0 gaps (SPEC §3.11); View ▸ Tool Log stays live (the user's only lever), the window's ✕ closes it back, and the ActionLog keeps recording every row underneath while the window is closed. +1 headless test (a fresh app starts with ONLY the Tool Log closed, the log records a theme row while closed, the View toggle re-opens it); the smartphone-latch test updated for the new semantics. SPEC §3.1 View row + §3.6 log bullet + §3.11 smartphone paragraph; V122 born |
 | Build: the release web build minifies the favicon in place — a trunk post_build hook runs the self-rooted scripts/svgmin helper (owner request 2026-12-16) | done — full gate green (522 default / 535 mcp, the root crate untouched); the helper's 10 tests green; both trunk lanes verified | The staged favicon is rewritten as a ONE-LINE usvg document (the SAME usvg 0.45 line build.rs rides through resvg; coordinates/transform precision 9 = the FIRST precision re-rendering the frozen icon PIXEL-EXACT at 512/256/128/64/32/16 px — precision 8 already drifts ±1/255, lower drifts visibly): 21740 → 10109 bytes (−53.5 %); the Inkscape editor baggage (sodipodi/inkscape/namedview, the display:none layer, unreferenced defs/ids) drops, masks/gradients/groups stay; the file renames to its own sha384 content hash (icon-9025726d34037fd5.svg in the measured build) and the staged index.html's href + sha384 integrity are recomputed (the old file removed; the page's comment — which itself mentions the tag pattern — untouched, the patcher keys on the exact href). RELEASE-ONLY by the helper's TRUNK_PROFILE gate: the dev trunk build verified byte-identical (21740 B, original hash name, silent no-op hook) — the intermediate dev unlock the owner offered was never needed. Deps ADDED sha2 0.10 + base64 0.22 (digest recompute only, the helper's OWN lock — the main crate's manifests untouched, no flake change); svgo/svg-hush NOT added — the zero-new-crate round-trip already lands pixel-exact. SPEC §1 row + §8; V121 born |
@@ -66,7 +67,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 524 green (± `--features mcp` → 537; 1 ignored) — 2026-12-16, the zoom-label-lift round. No web-facing change — no wasm/trunk run this round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 532 green (± `--features mcp` → 545; 1 ignored) — 2026-12-16, the canvas-size pseudo-row round. Wasm check green (the shared layers-window UI changed); the Xvfb visual-driver pass green.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -80,6 +81,41 @@
 ## follow-up entry, then the six-biggest-files split entry, the second-split entry,
 ## the png-compression entry, and the WebGL-explainer entry; the seventh moved the
 ## WebGL entry).
+
+### 2026-12-16 — `Feat:` the Layers window's canvas-size pseudo-row — a pinned, text-only bottom row whose double-click and one-item RMB menu open the same Resize Canvas dialog (owner request 2026-12-16)
+
+- **What:** the canvas size decouples from the bottom layer's ROW in the Layers list: the list ends
+  UNDER the bottom layer with ONE pinned pseudo-row (36 pt — about two thirds of the 56-pt layer row,
+  `CANVAS_ROW_HEIGHT`; no thumbnail to house, never cramped) carrying NO eye and NO thumbnail, only
+  the label "Canvas size: <width> × <height>" reading the LIVE canvas (`canvas_row_label`; follows
+  every resize). The text starts at the row's CONTENT column (`THUMB_LEFT_INSET` — the same x the
+  previews start at; the eye/thumb offsets became the shared EYE_* constants) and is CENTERED
+  vertically. The row is inert toward the stack: its rect never joins `layer_row_rects` (the drag's
+  row mapping cannot see it — unmovable, no insertion line lands inside it), a click never selects,
+  it never becomes the ACTIVE layer (F2 cannot reach it), and no rename path exists. A double-click
+  and its ONE-item context menu ("Resize Canvas…") both open the SAME dialog the Canvas menu opens
+  (`LayerRequest::resize_canvas` → `open_resize_dialog` — the same prefill, the same defaults). The
+  size MODEL is untouched — the bottom layer still owns the canvas size (SPEC §3.6 Sizes law).
+- **Files:** src/app/layers_window.rs (CANVAS_ROW_HEIGHT + EYE_*/THUMB_LEFT_INSET constants,
+  LayerRequest::resize_canvas, the row rendered after the layer rows, module doc),
+  src/app/layers_window/row_paint.rs (+`canvas_size_row` +`canvas_row_label`; `layer_row` rides the
+  shared constants), src/app/layers_window/toolbar.rs (apply_layer_request runs open_resize_dialog),
+  src/app/layers_window/tests.rs (+[`canvas_row`] +[`canvas_row_menu`] topics),
+  src/app/layers_window/tests/canvas_row.rs (NEW, the geometry + label: the measured ~1.5× height band
+  + no-cramp margins, the label text + the resize-follow, the thumb-column alignment + vertical
+  centering, the strip outside the drag mapping), src/app/layers_window/tests/canvas_row_menu.rs
+  (NEW, the interactions: the double-click opens the dialog without renaming/activating, the
+  resize-only RMB menu, the no-select/no-drag semantics), SPEC.md (§3.6 Layers bullet), TIMING.md,
+  PROGRESS.md (this entry + the snapshot row + the stamp), DEBTS-verification.md (V124 born).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 48 s hot (rules + fmt + clippy default/mcp/
+  fill-bench + cargo test 532 default / 545 mcp, +8 tests, 1 ignored); `cargo check --target
+  wasm32-unknown-unknown` green 40 s (the shared layers-window UI changed); the SANDBOX.md Xvfb lane:
+  ALL VISUAL-DRIVER SCENARIOS GREEN (mcp build), plus a plain frame grab eyeballed the row in the
+  live app — the text sits at the preview column, vertically centered, under the bottom layer.
+- **Owner-checks:** V124 (the Windows click-through) born in DEBTS-verification.md — nothing else
+  moved; the V-items below stay as-is, the agent's session-start ask covered V123/V122/V121/V120.
+- **Commit title:** `Feat: the Layers window's canvas-size pseudo-row — a pinned text-only bottom row (no thumbnail, no eye, no rename) whose double-click and one-item menu open the same Resize Canvas dialog`
 
 ### 2026-12-16 — `UX:` the Layers window's first-open lift derives from the zoom % label's painted rect — the label's breathing room is symmetric (owner request 2026-12-16)
 

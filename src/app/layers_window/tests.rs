@@ -8,8 +8,11 @@
 //! insertion-line pair + the drag cursors), [`scroll`] the drag's edge
 //! autoscroll, [`row_interactions`] the click/double-click/context-menu
 //! row semantics, [`toolbar`] the bottom-toolbar requests, [`resize`] the
-//! window's height resize.
+//! window's height resize, [`canvas_row`] the canvas-size pseudo-row's
+//! geometry + label, [`canvas_row_menu`] its interaction semantics.
 
+mod canvas_row;
+mod canvas_row_menu;
 mod common;
 mod drag;
 mod fit;

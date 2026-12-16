@@ -1,13 +1,18 @@
-//! The Layers window's ROW painting: the row itself (eye, letterboxed
-//! thumbnail slot, the name, the selection fill, the inline rename) and
-//! the drag's paint-only insertion indicator (the hovered row's top edge
-//! plus the dragged row's bottom edge — the clamp pair, owner request
-//! 2026-12-14). Pure code motion out of the parent (the file-guard
-//! split): every line moved verbatim, no behavior change.
+//! The Layers window's ROW painting: the layer rows (eye, letterboxed
+//! thumbnail slot, the name, the selection fill, the inline rename), the
+//! canvas-size PSEUDO-ROW at the list's very bottom (owner request
+//! 2026-12-16 — a pinned, text-only, unmovable row that opens the same
+//! "Resize Canvas" dialog as the Canvas menu) and the drag's paint-only
+//! insertion indicator (the hovered row's top edge plus the dragged
+//! row's bottom edge — the clamp pair, owner request 2026-12-14). Pure
+//! code motion out of the parent (the file-guard split).
 
 use super::super::App;
 use super::viewport::display_row_at;
-use super::{LayerDrag, LayerRequest, ROW_HEIGHT, THUMB_HEIGHT, THUMB_WIDTH};
+use super::{
+    CANVAS_ROW_HEIGHT, EYE_LEFT_MARGIN, EYE_SIZE, LayerDrag, LayerRequest, ROW_HEIGHT,
+    THUMB_HEIGHT, THUMB_LEFT_INSET, THUMB_WIDTH,
+};
 use eframe::egui;
 use eframe::egui::{Color32, Rect, Sense, Vec2};
 
@@ -53,6 +58,14 @@ pub(super) fn insertion_indicator_shapes(
         egui::Stroke::NONE,
     ));
     shapes
+}
+
+/// The canvas-size pseudo-row's text (owner request 2026-12-16): WHAT
+/// the row is plus the CURRENT canvas size — the only content the row
+/// carries (no thumbnail, no eye, no editable name). Pure — testable
+/// without a UI.
+pub(super) fn canvas_row_label(width: u32, height: u32) -> String {
+    format!("Canvas size: {width} × {height}")
 }
 
 impl App {
@@ -147,10 +160,14 @@ impl App {
                 // hidden — painted, so no font glyph is needed. Allocated
                 // AFTER the strip so the eye wins the hit-test tie (the
                 // later widget is topmost); its allocation only moves the
-                // CHILD cursor (the scope above).
+                // CHILD cursor (the scope above). The eye sits centered in
+                // its [`EYE_SIZE`] square after the [`EYE_LEFT_MARGIN`].
                 let eye_rect = Rect::from_center_size(
-                    egui::pos2(rect.left() + 6.0 + 8.0, rect.center().y),
-                    Vec2::splat(16.0),
+                    egui::pos2(
+                        rect.left() + EYE_LEFT_MARGIN + EYE_SIZE / 2.0,
+                        rect.center().y,
+                    ),
+                    Vec2::splat(EYE_SIZE),
                 );
                 let eye = ui.allocate_rect(eye_rect, Sense::click());
                 let painter = ui.painter();
@@ -175,10 +192,12 @@ impl App {
 
                 // The thumbnail: the layer's own pixmap letterboxed into the
                 // fixed 4rem × 3rem box (empty space stays transparent — the
-                // row's own background shows through).
+                // row's own background shows through). The box starts at the
+                // row's content column ([`THUMB_LEFT_INSET`]) — the x the
+                // canvas-size pseudo-row's text aligns to.
                 let thumb_box = Rect::from_min_size(
                     egui::pos2(
-                        rect.left() + 6.0 + 16.0 + 6.0,
+                        rect.left() + THUMB_LEFT_INSET,
                         rect.center().y - THUMB_HEIGHT / 2.0,
                     ),
                     Vec2::new(THUMB_WIDTH, THUMB_HEIGHT),
@@ -284,6 +303,66 @@ impl App {
                         .clicked()
                     {
                         request.delete = Some(index);
+                    }
+                });
+            },
+        );
+    }
+    /// The canvas-size PSEUDO-ROW (owner request 2026-12-16): the list's
+    /// LAST row, below the bottom layer — the canvas itself, never a
+    /// layer. It carries NO eye and NO thumbnail, only the text
+    /// [`canvas_row_label`] (what the row is + the current canvas size),
+    /// starting at the row's content column ([`THUMB_LEFT_INSET`] — the
+    /// same x the regular rows' previews start at) and CENTERED
+    /// vertically. The row is PINNED: it never selects, never starts a
+    /// drag session and cannot be renamed — no rename path exists for it
+    /// (its menu has no Rename item, its double-click opens the resize
+    /// dialog, and it can never become the ACTIVE layer, so F2 §3.9
+    /// cannot reach it either). A double-click and its ONE-item context
+    /// menu ("Resize Canvas…") both open the SAME dialog the Canvas menu
+    /// opens (§3.8, [`App::open_resize_dialog`]).
+    pub(super) fn canvas_size_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        row_w: f32,
+        request: &mut LayerRequest,
+    ) {
+        let strip_rect = Rect::from_min_size(ui.cursor().min, Vec2::new(row_w, CANVAS_ROW_HEIGHT));
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(strip_rect)
+                .id_salt("canvas_size_row"),
+            |ui| {
+                // The strip senses clicks only (no drag — the row is
+                // unmovable by construction).
+                let (rect, row) =
+                    ui.allocate_exact_size(Vec2::new(row_w, CANVAS_ROW_HEIGHT), Sense::click());
+                // The plain window fill: never the selection fill (the row
+                // is not a layer and never becomes active), never the
+                // pressed fill (no drag session can ride it).
+                if row.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
+                }
+                // The text: at the content column, vertically centered —
+                // hand-painted like the layer names (a clipped label).
+                ui.painter().with_clip_rect(rect).text(
+                    egui::pos2(rect.left() + THUMB_LEFT_INSET, rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    canvas_row_label(self.canvas.width, self.canvas.height),
+                    egui::TextStyle::Body.resolve(ui.style()),
+                    ui.visuals().text_color(),
+                );
+                // Double-click opens the SAME Resize Canvas dialog the
+                // Canvas menu opens (owner request 2026-12-16).
+                if row.double_clicked() {
+                    request.resize_canvas = true;
+                }
+                // The context menu: ONE item — the same dialog. No Rename
+                // (the row's text is not a layer name), no Show/Hide, no
+                // Move (the row is pinned), no Delete.
+                row.context_menu(|ui| {
+                    if ui.button("Resize Canvas…").clicked() {
+                        request.resize_canvas = true;
                     }
                 });
             },

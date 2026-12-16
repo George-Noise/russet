@@ -120,6 +120,12 @@ impl App {
         if let Some(index) = request.delete {
             self.layer_delete_confirm = Some(index);
         }
+        if request.resize_canvas {
+            // The canvas-size pseudo-row's double-click / context menu
+            // (owner request 2026-12-16): the SAME dialog the Canvas menu
+            // opens — prefill from the current canvas, defaults reset.
+            self.open_resize_dialog();
+        }
         if request.drag_end
             && let Some(drag) = self.layer_drag.take()
             && drag.moved

@@ -547,7 +547,23 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
   AFTER the layout pass through the viewport-clipped painter: they have NO height of their own and the rows never shift for them (no layout jitter). F2 (§3.9) starts the inline
   rename of the ACTIVE layer. The
   visibility eye stays the dot/ring pair (the open/closed-eye icon rework is F26 in
-  DEBTS-functional.md).
+  DEBTS-functional.md). The canvas-size PSEUDO-ROW (owner request 2026-12-16): the list
+  ends UNDER the bottom layer with ONE dedicated pinned row for the canvas itself — the
+  canvas size has its own row and is not read through the bottom layer's row. The row is
+  text-only: NO thumbnail, NO eye — one label "Canvas size: <width> × <height>" stating
+  the LIVE canvas size (it follows every resize). It starts at the row's CONTENT column
+  (`THUMB_LEFT_INSET` — the same x the rows' thumbnails start at, so the column reads
+  aligned) and is CENTERED vertically; the row is about TWO THIRDS of a layer row tall
+  (36 pt, `CANVAS_ROW_HEIGHT` — no thumbnail to house, but never cramped). The row is
+  PINNED and inert toward the layer stack: it never moves (unmovable — its strip lies
+  outside the drag's row mapping, so no reorder, no insertion line ever lands inside it),
+  a click never selects it, it never becomes the ACTIVE layer, and it CANNOT BE RENAMED
+  (no Rename item in its menu, the double-click opens the resize dialog, F2 can never
+  reach it because it is never the active layer). A double-click and the row's ONE-item
+  context menu ("Resize Canvas…") open the SAME "Resize Canvas" dialog the Canvas menu
+  opens (§3.8 — the same prefill, the same defaults). The size MODEL is untouched: the
+  bottom layer still owns the canvas size (the Sizes law above) — the pseudo-row is the
+  list's display of it plus the resize entry point.
 
 ### 3.7 Files: New / Open / Save / Save As
 

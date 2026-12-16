@@ -1,0 +1,152 @@
+//! The canvas-size pseudo-row's INTERACTION semantics (owner request
+//! 2026-12-16): the double-click and the one-item RMB menu both open the
+//! SAME "Resize Canvas" dialog the Canvas menu opens — no rename, no
+//! selection, no drag session ever rides the row. The geometry and the
+//! label live in [`super::canvas_row`].
+
+use super::super::*;
+use super::common::{button, canvas_row_rect, collect_texts, layers_pass};
+
+use eframe::egui::{self, PointerButton};
+
+#[test]
+fn a_canvas_row_double_click_opens_the_resize_canvas_dialog() {
+    let mut app = App::new_headless();
+    let ctx = egui::Context::default();
+
+    for _ in 0..3 {
+        layers_pass(&ctx, vec![], &mut app);
+    }
+    let pos = canvas_row_rect(&app.layer_row_rects.clone()).center();
+
+    for _ in 0..2 {
+        layers_pass(
+            &ctx,
+            vec![button(pos, PointerButton::Primary, true)],
+            &mut app,
+        );
+        layers_pass(
+            &ctx,
+            vec![button(pos, PointerButton::Primary, false)],
+            &mut app,
+        );
+    }
+
+    assert!(
+        app.show_resize_dialog,
+        "the double-click opened the SAME dialog the Canvas menu opens"
+    );
+    assert!(
+        app.layer_rename.is_none(),
+        "the pseudo-row never opens a rename editor"
+    );
+    assert_eq!(
+        app.layers.active_layer(),
+        0,
+        "the pseudo-row never becomes the active layer"
+    );
+}
+
+#[test]
+fn a_canvas_row_right_click_opens_a_resize_only_menu() {
+    let mut app = App::new_headless();
+    app.add_layer(); // two layers, so the layer menus' items would differ
+    let ctx = egui::Context::default();
+
+    for _ in 0..3 {
+        layers_pass(&ctx, vec![], &mut app);
+    }
+    let pos = canvas_row_rect(&app.layer_row_rects.clone()).center();
+
+    layers_pass(
+        &ctx,
+        vec![button(pos, PointerButton::Secondary, true)],
+        &mut app,
+    );
+    layers_pass(
+        &ctx,
+        vec![button(pos, PointerButton::Secondary, false)],
+        &mut app,
+    );
+
+    // The popup opens the pass after the click; its first pass is the
+    // sizing pass (nothing painted) — read the pass after that.
+    let mut texts = Vec::new();
+    for _ in 0..2 {
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            app.layers_window(ctx);
+        });
+        collect_texts(&output.shapes, &mut texts);
+        output.textures_delta.clear();
+    }
+
+    assert!(
+        texts.iter().any(|t| t.contains("Resize Canvas")),
+        "the menu paints \"Resize Canvas\"; painted texts: {texts:?}"
+    );
+    for absent in [
+        "Rename",
+        "Hide layer",
+        "Show layer",
+        "Move to Top",
+        "Delete layer",
+    ] {
+        assert!(
+            !texts.iter().any(|t| t.contains(absent)),
+            "the pseudo-row's menu never offers \"{absent}\"; painted texts: {texts:?}"
+        );
+    }
+}
+
+#[test]
+fn a_canvas_row_click_selects_nothing_and_starts_no_drag() {
+    let mut app = App::new_headless();
+    app.add_layer(); // active = 1
+    let ctx = egui::Context::default();
+
+    for _ in 0..3 {
+        layers_pass(&ctx, vec![], &mut app);
+    }
+    let rect = canvas_row_rect(&app.layer_row_rects.clone());
+    let pos = egui::pos2(rect.left() + 10.0, rect.center().y);
+    let elsewhere = egui::pos2(rect.center().x, rect.center().y);
+
+    // Press, wander inside the row, release: no drag session.
+    layers_pass(
+        &ctx,
+        vec![button(pos, PointerButton::Primary, true)],
+        &mut app,
+    );
+    layers_pass(&ctx, vec![egui::Event::PointerMoved(elsewhere)], &mut app);
+    layers_pass(
+        &ctx,
+        vec![button(elsewhere, PointerButton::Primary, false)],
+        &mut app,
+    );
+
+    assert!(app.layer_drag.is_none(), "the pseudo-row is unmovable");
+    let moved = app
+        .action_log
+        .items()
+        .iter()
+        .filter(|e| e.label == "Layer moved")
+        .count();
+    assert_eq!(moved, 0, "no reorder ever rode the pseudo-row");
+
+    // A plain click does not select either (the row is not a layer).
+    layers_pass(
+        &ctx,
+        vec![button(rect.center(), PointerButton::Primary, true)],
+        &mut app,
+    );
+    layers_pass(
+        &ctx,
+        vec![button(rect.center(), PointerButton::Primary, false)],
+        &mut app,
+    );
+    assert_eq!(
+        app.layers.active_layer(),
+        1,
+        "the click never changed the active layer"
+    );
+}

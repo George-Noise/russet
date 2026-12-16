@@ -31,7 +31,14 @@
 //! egui's `Resize` grew the window back forever); and the miniature's
 //! border + corner cutters are HARD-EDGED meshes (an anti-aliased 1 pt
 //! stroke renders a ~50 %-alpha arc that let the content bleed past the
-//! border — the owner's stray-pixels screenshot). A plain floating window that since
+//! border — the owner's stray-pixels screenshot). The canvas-size
+//! PSEUDO-ROW (owner request 2026-12-16): the canvas is no longer read
+//! through the bottom layer's row — the list ends with a dedicated,
+//! PINNED text-only row under the bottom layer (no thumbnail, no eye,
+//! never movable, never selectable, never renamable) that states the
+//! current canvas size and opens the SAME "Resize Canvas" dialog as the
+//! Canvas menu (§3.8) on a double-click or its one-item context menu.
+//! A plain floating window that since
 //! the owner request 2026-11-11 follows the same §3.11 placement as
 //! "Tools" and "Palette" (drop-time edge anchoring + resize repositioning,
 //! via [`place_floating_window`]); its FIRST-open position stays the
@@ -84,6 +91,28 @@ const LAYERS_DEFAULT_WIDTH: f32 = 240.0;
 /// занимал одинаковое пространство в строчке по высоте" — the thumbnail
 /// letterboxes INSIDE its fixed box instead of stretching the row).
 const ROW_HEIGHT: f32 = 56.0;
+
+/// The canvas-size pseudo-row's height (owner request 2026-12-16): about
+/// TWO THIRDS of a layer row — the row has no thumbnail, so it reads
+/// smaller than [`ROW_HEIGHT`], but never cramped (a text-only strip
+/// still needs breathing room; 36 pt ≈ 2.25rem at the §3.11 rem
+/// convention). The exact ratio law lives in the canvas-row tests.
+const CANVAS_ROW_HEIGHT: f32 = 36.0;
+
+/// The visibility eye's layout inside a row: a 6 pt left margin, a 16 pt
+/// square, a 6 pt gap — the next column (the thumbnail) starts right
+/// after, at [`THUMB_LEFT_INSET`]. The eye itself is painted centered in
+/// its square (the 8.0 offsets in `layer_row` are half of [`EYE_SIZE`]).
+const EYE_LEFT_MARGIN: f32 = 6.0;
+const EYE_SIZE: f32 = 16.0;
+const EYE_RIGHT_GAP: f32 = 6.0;
+
+/// Where a row's CONTENT column starts, from the row's left edge: the
+/// regular rows' thumbnail box and the canvas-size pseudo-row's text
+/// share it — the pseudo-row has no eye and no thumbnail, but its text
+/// starts at the same x as the previews above it so the column reads
+/// aligned (owner request 2026-12-16).
+const THUMB_LEFT_INSET: f32 = EYE_LEFT_MARGIN + EYE_SIZE + EYE_RIGHT_GAP;
 
 /// The thumbnail box: 4rem wide × 3rem tall (the §3.11 rem convention —
 /// 1rem = the 16 pt default body text size, so 64 × 48 pt). A picture of
@@ -162,6 +191,10 @@ struct LayerRequest {
     rename_start: Option<usize>,
     rename_commit: Option<(usize, String)>,
     rename_cancel: bool,
+    /// The canvas-size pseudo-row asked for the SAME "Resize Canvas"
+    /// dialog the Canvas menu opens (owner request 2026-12-16): its
+    /// double-click and its one-item context menu both set this.
+    resize_canvas: bool,
     /// The drag session ended (a pointer button came up).
     drag_end: bool,
 }
@@ -333,6 +366,16 @@ impl App {
                                 &mut rects,
                             );
                         }
+                        // The canvas-size pseudo-row (owner request
+                        // 2026-12-16): the list's LAST row, below the
+                        // bottom layer — the canvas itself, not a layer.
+                        // Its rect never joins [`App::layer_row_rects`]:
+                        // the drag-reorder machinery maps rows onto stack
+                        // indices by uniform [`ROW_HEIGHT`] pitch, and the
+                        // pseudo-row is not a stack member (unmovable by
+                        // construction — no drag target, no menu move, no
+                        // reorder line ever lands inside it).
+                        self.canvas_size_row(ui, row_w, &mut request);
                         // The drag's insertion indicator (owner request
                         // 2026-12-14): paint-only, no layout height — the
                         // rows never shift for it (no jitter).
