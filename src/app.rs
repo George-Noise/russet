@@ -139,6 +139,26 @@ const CANVAS_TEXTURE_SMOOTH: egui::TextureOptions = egui::TextureOptions {
     mipmap_mode: Some(egui::TextureFilter::Linear),
 };
 
+/// The zoom % label's font size — `draw_canvas` paints the label with this
+/// in the canvas panel's bottom-right corner. The Layers window's first-open
+/// lift derives from the label's PAINTED galley rect
+/// ([`App::zoom_label_rect`]), so the label's geometry lives in named
+/// constants shared with `app::placement` instead of two call sites
+/// guessing at each other.
+const ZOOM_LABEL_FONT_SIZE: f32 = 12.0;
+/// The zoom % label's inset from the panel's bottom-right corner, RIGHT
+/// side. `ZOOM_LABEL_INSET_BOTTOM` below is the load-bearing half: it is
+/// also the breathing room the Layers window's first-open lift keeps ABOVE
+/// the label (owner request 2026-12-16).
+const ZOOM_LABEL_INSET_RIGHT: f32 = 8.0;
+/// The zoom % label's inset from the panel's bottom-right corner, BOTTOM
+/// side: the label's galley bottom sits this far above the panel edge, and
+/// the Layers window's first-open bottom edge keeps the SAME distance to
+/// the label's galley top ([`app::placement::layers_first_open_lift`]) —
+/// the label gets the same breathing room above (to the window) as below
+/// (to the screen edge; owner request 2026-12-16).
+const ZOOM_LABEL_INSET_BOTTOM: f32 = 6.0;
+
 const MIN_ZOOM: f32 = 0.1;
 const MAX_ZOOM: f32 = 8.0;
 const ZOOM_STEP_FACTOR: f32 = 1.12;
@@ -398,6 +418,16 @@ pub struct App {
     /// `ctx.content_rect()` of the previous frame; a change means the main
     /// window was resized and floating windows must be re-proportioned.
     last_content_rect: Option<Rect>,
+    /// The zoom % label's galley rect AS PAINTED THIS FRAME (`draw_canvas`
+    /// runs before the windows render, so the same-frame rect is already
+    /// stored when `layers_window` builds its first-open `default_pos`):
+    /// the Layers window's first-open lift reads it so the label keeps the
+    /// same breathing room above (to the window) as below (to the panel
+    /// edge; owner request 2026-12-16 — see
+    /// `placement::layers_first_open_lift`). `None` only before the
+    /// canvas's first painted frame (the lift falls back to its former
+    /// static value then).
+    zoom_label_rect: Option<Rect>,
     #[cfg(not(target_arch = "wasm32"))]
     current_path: Option<PathBuf>,
     /// The ONE in-flight file task (F21, owner pick of variant A
@@ -636,7 +666,9 @@ impl App {
             // free 40/60 ratio; Palette — 0.5rem from LEFT and BOTTOM
             // (§3.3); Tool Log — bottom edge FLUSH (gap 0), horizontal
             // stays centered (free); Layers — 0.5rem from the RIGHT edge,
-            // 2.25rem above the bottom edge (the zoom % label).
+            // the zoom-label-derived lift above the bottom edge (the
+            // label's breathing room stays symmetric — owner request
+            // 2026-12-16).
             tools_placement: WindowPlacement::first_open_at_ratio(TOOLS_FIRST_OPEN_RATIO)
                 .with_first_open_anchors(WindowAnchor {
                     x: AxisAnchor::Min,
@@ -664,6 +696,7 @@ impl App {
             action_log: ActionLog::new(),
             last_panel_rect: ctx.content_rect(),
             last_content_rect: None,
+            zoom_label_rect: None,
             #[cfg(not(target_arch = "wasm32"))]
             current_path: None,
             save_dir: None,
@@ -1063,14 +1096,18 @@ impl App {
         self.draw_selection_overlay(&painter, rect);
         self.draw_move_overlay(rect);
 
+        // The zoom % label (owner request 2026-11-10): its painted galley
+        // rect is stored for the Layers window's first-open lift (owner
+        // request 2026-12-16 — the label's breathing room above, to the
+        // window, must equal its inset below, to the panel edge).
         let zoom_label = format!("{}%", (self.zoom * 100.0).round() as i32);
-        painter.text(
-            panel_rect.right_bottom() - egui::vec2(8.0, 6.0),
+        self.zoom_label_rect = Some(painter.text(
+            panel_rect.right_bottom() - egui::vec2(ZOOM_LABEL_INSET_RIGHT, ZOOM_LABEL_INSET_BOTTOM),
             egui::Align2::RIGHT_BOTTOM,
             zoom_label,
-            egui::FontId::proportional(12.0),
+            egui::FontId::proportional(ZOOM_LABEL_FONT_SIZE),
             Color32::from_gray(140),
-        );
+        ));
 
         if response.hovered() {
             let tool = self.tools.tool;

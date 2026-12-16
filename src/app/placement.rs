@@ -23,11 +23,14 @@ const REM: f32 = 16.0;
 /// afterwards the §3.11 placement logic treats the offset as a dropped gap.
 pub(super) const FIRST_OPEN_GAP: f32 = 0.5 * REM;
 
-/// 1.75rem — the extra first-open LIFT of the "Layers" window above the
-/// usual [`FIRST_OPEN_GAP`]: its bottom edge sits 0.5rem + 1.75rem = 2.25rem
-/// above the main window's bottom edge so the zoom % label in the canvas's
-/// bottom-right corner stays readable (owner request 2026-11-10).
-pub(super) const LAYERS_FIRST_OPEN_LIFT: f32 = 1.75 * REM;
+/// 1.75rem — the FORMER static first-open LIFT of the "Layers" window
+/// (owner request 2026-11-10): its bottom edge sat 0.5rem + 1.75rem above
+/// the main window's bottom edge so the zoom % label in the canvas's
+/// bottom-right corner stayed readable. Since the owner request 2026-12-16
+/// the lift is DERIVED from the label's painted galley rect
+/// ([`layers_first_open_lift`]); this static value survives only as the
+/// fallback for a frame where the canvas has not painted the label yet.
+pub(super) const LAYERS_FIRST_OPEN_LIFT_FALLBACK: f32 = 1.75 * REM;
 
 /// The FIRST-OPEN edge gap for the current viewport (owner request
 /// 2026-11-25): the usual 0.5rem, but FLUSH 0 on a smartphone web
@@ -39,16 +42,38 @@ pub(super) fn first_open_gap(smartphone: bool) -> f32 {
     if smartphone { 0.0 } else { FIRST_OPEN_GAP }
 }
 
-/// The "Layers" window's first-open LIFT above the bottom edge for the
-/// current viewport: the usual 1.75rem (keeping the zoom % label clear),
-/// FLUSH 0 on a smartphone — the same smartphone rule as
-/// [`first_open_gap`]; with both at 0 the window hugs the bottom edge.
-pub(super) fn layers_first_open_lift(smartphone: bool) -> f32 {
+/// The "Layers" window's first-open LIFT above the bottom edge (owner
+/// request 2026-12-16, amending the 2026-11-10 static lift): the gap
+/// between the window's bottom edge and the zoom % label's TOP edge equals
+/// the label's own inset from the bottom edge
+/// ([`super::ZOOM_LABEL_INSET_BOTTOM`]) — the label keeps the same
+/// breathing room above (to the window) as below (to the screen edge).
+/// The relation is measured from the label's ACTUAL painted galley rect
+/// ([`super::App::zoom_label_rect`]; the canvas paints before the windows,
+/// so the same-frame rect is in), which keeps it true through any font or
+/// font-size change. `content` is the main window's content rect,
+/// `zoom_label` that painted galley rect — `None` (canvas not drawn yet,
+/// unreachable in the current frame order) falls back to the former static
+/// [`LAYERS_FIRST_OPEN_LIFT_FALLBACK`]. FLUSH 0 on a smartphone — the same
+/// smartphone rule as [`first_open_gap`]; with both at 0 the window hugs
+/// the bottom edge.
+pub(super) fn layers_first_open_lift(
+    smartphone: bool,
+    content: Rect,
+    zoom_label: Option<Rect>,
+) -> f32 {
     if smartphone {
-        0.0
-    } else {
-        LAYERS_FIRST_OPEN_LIFT
+        return 0.0;
     }
+    let Some(zoom_label) = zoom_label else {
+        return LAYERS_FIRST_OPEN_LIFT_FALLBACK;
+    };
+    // The window's bottom edge = content.bottom − FIRST_OPEN_GAP − lift;
+    // the desired bottom edge sits ZOOM_LABEL_INSET_BOTTOM above the
+    // label's galley top (its top edge rides exactly one bottom inset
+    // above the panel edge by construction). Solving the first equation
+    // against the second gives the lift:
+    content.bottom() - (zoom_label.top() - super::ZOOM_LABEL_INSET_BOTTOM) - FIRST_OPEN_GAP
 }
 
 /// Floating-window magnetism (§3.11): when a window is DROPPED with an

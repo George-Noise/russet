@@ -20,10 +20,10 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
-| 2026-12-16 | the tool-log round's gates-lane warm-up, part 1 (cold `cargo clippy --profile gates --all-targets -- -D warnings` on a recycled sandbox — rustup + the pinned 1.99.1 reinstalled just before) | **1m 36s** | observed from the background log ≈ |
-| 2026-12-16 | the tool-log round's gates-lane warm-up, part 2 (cold `cargo test --profile gates --no-run` right after — the crate recompiled, the test binaries linked) | **1m 41s** | observed from the background log ≈ |
-| 2026-12-16 | the favicon round's `cargo check --target wasm32-unknown-unknown` — the wasm32 triple's FIRST compile in that sandbox (its dep lane built from zero) | **1m 11s** | `time` print |
-| 2026-12-16 | the favicon round's gates lane, cold `cargo clippy --profile gates --all-targets -- -D warnings` | **2m 33s** | `time` print |
+| 2026-12-16 | the zoom-label round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test 524 default / 537 mcp, 1 ignored) — the gates lane COLD on a RECYCLED sandbox (no `target/`, rustup + the pinned 1.99.1 reinstalled just before) | **1m 44s** (verify.sh print: 104 s) | verify.sh print |
+| 2026-12-16 | the zoom-label round's cold `cargo build` (the dev binary for the Xvfb pixel probe; the dev lane already checked) | **1m 38s** | `time` print |
+| 2026-12-16 | the zoom-label round's cold `cargo check` (the dev lane's dependency graph + the crate, from zero `target/`) | **2m 17s** | `time` print |
+| 2026-12-16 | the zoom-label round's environment restore on a RECYCLED sandbox — rustup + the pinned 1.99.1 + the wasm32 target + clippy/rustfmt (no cargo existed at session start) | **≈4 m** | observed from the install log's timestamps ≈ |
 | 2026-12-16 | the favicon round's `trunk build` (the dev web lane; first trunk run in that sandbox — trunk 0.22.1 compiled from source ~14 min unmeasured, then wasm-bindgen 0.2.130 fetched on first use) | **1m 00s** | `time` print |
 
 ## Hot

@@ -10,10 +10,11 @@
 //! the fix relies on.
 
 use super::common::{assert_close, rect};
+use crate::app::ZOOM_LABEL_INSET_BOTTOM;
 use crate::app::placement::{
-    AxisAnchor, FIRST_OPEN_GAP, LAYERS_FIRST_OPEN_LIFT, WINDOW_SNAP_DISTANCE, WindowAnchor,
-    first_open_gap, first_open_ratio_pos, layers_first_open_lift, reposition_window_pos,
-    window_anchor,
+    AxisAnchor, FIRST_OPEN_GAP, LAYERS_FIRST_OPEN_LIFT_FALLBACK, WINDOW_SNAP_DISTANCE,
+    WindowAnchor, first_open_gap, first_open_ratio_pos, layers_first_open_lift,
+    reposition_window_pos, window_anchor,
 };
 use eframe::egui::pos2;
 
@@ -22,11 +23,45 @@ fn smartphone_viewports_go_flush_zero_on_first_open() {
     // Owner request 2026-11-25 (SPEC §3.11's smartphone rule): every
     // floating window's first-open edge gap is FLUSH 0 on a phone-sized
     // web viewport, and the Layers window's zoom-label lift folds to 0
-    // with it; the desktop gaps keep their 0.5rem / 2.25rem values.
+    // with it. On the desktop the lift derives from the label's painted
+    // galley rect (owner request 2026-12-16); a frame without one (canvas
+    // not drawn yet) falls back to the former static 1.75rem lift.
+    let content = rect(0.0, 0.0, 1200.0, 800.0);
+    let label = rect(1160.0, 782.0, 32.0, 12.0);
     assert_eq!(first_open_gap(false), FIRST_OPEN_GAP);
     assert_eq!(first_open_gap(true), 0.0);
-    assert_eq!(layers_first_open_lift(false), LAYERS_FIRST_OPEN_LIFT);
-    assert_eq!(layers_first_open_lift(true), 0.0);
+    assert_eq!(layers_first_open_lift(true, content, None), 0.0);
+    assert_eq!(layers_first_open_lift(true, content, Some(label)), 0.0);
+    assert_eq!(
+        layers_first_open_lift(false, content, None),
+        LAYERS_FIRST_OPEN_LIFT_FALLBACK
+    );
+}
+
+#[test]
+fn the_layers_first_open_gap_above_the_zoom_label_equals_its_inset_below() {
+    // Owner request 2026-12-16: the distance from the zoom % label's TOP
+    // edge UP to the Layers window's bottom edge must equal the label's
+    // own distance DOWN to the panel's bottom edge — the same breathing
+    // room on both sides, whatever height the label's font renders at.
+    let content = rect(0.0, 0.0, 1200.0, 800.0);
+    for label_height in [12.0, 13.5, 16.0] {
+        // The label as `draw_canvas` paints it: RIGHT_BOTTOM-anchored at
+        // the panel's bottom-right corner inset by (8, 6) — the panel's
+        // bottom edge IS the content's bottom edge (CentralPanel::no_frame
+        // fills everything below the menu bar).
+        let label = rect(
+            1200.0 - 8.0 - 32.0,
+            800.0 - ZOOM_LABEL_INSET_BOTTOM - label_height,
+            32.0,
+            label_height,
+        );
+        assert_close(800.0 - label.bottom(), ZOOM_LABEL_INSET_BOTTOM);
+
+        let lift = layers_first_open_lift(false, content, Some(label));
+        let window_bottom = 800.0 - FIRST_OPEN_GAP - lift;
+        assert_close(label.top() - window_bottom, ZOOM_LABEL_INSET_BOTTOM);
+    }
 }
 
 #[test]
@@ -60,18 +95,23 @@ fn first_open_ratio_splits_the_free_vertical_space() {
 
 #[test]
 fn first_open_anchors_keep_first_open_gaps_through_resize() {
-    // Layers window first open: 0.5rem from the right edge, 2.25rem above
-    // the bottom edge — content 1200×800, window 240×300.
+    // Layers window first open: 0.5rem from the right edge, the
+    // zoom-label-derived lift above the bottom edge (owner request
+    // 2026-12-16) — content 1200×800, window 240×300. The sample 28-pt
+    // bottom gap is the first-open value with the default fonts (0.5rem
+    // + the label-derived lift; see `layers_first_open_lift`).
     let prev_area = rect(0.0, 0.0, 1200.0, 800.0);
-    let first_open = rect(1200.0 - 8.0 - 240.0, 800.0 - 36.0 - 300.0, 240.0, 300.0);
-    // Raw drop-style detection (what a drag-end would compute) does NOT
-    // cover this position: the 36 pt bottom gap is outside the 2rem snap
-    // zone. The first-open anchors are explicit, not re-detected.
+    let first_open = rect(1200.0 - 8.0 - 240.0, 800.0 - 28.0 - 300.0, 240.0, 300.0);
+    // A drag-end HERE would detect the same anchors (the 28-pt gap is
+    // INSIDE the 2rem snap zone — the 2026-11-17 drift bug needed the
+    // former 36-pt gap to show): the explicit first-open anchors are what
+    // guarantee the anchoring from the very first frame, never a
+    // re-detection.
     assert_eq!(
         window_anchor(first_open, prev_area, WINDOW_SNAP_DISTANCE),
         WindowAnchor {
             x: AxisAnchor::Max,
-            y: AxisAnchor::None,
+            y: AxisAnchor::Max,
         }
     );
     // With the explicit first-open anchors the gaps survive grow and shrink.
@@ -81,11 +121,11 @@ fn first_open_anchors_keep_first_open_gaps_through_resize() {
     };
     let grown = reposition_window_pos(first_open, prev_area, rect(0.0, 0.0, 1300.0, 850.0), anchor);
     assert_close(grown.x + 240.0, 1300.0 - 8.0); // right gap 8 kept
-    assert_close(grown.y + 300.0, 850.0 - 36.0); // bottom gap 36 kept
+    assert_close(grown.y + 300.0, 850.0 - 28.0); // bottom gap 28 kept
     let shrunk =
         reposition_window_pos(first_open, prev_area, rect(0.0, 0.0, 1000.0, 700.0), anchor);
     assert_close(shrunk.x + 240.0, 1000.0 - 8.0);
-    assert_close(shrunk.y + 300.0, 700.0 - 36.0);
+    assert_close(shrunk.y + 300.0, 700.0 - 28.0);
 }
 
 #[test]
@@ -95,7 +135,7 @@ fn without_first_open_anchors_the_gaps_drift_with_the_free_space() {
     // the free space — the window visibly slides off its magnet boundaries
     // on the first resize, which is exactly what the owner reported.
     let prev_area = rect(0.0, 0.0, 1200.0, 800.0);
-    let first_open = rect(1200.0 - 8.0 - 240.0, 800.0 - 36.0 - 300.0, 240.0, 300.0);
+    let first_open = rect(1200.0 - 8.0 - 240.0, 800.0 - 28.0 - 300.0, 240.0, 300.0);
     let grown = reposition_window_pos(
         first_open,
         prev_area,
@@ -104,8 +144,8 @@ fn without_first_open_anchors_the_gaps_drift_with_the_free_space() {
     );
     // Right gap 8 → 8 × (1300−240)/(1200−240): drifted off the edge.
     assert_close(grown.x + 240.0, 1300.0 - 8.0 * (1060.0 / 960.0));
-    // Bottom gap 36 → 36 × (850−300)/(800−300): drifted too.
-    assert_close(grown.y + 300.0, 850.0 - 36.0 * (550.0 / 500.0));
+    // Bottom gap 28 → 28 × (850−300)/(800−300): drifted too.
+    assert_close(grown.y + 300.0, 850.0 - 28.0 * (550.0 / 500.0));
 }
 
 #[test]

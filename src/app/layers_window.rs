@@ -216,12 +216,15 @@ impl App {
         }
         let mut open = true;
         let content = ctx.content_rect();
-        // First open: 0.5rem from the right edge; the bottom edge sits
-        // 0.5rem + 1.75rem above the window's bottom edge so it never
-        // covers the zoom % label painted in the canvas's bottom-right
-        // corner (owner request 2026-11-10). Afterwards the same §3.11
-        // magnetism and resize repositioning as Tools/Palette (owner
-        // request 2026-11-11).
+        // First open: 0.5rem from the right edge; the bottom edge keeps the
+        // zoom % label's breathing room SYMMETRIC — the gap between the
+        // window and the label's top edge equals the label's own inset from
+        // the panel's bottom edge (owner request 2026-12-16, amending the
+        // static 0.5rem + 1.75rem lift of 2026-11-10; the lift reads the
+        // label's painted galley rect — the canvas painted it earlier THIS
+        // frame, see `draw_canvas`). Afterwards the same §3.11 magnetism
+        // and resize repositioning as Tools/Palette (owner request
+        // 2026-11-11).
         let count = self.layers.count();
         let active = self.layers.active_layer();
         // Display snapshot (name, visible) — the closure only mutates the
@@ -239,8 +242,8 @@ impl App {
         self.layer_thumbs.resize(count, None);
         // The smartphone compact rule (owner request 2026-11-25, SPEC
         // §3.11): the first-open gaps go FLUSH 0 on a phone web session —
-        // the window hugs the right and bottom edges (the 1.75rem
-        // zoom-label lift folds to 0 with the gap); since 2026-11-26 keyed
+        // the window hugs the right and bottom edges (the zoom-label lift
+        // folds to 0 with the gap); since 2026-11-26 keyed
         // on the FROZEN startup latch (a rotation never re-decides it).
         let smartphone = self.smartphone_session();
         let shown = egui::Window::new("Layers")
@@ -249,7 +252,9 @@ impl App {
             .pivot(egui::Align2::RIGHT_BOTTOM)
             .default_pos(egui::pos2(
                 content.right() - first_open_gap(smartphone),
-                content.bottom() - first_open_gap(smartphone) - layers_first_open_lift(smartphone),
+                content.bottom()
+                    - first_open_gap(smartphone)
+                    - layers_first_open_lift(smartphone, content, self.zoom_label_rect),
             ))
             .default_width(LAYERS_DEFAULT_WIDTH)
             // Height only (owner request 2026-12-15: "resize по высоте") —

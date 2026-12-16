@@ -1,5 +1,44 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-16 — `Fix:` the web build explains a missing WebGL instead of reporting a crash
+
+- **What:** the owner's screenshot pair (webgl disabled in the browser): the page showed the old
+  "The app has crashed. See the developer console for details." while the console carried eframe
+  0.37's glow-painter failure `JsValue("WebGL isn't supported")` (webgl2 AND webgl1 refused →
+  `web_painter_glow.rs::init_glow_context_from_canvas`) plus the `src/main.rs` panic — a
+  USER-FIXABLE environment problem reported as an app bug. The wasm entry now runs a pre-flight
+  probe (`webgl_available`) BEFORE `WebRunner::start`: a DETACHED canvas (`createElement`, thrown
+  away — never `#russet_canvas`, so eframe's context ownership is untouched) asks for
+  `webgl2`/`webgl` in eframe's default `BestFirst` order; NO context → the startup stops cleanly:
+  the page's loading text gets the soft explainer (owner's wording request — cause, the likely
+  "disabled in the browser settings", the fix): "This app can't run without WebGL, but your browser
+  doesn't provide it — most likely WebGL is disabled in the browser settings. Please enable WebGL
+  (or try another browser) and reload the page." — NO "crashed" wording, NO panic. A
+  `WebRunner::start` error that still mentions WebGL (the probe passed but eframe's context failed:
+  GPU blocklist, immediate loss) gets the SAME explainer, no panic; every OTHER failure keeps the
+  pre-2026-12-16 crash note + the panic (`start_failure_message` / `start_failure_is_missing_webgl`
+  classify the JsValue Debug text by a case-insensitive "webgl" substring — genuine bugs keep their
+  console details). `#loading_text` gained wrapping CSS (`max-width: min(80vw, 36em)`, centered,
+  1.5 line-height) — the explainer is multi-line, the old short texts render unchanged.
+- **Files:** src/main.rs (the probe + the two constants + the classifier + the reworked wasm
+  entry; the pure helpers compile on native test lanes under `cfg(any(wasm32, test))`),
+  web/index.html (the loading-text CSS), src/tests.rs (+3 tests: the EXACT
+  `JsValue("WebGL isn't supported")` shape classifies to the explainer; other failures keep the
+  PINNED crash note; the explainer must name WebGL, admit "disabled" and say "reload"), Cargo.toml
+  (+ the `HtmlCanvasElement` web-sys feature gate — zero new crates, the type already rode
+  eframe's feature set), SPEC.md §3.10 (the gate documented), TIMING.md (5 cold rows),
+  PROGRESS.md (this entry + the snapshot row + the stamp), DEBTS-verification.md (V120 born).
+- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
+  fill-bench), `cargo test --profile gates` 522 default / 535 mcp (1 ignored) — verify.sh 212 s;
+  `cargo check --target wasm32-unknown-unknown` green; `trunk build` (dev web lane) green.
+  END-TO-END in headless Chromium 143 (agent-browser over CDP, dist served locally): with
+  `--disable-webgl --disable-webgl2` the page shows EXACTLY the explainer and the console carries
+  ONE probe info line — no panic, no crash text, no `unreachable`; with WebGL enabled the app
+  STARTS (loading text removed, eframe's canvas focus installed).
+- **Owner-checks:** none born beyond V120 (the real-browser pass: the explainer with WebGL
+  disabled, the unchanged normal start with it enabled, the message wrap on a narrow viewport).
+- **Commit title:** `Fix: the web build explains a missing WebGL instead of reporting a crash — a pre-flight probe stops the startup with a soft explainer (no panic); genuine bugs keep the crash note`
+
 ### 2026-12-15 — `Fix:` the generated icons compress properly — a per-size PNG encoder search replaces tiny-skia's near-uncompressed Fast lane
 
 - **What:** the owner's "the .png/.ico out of the SVG are almost uncompressed" report, diagnosed

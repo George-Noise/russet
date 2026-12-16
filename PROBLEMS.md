@@ -1,3 +1,10 @@
+### 2026-12-16 — recycled sandbox wiped the toolchain + the GUI lane before the zoom-label round
+
+- Expected: unpack the delivered .zip, run the baseline, start editing within minutes.
+- Actual: the recycle kept the files but dropped the environment — no rustup/cargo at all, /tmp/xkbfix gone (SANDBOX.md's GUI recipe needs a re-download), xdotool absent. The rustup + 1.99.1 + wasm32 target + clippy/rustfmt restore took ≈4 m before the first cold `cargo check` (2m17s) could even start; the xkbfix .deb block another ~1 m.
+- Cost: ~5-6 minutes of pure environment work before any task code ran, plus the gates lane from zero (verify.sh 104 s cold vs the 27-46 s hot runs of the two previous rounds).
+- What could improve: none, one-off — the cold cost is the accepted one (the warm-target store is retired by owner decision 2026-11-17), and the SANDBOX.md recipe worked first-try verbatim.
+
 ### 2026-12-15 — the icon-compression round: capturing test counts after the gate pays a full rebuild
 
 - What happened (expected vs actual): after verify.sh finished green, I re-ran `cargo test

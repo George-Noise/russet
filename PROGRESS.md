@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| UX: the Layers window's first-open position drops to the zoom % label's breathing room — the gap above the label equals its inset below (owner request 2026-12-16) | done — full gate green (524 default / 537 mcp, +1 test); the Xvfb pixel probe green (9 px below the label vs 10 px above) | The static 36-pt bottom gap (0.5rem + 1.75rem, owner request 2026-11-10) becomes LABEL-DERIVED: `layers_first_open_lift` reads the label's painted galley rect (`App::zoom_label_rect` — `draw_canvas` stores it before the windows render) and pins the window's bottom edge exactly one `ZOOM_LABEL_INSET_BOTTOM` (6 pt) above the label's top edge — symmetric breathing room, font-change-proof; the static 1.75rem stays as the None-fallback; the label's font/insets became shared constants (the two literal call sites could drift before). First-open bottom gap 36 → 28 pt; the smartphone flush-0 rule and every §3.11 mechanic untouched. SPEC §3.11 "First-open positions" paragraph; V123 born |
 | UX: the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever (owner request 2026-12-16) | done — full gate green (523 default / 536 mcp, +1 test) | `history_window_open` flips to FALSE in `App::build` — every platform and viewport, the former smartphone-only compact rule made global; the phone branch of `latch_smartphone_session` is GONE (redundant) while the latch itself stays — the frozen verdict still drives the compact first-open flush-0 gaps (SPEC §3.11); View ▸ Tool Log stays live (the user's only lever), the window's ✕ closes it back, and the ActionLog keeps recording every row underneath while the window is closed. +1 headless test (a fresh app starts with ONLY the Tool Log closed, the log records a theme row while closed, the View toggle re-opens it); the smartphone-latch test updated for the new semantics. SPEC §3.1 View row + §3.6 log bullet + §3.11 smartphone paragraph; V122 born |
 | Build: the release web build minifies the favicon in place — a trunk post_build hook runs the self-rooted scripts/svgmin helper (owner request 2026-12-16) | done — full gate green (522 default / 535 mcp, the root crate untouched); the helper's 10 tests green; both trunk lanes verified | The staged favicon is rewritten as a ONE-LINE usvg document (the SAME usvg 0.45 line build.rs rides through resvg; coordinates/transform precision 9 = the FIRST precision re-rendering the frozen icon PIXEL-EXACT at 512/256/128/64/32/16 px — precision 8 already drifts ±1/255, lower drifts visibly): 21740 → 10109 bytes (−53.5 %); the Inkscape editor baggage (sodipodi/inkscape/namedview, the display:none layer, unreferenced defs/ids) drops, masks/gradients/groups stay; the file renames to its own sha384 content hash (icon-9025726d34037fd5.svg in the measured build) and the staged index.html's href + sha384 integrity are recomputed (the old file removed; the page's comment — which itself mentions the tag pattern — untouched, the patcher keys on the exact href). RELEASE-ONLY by the helper's TRUNK_PROFILE gate: the dev trunk build verified byte-identical (21740 B, original hash name, silent no-op hook) — the intermediate dev unlock the owner offered was never needed. Deps ADDED sha2 0.10 + base64 0.22 (digest recompute only, the helper's OWN lock — the main crate's manifests untouched, no flake change); svgo/svg-hush NOT added — the zero-new-crate round-trip already lands pixel-exact. SPEC §1 row + §8; V121 born |
 | Fix: the web build explains a missing WebGL instead of reporting a crash — a pre-flight probe stops the startup with the soft explainer (owner report 2026-12-16) | done — full gate green (522 default / 535 mcp, +3 tests); wasm check + trunk dev build green; the headless-Chromium pass green (both paths) | eframe 0.37's glow painter fails WebGL-less browsers as `JsValue("WebGL isn't supported")` and the old entry reported it as a CRASH ("The app has crashed…") + panic. Now: the wasm entry probes a DETACHED canvas for webgl2/webgl (eframe's default BestFirst order) BEFORE `WebRunner::start`; no context → the page's loading text gets the SOFT explainer (cause + "most likely disabled" + enable/reload), a clean stop, no panic; a start error that still mentions WebGL (GPU blocklist etc.) gets the SAME explainer, no panic; every OTHER failure keeps the crash note + panic. `#loading_text` gained wrapping CSS. `HtmlCanvasElement` web-sys feature gate added (zero new crates); SPEC §3.10 row; V120 born |
@@ -65,7 +66,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 523 green (± `--features mcp` → 536; 1 ignored) — 2026-12-16, the tool-log-hidden round. No web-facing change — no wasm/trunk run this round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 524 green (± `--features mcp` → 537; 1 ignored) — 2026-12-16, the zoom-label-lift round. No web-facing change — no wasm/trunk run this round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -74,10 +75,40 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted SIX times 2026-12-15..16:
+## older entries live in PROGRESS-archive.md (compacted SEVEN times 2026-12-15..16:
 ## the four pre-2026-12-14 entries, the two 2026-12-14/15 Layers entries, the Layers
 ## follow-up entry, then the six-biggest-files split entry, the second-split entry,
-## and the png-compression entry; the sixth moved the icons-compress entry).
+## the png-compression entry, and the WebGL-explainer entry; the seventh moved the
+## WebGL entry).
+
+### 2026-12-16 — `UX:` the Layers window's first-open lift derives from the zoom % label's painted rect — the label's breathing room is symmetric (owner request 2026-12-16)
+
+- **What:** the owner's request — lower the Layers window a bit so the distance from the zoom % label
+  to the screen edge ≈ the distance from the label's top edge to the window. The static 36-pt bottom
+  gap (0.5rem + 1.75rem, owner request 2026-11-10) becomes LABEL-DERIVED:
+  `placement::layers_first_open_lift` reads the label's painted galley rect (`App::zoom_label_rect`,
+  stored by `draw_canvas` — the canvas paints before the windows, so the same-frame rect is in) and
+  pins the window's bottom edge exactly one `ZOOM_LABEL_INSET_BOTTOM` (6 pt) above the label's TOP
+  edge — the breathing room is symmetric above/below and survives any font change; the static 1.75rem
+  stays as the None-fallback. The label's font size/insets became named constants shared by
+  `draw_canvas` and the lift (the two literal call sites could drift before). First-open bottom gap
+  36 → 28 pt with the default fonts; the smartphone flush-0 rule and every §3.11 mechanic untouched.
+- **Files:** src/app.rs (the ZOOM_LABEL_* constants, the `zoom_label_rect` field, the paint call),
+  src/app/placement.rs (the derived lift + the LAYERS_FIRST_OPEN_LIFT_FALLBACK rename),
+  src/app/layers_window.rs (the call + docs), src/app/placement/tests/first_open.rs (+1 test — the
+  above-gap == inset-below relation at three synthetic label heights; the flush-zero test extended;
+  the two anchor tests re-pinned to the 28-pt sample), SPEC.md (§3.11 "First-open positions" + the
+  smartphone wording), TIMING.md, PROGRESS.md (this entry + the snapshot row + the stamp),
+  DEBTS-verification.md (V123 born).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 104 s cold (rules + fmt + clippy default/mcp/
+  fill-bench + cargo test 524 default / 537 mcp, 1 ignored); the SANDBOX.md Xvfb lane + an AGENT-SIDE
+  pixel probe (a PIL measurement of the x11grab frame — NOT part of the repo) over the app's
+  1196×800 OS window: the label's glyph gap 9 px BELOW (to the panel edge) vs 10 px ABOVE (to the
+  window's bottom edge) — visually equal, the owner's ask.
+- **Owner-checks:** V123 born (Windows `cargo run`, FRESH launch: the Layers window opens with the
+  label's breathing room symmetric; a drag + a main-window resize still anchor and follow per §3.11).
+- **Commit title:** `UX: the Layers window's first-open lift derives from the zoom % label's painted rect — the label's breathing room is symmetric above/below (36 → 28 pt bottom gap)`
 
 ### 2026-12-16 — `UX:` the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever
 
@@ -132,41 +163,3 @@
   on his machine — the hook's cargo-run path under the flake lane).
 - **Commit title:** `Build: the release web build minifies the favicon — a trunk post_build hook runs the self-rooted scripts/svgmin helper (usvg round-trip, pixel-exact look, -53.5 %); dev builds stay byte-identical`
 
-### 2026-12-16 — `Fix:` the web build explains a missing WebGL instead of reporting a crash
-
-- **What:** the owner's screenshot pair (webgl disabled in the browser): the page showed the old
-  "The app has crashed. See the developer console for details." while the console carried eframe
-  0.37's glow-painter failure `JsValue("WebGL isn't supported")` (webgl2 AND webgl1 refused →
-  `web_painter_glow.rs::init_glow_context_from_canvas`) plus the `src/main.rs` panic — a
-  USER-FIXABLE environment problem reported as an app bug. The wasm entry now runs a pre-flight
-  probe (`webgl_available`) BEFORE `WebRunner::start`: a DETACHED canvas (`createElement`, thrown
-  away — never `#russet_canvas`, so eframe's context ownership is untouched) asks for
-  `webgl2`/`webgl` in eframe's default `BestFirst` order; NO context → the startup stops cleanly:
-  the page's loading text gets the soft explainer (owner's wording request — cause, the likely
-  "disabled in the browser settings", the fix): "This app can't run without WebGL, but your browser
-  doesn't provide it — most likely WebGL is disabled in the browser settings. Please enable WebGL
-  (or try another browser) and reload the page." — NO "crashed" wording, NO panic. A
-  `WebRunner::start` error that still mentions WebGL (the probe passed but eframe's context failed:
-  GPU blocklist, immediate loss) gets the SAME explainer, no panic; every OTHER failure keeps the
-  pre-2026-12-16 crash note + the panic (`start_failure_message` / `start_failure_is_missing_webgl`
-  classify the JsValue Debug text by a case-insensitive "webgl" substring — genuine bugs keep their
-  console details). `#loading_text` gained wrapping CSS (`max-width: min(80vw, 36em)`, centered,
-  1.5 line-height) — the explainer is multi-line, the old short texts render unchanged.
-- **Files:** src/main.rs (the probe + the two constants + the classifier + the reworked wasm
-  entry; the pure helpers compile on native test lanes under `cfg(any(wasm32, test))`),
-  web/index.html (the loading-text CSS), src/tests.rs (+3 tests: the EXACT
-  `JsValue("WebGL isn't supported")` shape classifies to the explainer; other failures keep the
-  PINNED crash note; the explainer must name WebGL, admit "disabled" and say "reload"), Cargo.toml
-  (+ the `HtmlCanvasElement` web-sys feature gate — zero new crates, the type already rode
-  eframe's feature set), SPEC.md §3.10 (the gate documented), TIMING.md (5 cold rows),
-  PROGRESS.md (this entry + the snapshot row + the stamp), DEBTS-verification.md (V120 born).
-- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
-  fill-bench), `cargo test --profile gates` 522 default / 535 mcp (1 ignored) — verify.sh 212 s;
-  `cargo check --target wasm32-unknown-unknown` green; `trunk build` (dev web lane) green.
-  END-TO-END in headless Chromium 143 (agent-browser over CDP, dist served locally): with
-  `--disable-webgl --disable-webgl2` the page shows EXACTLY the explainer and the console carries
-  ONE probe info line — no panic, no crash text, no `unreachable`; with WebGL enabled the app
-  STARTS (loading text removed, eframe's canvas focus installed).
-- **Owner-checks:** none born beyond V120 (the real-browser pass: the explainer with WebGL
-  disabled, the unchanged normal start with it enabled, the message wrap on a narrow viewport).
-- **Commit title:** `Fix: the web build explains a missing WebGL instead of reporting a crash — a pre-flight probe stops the startup with a soft explainer (no panic); genuine bugs keep the crash note`
