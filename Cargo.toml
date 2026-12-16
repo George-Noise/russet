@@ -112,9 +112,19 @@ web-sys = { version = "0.3", features = [
 # if the SVG ever gains one, re-enabling that feature is a dependency change
 # (the AGENTS.md approval flow). Build-time only (HOST graph): no runtime
 # code, no runtime libs.
+# Build-time icon PNG encoding (owner report 2026-12-15: the generated
+# .png/.ico were "almost uncompressed"): build.rs re-encodes every resvg
+# render through the `png` crate with a small deterministic search over the
+# filter/compression grid (see build.rs `encode_png`) — tiny-skia's own
+# encode_png rides png's Fast lane (fdeflate), which on the icon's gradients
+# left the files ~2.3x bigger than a proper encoding. `version = "0.17"`
+# unifies with tiny-skia's own png requirement, so the graph gains ZERO new
+# crates; build-time only (HOST graph), no runtime code, no runtime libs.
+# Approved by the owner in chat 2026-12-15 (the release build-dependency ask).
 [build-dependencies]
 winresource = { version = "0.1", default-features = false }
 resvg = { version = "0.45", default-features = false }
+png = "0.17"
 
 [features]
 # MCP server (owner request 2026-11-12, chat-approved): compiles the in-tree

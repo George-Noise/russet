@@ -20,11 +20,11 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-15 | this round's cold `cargo check` (fresh clone: rustup + the pinned 1.99.1 toolchain installed first, then the dev lane's deps from zero) | **1m 21s** | check print |
+| 2026-12-15 | this round's full gate on the fresh clone (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 519 default / 532 mcp, +1 compression test) — the gates lane COLD | verify.sh **228 s** | verify.sh print |
 | 2026-12-15 | the follow-up round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 518 default / 531 mcp, +7 hard-mesh/resize tests) — the lanes warm from this session's own builds/tests | verify.sh **46 s** | verify.sh print |
 | 2026-12-15 | the gates-lane cold `cargo build --profile gates` (a fresh clone: rustup + the pinned 1.99.1 toolchain installed first, then the whole dep graph from zero) | **3m 39s** | build print |
 | 2026-12-15 | the mcp feature lane's FIRST compile (a redundant ad-hoc `cargo test --features mcp` before the gate; killed at a 10-min timeout, its cache carried into the gate's own 19-s mcp test run) | **≥ 10 min** (killed) | observed ≈ |
-| 2026-12-15 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 511 default / 524 mcp, +15 corner-cutter/scroll/resize/F2 tests, 1 ignored) — the gates lane COLD on a fresh clone (rustup + the pinned toolchain fetched first; rustup-init itself ~9 min on the slow mirror) | verify.sh **44 s** (second run, all lanes warm from the first) | verify.sh print |
-| 2026-12-15 | this round's cold `cargo check --all-targets` (fresh clone, the dev lane's deps from zero; the 1.99.1 toolchain downloaded separately) | **1m 26s** | check print ≈ |
 
 ## Hot
 | 2026-12-11 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 485 default / 498 mcp, +18 layers-window tests, 1 ignored) — the gates lane warmed by the `--warm` warm-up | verify.sh **36 s** | verify.sh print |
@@ -42,6 +42,11 @@
   stay cached): a small change (a couple of files) costs ~20 s total; bigger
   change sets cost proportionally more (the magnet round: clippy 59 s, tests
   ≈ 3–4 min). ~10 s means cargo saw nothing new.
+- Capture the test counts from verify.sh's own output — do NOT re-run
+  `cargo test` ad-hoc after the gate: the clippy `--all-targets` stages
+  re-fingerprint the test targets, so an extra run pays a full codegen
+  rebuild (measured 2026-12-15: two count-capture attempts killed at 5 and
+  10 min; their cache made the NEXT gate run 27 s hot).
 - A COLD session (fresh sandbox, no `target/`) costs ~15–20 min of dep
   compilation before the first useful command; the store that used to skip it
   is retired (owner decision 2026-11-17) — a warm `target/` carried over from

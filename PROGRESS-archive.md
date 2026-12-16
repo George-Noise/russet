@@ -1,5 +1,43 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-15 — `Fix:` the Layers follow-up — no pixels past the miniature border, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, the edge autoscroll doubled
+
+- **What:** the owner's four-point follow-up (a Windows screenshot). (1) Stray pixels still
+  poked past the selected miniature's border — the ROOT CAUSE was the feathering: epaint
+  renders a 1 pt stroke as a triangular ridge (pixel-aligned on straight edges, ~50 % alpha
+  on the arc) and the PathShape cutters' fill fringe extends inward, leaving the band
+  partially covered — the white/checker content bled through both. The miniature's cutters
+  and border are now HARD-EDGED MESHES: `miniature_corner_cutters` returns a Mesh fan, the
+  new `miniature_border_ring` a concentric annulus strip, both sharing the `arc_points`
+  samples (no seam), the fitted rect snapped to physical pixels. (2) The height resize: the
+  builder's half-screen `max_height` cap is GONE (the screen is the only limit) and the
+  DRAGGED EDGE follows the pointer — egui's pivot re-anchor pinned the RIGHT_BOTTOM pivot
+  with a lagging size (bottom-edge drags grew the window upward, top-edge drags doubled the
+  delta); the `LayerHeightDrag` latch + `set_window_pivot_y` (placement.rs) pin the pivot
+  absolutely every drag frame — the pointer's previous-frame position while live (matching
+  egui's one-frame size lag, so the opposite edge stays still), the final position on the
+  release. (3) The re-expansion: the unbounded user-mode viewport let the ScrollArea eat the
+  toolbar's room and egui's `Resize` grew the window +32 pt/frame FOREVER; the user-mode
+  viewport now caps at the offered height MINUS the measured toolbar reserve
+  (`App::layer_toolbar_height`, `layers_scroll_max_height`). (4) The edge autoscroll:
+  240 → 480 pt/s.
+- **Files:** `src/app/layers_window.rs`, `src/app.rs` (2 App fields: `layer_toolbar_height`,
+  `layer_height_drag`), `src/app/placement.rs` (`set_window_pivot_y`),
+  `src/app/layers_window/tests/resize.rs` + `tests/resize/{edge_follow,viewport}.rs` (the
+  split per the 300-line test guard), `tests/miniature.rs` (the mesh/ring tests),
+  `docs/agents/egui-quirks.md` (3 new quirks: the 1-pt-stroke ridge, the pivot-vs-resize
+  drag, the unbounded-viewport runaway).
+- **Verified:** full gate green — fmt/clippy/`cargo test --profile gates` 518 default +
+  the mcp lane 531 (+7 tests); the Xvfb pixel probe green (the white miniature's TL corner:
+  every pixel pure blue/gray/white — the pre-fix bleed values 112–216 gone); the headless
+  drag simulations assert the edge-follow (bottom + top), the past-half-screen growth, the
+  shrink persistence over 10 quiet frames and the toolbar reserve.
+- **Owner-checks:** V117 born (the Windows click-through of this round); V116 marked
+  FAILED (this report). The file-size guard now flags `layers_window.rs` (1619 lines) and
+  `placement.rs` (511) — a split proposal rides the next natural Layers task, the owner
+  decides.
+- **Commit title:** `Fix: the Layers follow-up — no pixels past the miniature border, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, the edge autoscroll doubled`
+
 ### 2026-12-15 — `Fix:` the Layers round — the thumbnail's corner specks, the height resize, the drag cursors, the insertion-line pair, the edge autoscroll, F2 rename
 
 - **What:** the owner's six-point bug report. (1) The selected row's miniature

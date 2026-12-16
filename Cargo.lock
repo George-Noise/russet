@@ -2842,6 +2842,7 @@ dependencies = [
  "env_logger",
  "image",
  "log",
+ "png 0.17.16",
  "resvg",
  "rfd",
  "serde_json",

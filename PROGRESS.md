@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Fix: the generated icons compress properly — a per-size PNG encoder search replaces the near-uncompressed Fast lane (owner report 2026-12-15) | done — full gate green (519 default / 532 mcp) | tiny-skia's `encode_png` rode png's `Fast` lane (fdeflate): the icon's gradients encoded NEARLY UNCOMPRESSED (256 px = 18056 bytes vs 7955 achievable). build.rs now encodes through a deterministic per-size search: 6 filter modes × 2 deflate levels, smallest wins (winners None+Default 16–64 px, None+Best 128/256 px; miniz_oxide's levels are NOT size-monotonic — level 6 beat 8 AND 9 on the identical 256 px stream). Measured: the .ico ladder 33364 → 17529 bytes (−47.5 %), the window PNG −56 %, ~50 ms per icon build; the demultiplication verified BYTE-EXACT against the old encoder. `png` 0.17 joins [build-dependencies] unified with tiny-skia's own (zero new crates, owner-approved); SPEC §1 row; +1 test (the shipped bytes must beat a Fast+Sub re-encode of the same pixels) |
 | Refactor: the second split round — camera, input, app/selection + the touch_takeover_web tests come apart along their task seams (agent-context economy, pure code motion) | done — full gate green, test counts byte-identical (518 default / 531 mcp) | `app/camera.rs` 742 → parent + `pan`/`zoom`/`touch`; `app/input.rs` 918 → parent + `hotkeys`/`stroke`/`pick_fill`/`touch_takeover`; `app/selection.rs` 736 → parent + `gesture`/`move_drag`/`ops`/`overlay`; `camera/tests/touch_takeover_web.rs` 1197 → 6 topics + `common`. Every file of the round-1 next-round list is now under guard; `app.rs` doc paths repointed. V119 born. |
 | Refactor: the owner-approved split round — the six biggest over-guard files come apart along their task seams (agent-context economy, pure code motion) | done — full gate green, test counts byte-identical (518 default / 531 mcp) | `app/layers_window.rs` 1619 → parent + `row_paint`/`thumbnail`/`toolbar`/`viewport` (each maps to one Layers task type); `selection.rs` 1213 → parent(core+ants) + `region`/`flood`/`pixels`; `tools/shapes.rs` 1158 → parent(entries+scratches) + `open_stroke`/`outline`; `input/tests.rs` 932 → 6 topics + `common`; `selection/tests.rs` 807 → 5 topics + `common`; `preview/tests.rs` 715 → 6 topics. External `crate::selection::*` / `tools::shapes::*` paths preserved via re-exports — call sites untouched. Remaining over-guard files = the next-round proposal (camera 742, input 918, app/selection 736, touch_takeover_web tests 1197 lead it); history_tree.rs stays owner-deferred. V118 born. |
 | Fix: the Layers follow-up — the miniature border stops bleeding, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, faster edge autoscroll (owner report 2026-12-15) | done — full gate green + the Xvfb pixel probe green (the corner: pure blue/gray/white, zero blends) | The miniature's cutters + border are HARD-EDGED MESHES (`miniature_corner_cutters` → a Mesh fan, the new `miniature_border_ring` → a concentric annulus strip; shared `arc_points` samples, the fitted rect pixel-snapped) — the feathered shapes' ~50 %-alpha arc and inward fringe let the content bleed past the border (2 new egui quirks). The height drag: the ½-screen `max_height` cap GONE; the dragged edge follows the pointer via the `LayerHeightDrag` latch + `set_window_pivot_y` (egui's pivot re-anchor pinned the corner with a lagging size — the window "moved" instead; a new egui quirk). A shrunk window STAYS shrunk: the user-mode viewport caps at the offered height MINUS the measured toolbar reserve (`layer_toolbar_height`, `layers_scroll_max_height`) — the unbounded viewport grew the window +32 pt/frame forever (a new egui quirk). Edge autoscroll 240 → 480 pt/s. +7 tests (518 default / 531 mcp); tests/resize.rs split by topic; V117 born, V116 marked failed. |
@@ -61,7 +62,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 518 green (± `--features mcp` → 531; 1 ignored) — 2026-12-15, the second split round. The counts are byte-identical to the pre-split 518/531 for the SECOND time — pure code motion, no test added or lost. No web-facing change, so the wasm green stands from the favicon round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 519 green (± `--features mcp` → 532; 1 ignored) — 2026-12-15, the icon-compression round (the 518/531 baseline + the new compression test). No web-facing change, so the wasm green stands from the favicon round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -70,8 +71,44 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted twice 2026-12-15: first the
-## four pre-2026-12-14 entries moved, then the two 2026-12-14/15 Layers entries).
+## older entries live in PROGRESS-archive.md (compacted three times 2026-12-15: the
+## four pre-2026-12-14 entries, the two 2026-12-14/15 Layers entries, then the
+## Layers follow-up entry).
+
+### 2026-12-15 — `Fix:` the generated icons compress properly — a per-size PNG encoder search replaces tiny-skia's near-uncompressed Fast lane
+
+- **What:** the owner's "the .png/.ico out of the SVG are almost uncompressed" report, diagnosed
+  and fixed. ROOT CAUSE: `build.rs` encoded through `Pixmap::encode_png()`, which rides png's
+  `Fast` lane (fdeflate — encode speed over ratio): 18056 bytes for the 256 px PNG where a proper
+  encoding reaches 7955 (~2.3x). The owner's level question (max vs near-max) is a false
+  dichotomy on this stack: png exposes only Default(6)/Fast(1)/Best(9) — level 8 is
+  inexpressible — and flate2's miniz_oxide is NOT zlib, its levels are not size-monotonic (on
+  the identical 256 px filtered stream level 6 beat BOTH 8 and 9: 8849 < 8998 < 9089). The REAL
+  lever is the scanline filter: a per-size deterministic search over 6 filter modes (5 fixed +
+  the adaptive heuristic) × 2 deflate strengths keeps the smallest encoding. Winners on the
+  frozen icon: None+Default 16–64 px, None+Best 128/256 px — the adaptive heuristic lost EVERY
+  size. Measured: the .ico ladder 33364 → 17529 bytes (−47.5 %), the window PNG 18056 → 7955
+  (−56 %), the whole .ico 33482 → 17647; the search costs ~50 ms per full icon build and re-runs
+  only when the SVG / build.rs / the packer change. The demultiplication is BYTE-EXACT against
+  the old encoder (the old settings through the new path reproduce `encode_png()`'s bytes). The
+  macOS CI icns and the Windows exe resource shrink for free (same bytes). `png` 0.17 joins
+  [build-dependencies] — version-unified with tiny-skia's own png, ZERO new crates (the owner
+  pre-approved the release build-dependency in the same chat; SPEC §1 carries the row).
+- **Files:** build.rs (the encoder search + the doc), Cargo.toml (+ png, the comment),
+  Cargo.lock (the russet package's dep list only), SPEC.md §1 (the png row), src/tests.rs (+1
+  test: the shipped window PNG AND the .ico's 256 px entry must beat a Fast+Sub re-encode of
+  the same decoded pixels — the old pipeline's exact settings), TIMING.md (2 cold rows + the
+  count-capture lesson), PROGRESS.md (this entry + the snapshot row + the stamp).
+- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
+  fill-bench), `cargo test --profile gates` 519 default / 532 mcp (the 518/531 baseline + the
+  new compression test) — verify.sh 228 s cold / 27 s hot. The OUT_DIR artifacts byte-match the
+  throwaway benchmark: all seven .ico entries decode at their sizes, every PNG stream inflates
+  to w·(h·4+1) bytes, icon.png == the 256 px entry byte-identical. No web-facing change — no
+  wasm run.
+- **Owner-checks:** none born (the pixels are untouched — only the compression; the icons decode
+  identically). V106's next `nix build` covers the Cargo.lock change in kind (a build-dep edge,
+  no new packages → the vendor hash is expected to stay untouched).
+- **Commit title:** `Fix: the generated icons compress properly — a per-size PNG encoder search replaces tiny-skia's near-uncompressed Fast lane; png 0.17 as a build-dependency`
 
 ### 2026-12-15 — `Refactor:` the second split round — camera, input, app/selection + the touch_takeover_web test suite come apart along their task seams
 
@@ -130,42 +167,3 @@
   five 500–521 files (placement/preview/file_io/layers/tree paint) are recommended LEAVE —
   a split there adds indirection, not readability; `history_tree.rs` stays owner-deferred.
 - **Commit title:** `Refactor: split the six biggest over-guard files along their task seams — layers_window, selection, shapes + the three worst test suites; pure code motion`
-
-### 2026-12-15 — `Fix:` the Layers follow-up — no pixels past the miniature border, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, the edge autoscroll doubled
-
-- **What:** the owner's four-point follow-up (a Windows screenshot). (1) Stray pixels still
-  poked past the selected miniature's border — the ROOT CAUSE was the feathering: epaint
-  renders a 1 pt stroke as a triangular ridge (pixel-aligned on straight edges, ~50 % alpha
-  on the arc) and the PathShape cutters' fill fringe extends inward, leaving the band
-  partially covered — the white/checker content bled through both. The miniature's cutters
-  and border are now HARD-EDGED MESHES: `miniature_corner_cutters` returns a Mesh fan, the
-  new `miniature_border_ring` a concentric annulus strip, both sharing the `arc_points`
-  samples (no seam), the fitted rect snapped to physical pixels. (2) The height resize: the
-  builder's half-screen `max_height` cap is GONE (the screen is the only limit) and the
-  DRAGGED EDGE follows the pointer — egui's pivot re-anchor pinned the RIGHT_BOTTOM pivot
-  with a lagging size (bottom-edge drags grew the window upward, top-edge drags doubled the
-  delta); the `LayerHeightDrag` latch + `set_window_pivot_y` (placement.rs) pin the pivot
-  absolutely every drag frame — the pointer's previous-frame position while live (matching
-  egui's one-frame size lag, so the opposite edge stays still), the final position on the
-  release. (3) The re-expansion: the unbounded user-mode viewport let the ScrollArea eat the
-  toolbar's room and egui's `Resize` grew the window +32 pt/frame FOREVER; the user-mode
-  viewport now caps at the offered height MINUS the measured toolbar reserve
-  (`App::layer_toolbar_height`, `layers_scroll_max_height`). (4) The edge autoscroll:
-  240 → 480 pt/s.
-- **Files:** `src/app/layers_window.rs`, `src/app.rs` (2 App fields: `layer_toolbar_height`,
-  `layer_height_drag`), `src/app/placement.rs` (`set_window_pivot_y`),
-  `src/app/layers_window/tests/resize.rs` + `tests/resize/{edge_follow,viewport}.rs` (the
-  split per the 300-line test guard), `tests/miniature.rs` (the mesh/ring tests),
-  `docs/agents/egui-quirks.md` (3 new quirks: the 1-pt-stroke ridge, the pivot-vs-resize
-  drag, the unbounded-viewport runaway).
-- **Verified:** full gate green — fmt/clippy/`cargo test --profile gates` 518 default +
-  the mcp lane 531 (+7 tests); the Xvfb pixel probe green (the white miniature's TL corner:
-  every pixel pure blue/gray/white — the pre-fix bleed values 112–216 gone); the headless
-  drag simulations assert the edge-follow (bottom + top), the past-half-screen growth, the
-  shrink persistence over 10 quiet frames and the toolbar reserve.
-- **Owner-checks:** V117 born (the Windows click-through of this round); V116 marked
-  FAILED (this report). The file-size guard now flags `layers_window.rs` (1619 lines) and
-  `placement.rs` (511) — a split proposal rides the next natural Layers task, the owner
-  decides.
-- **Commit title:** `Fix: the Layers follow-up — no pixels past the miniature border, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, the edge autoscroll doubled`
-

@@ -1,3 +1,17 @@
+### 2026-12-15 — the icon-compression round: capturing test counts after the gate pays a full rebuild
+
+- What happened (expected vs actual): after verify.sh finished green, I re-ran `cargo test
+  --profile gates` ad-hoc to capture the exact counts for the PROGRESS entry — expected a hot
+  ~35 s run like inside the gate; actual: the clippy `--all-targets` stages had re-fingerprinted
+  the test targets, so the ad-hoc run paid a full codegen rebuild and was killed twice (5- and
+  10-min Bash timeouts, zero output captured).
+- How it showed up: two killed commands, the counts unknown until a full hot verify.sh rerun
+  (27 s) printed them in its own output.
+- What it cost: ~15 min of sandbox minutes + two wasted steps.
+- What could improve: recorded in TIMING.md "Reading the numbers" — capture the counts from
+  verify.sh's own printout, never re-run cargo test ad-hoc after a gate. Beyond that: none,
+  one-off.
+
 ### 2026-12-15 — this sandbox's umask 0002 broke deliver.sh's patched-base mode compare
 
 - Expected: `deliver.sh` passes its four compares; actual: "MODE MISMATCH patched-base <-> worktree (content matches, modes do not)" on the first run — the tree was green and mode-clean.

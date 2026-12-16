@@ -107,6 +107,80 @@ fn the_exe_resource_ico_carries_all_seven_sizes_as_png_entries() {
 }
 
 #[test]
+fn the_generated_icons_beat_the_old_fast_lane_encoder_on_the_same_pixels() {
+    // The owner's 2026-12-15 report: the generated .png/.ico were "almost
+    // uncompressed". The cause: tiny-skia's `encode_png` (the old encoder)
+    // rides png's `Fast` lane — fdeflate, encode speed over ratio — which on
+    // the icon's gradients writes ~2.3x bigger files than a proper encoding.
+    // `build.rs` now encodes through a search over the filter/compression
+    // grid; this test pins the win against the OLD state by re-encoding the
+    // SAME decoded pixels at Fast + fixed Sub (the old encoder's exact
+    // settings, through the image crate's codec) and demanding the shipped
+    // bytes beat them. The icons are generated rarely, so encode time buys
+    // nothing over ratio — the search's whole point.
+    let fast_lane_bytes_of = |rgba: &RgbaImage| -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::codecs::png::PngEncoder::new_with_quality(
+            &mut out,
+            image::codecs::png::CompressionType::Fast,
+            image::codecs::png::FilterType::Sub,
+        )
+        .write_image(
+            rgba.as_raw(),
+            rgba.width(),
+            rgba.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .expect("the Fast+Sub re-encode of the decoded icon pixels succeeds");
+        out.into_inner()
+    };
+
+    let window_bytes = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png"));
+    let window = image::load_from_memory(window_bytes)
+        .expect("the generated window icon decodes")
+        .to_rgba8();
+    let fast_lane_window = fast_lane_bytes_of(&window);
+    assert!(
+        window_bytes.len() < fast_lane_window.len(),
+        "the window icon PNG ({} bytes) must compress better than the old Fast-lane \
+         encoder ({} bytes for the same pixels) — encode time is irrelevant here, \
+         ratio is the whole point",
+        window_bytes.len(),
+        fast_lane_window.len()
+    );
+
+    // The .ico's 256 px entry carries the same render — same pin on the exe
+    // resource side (the container walk mirrors the ICO test above).
+    let ico = include_bytes!(concat!(env!("OUT_DIR"), "/icon.ico"));
+    let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+    let mut entry_256: Option<&[u8]> = None;
+    for i in 0..count {
+        let at = 6 + 16 * i;
+        // The width byte stores 256 as 0; payload size + offset are u32 LE.
+        if ico[at] == 0 {
+            let payload_len =
+                u32::from_le_bytes(ico[at + 8..at + 12].try_into().expect("4 bytes")) as usize;
+            let offset =
+                u32::from_le_bytes(ico[at + 12..at + 16].try_into().expect("4 bytes")) as usize;
+            entry_256 = Some(&ico[offset..offset + payload_len]);
+        }
+    }
+    let entry_256 = entry_256.expect("the .ico carries a 256 px entry (its width byte is 0)");
+    let fast_lane_entry = fast_lane_bytes_of(
+        &image::load_from_memory(entry_256)
+            .expect("the .ico's 256 px entry decodes")
+            .to_rgba8(),
+    );
+    assert!(
+        entry_256.len() < fast_lane_entry.len(),
+        "the .ico's 256 px entry ({} bytes) must compress better than the old Fast-lane \
+         encoder ({} bytes for the same pixels)",
+        entry_256.len(),
+        fast_lane_entry.len()
+    );
+}
+
+#[test]
 fn the_ico_packer_orders_entries_and_keeps_payloads_byte_exact() {
     let png_of = |side: u32| -> Vec<u8> {
         let img = RgbaImage::from_pixel(side, side, Rgba([0x80, 0x40, 0x20, 0xFF]));

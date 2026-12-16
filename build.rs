@@ -10,6 +10,16 @@
 //!   cairosvg pipeline drew the icon WRONG: cairosvg does not follow the
 //!   drawing's masks and gradient inheritance the way browsers/Inkscape do —
 //!   the owner reported the mismatch; this renderer replaces it).
+//! - Encodes every rendered size as a PNG through the `png` crate with a
+//!   SMALL DETERMINISTIC SEARCH over the filter/compression grid (see
+//!   `encode_png`). The previous encoder — tiny-skia's own `encode_png` —
+//!   rides png's `Fast` lane (fdeflate, tuned for encode speed over ratio),
+//!   which on this icon's gradients left the files NEARLY UNCOMPRESSED
+//!   (owner report 2026-12-15: ~2.3x bigger than a proper encoding). The
+//!   search costs ~50 ms for the whole ladder and re-runs only when the
+//!   SVG, this script or the packer change (`cargo:rerun-if-changed`), so
+//!   the seconds buy a 47.5 % smaller .ico ladder and a 56 % smaller
+//!   window PNG (measured 2026-12-15 — see `encode_png`).
 //! - Writes BOTH artifacts into `OUT_DIR` (`target/<lane>/build/russet-*/out
 //!   /icon.ico|icon.png`) — under `target/`, never into the repository. The
 //!   rendering runs on EVERY lane and target, because `src/tests.rs` pins
@@ -35,7 +45,9 @@
 //!   would leave their paths unresolved on every non-Windows-target build
 //!   (the target comes from `CARGO_CFG_TARGET_OS` at RUNTIME). On every
 //!   non-Windows target the script still renders the test assets (tens of
-//!   ms) but skips the resource step.
+//!   ms) but skips the resource step. `png` rides the same table for the
+//!   same reason and is version-unified with tiny-skia's own png (zero new
+//!   crates) — see `encode_png`.
 //! - resvg's `text`/`raster-images` features are OFF (`default-features =
 //!   false`): the icon SVG carries no <text>/<image> elements. If the SVG
 //!   ever gains one, re-enable the feature — a dependency change (the
@@ -59,9 +71,12 @@ const SVG_PATH: &str = "assets/made-without-ai/icon.svg";
 
 /// Rasterize the SVG DIRECTLY at `size`x`size` and encode it as PNG.
 /// Every size renders from the vectors, never from a downscaled bitmap, so
-/// the small sizes stay crisp. tiny-skia's PNG encoder demultiplies the
-/// premultiplied canvas, so the file carries straight alpha — exactly what
-/// `egui::IconData` and the ICO consumers expect.
+/// the small sizes stay crisp. The canvas is premultiplied, so the buffer is
+/// demultiplied first — the same per-pixel operation tiny-skia's own encoder
+/// performs (verified BYTE-EXACT against it on the 256 px render, 2026-12-15:
+/// the old settings re-encoded through this path reproduce `encode_png()`'s
+/// bytes) — and the straight-alpha result is what `egui::IconData`, the ICO
+/// consumers and the macOS icns step expect.
 fn render_png(svg: &str, size: u32) -> Result<Vec<u8>, String> {
     let tree = Tree::from_str(svg, &Options::default())
         .map_err(|err| format!("the icon SVG does not parse: {err}"))?;
@@ -74,9 +89,84 @@ fn render_png(svg: &str, size: u32) -> Result<Vec<u8>, String> {
     let mut pixmap = Pixmap::new(size, size)
         .ok_or_else(|| format!("the {size} px icon pixmap does not allocate"))?;
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    pixmap
-        .encode_png()
-        .map_err(|err| format!("the {size} px icon PNG does not encode: {err}"))
+
+    // Demultiply into a straight-alpha RGBA buffer (row-major, 4 bytes per
+    // pixel) — byte-for-byte what `Pixmap::encode_png` wrote before the
+    // encoding moved here.
+    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
+    for pixel in pixmap.pixels_mut() {
+        let color = pixel.demultiply();
+        rgba.extend_from_slice(&[color.red(), color.green(), color.blue(), color.alpha()]);
+    }
+    encode_png(&rgba, size)
+}
+
+/// The encoder's search grid: every fixed PNG scanline filter plus the
+/// per-scanline adaptive heuristic (it ignores the filter field and tries
+/// Sub/Up/Avg/Paeth per line, keeping the smallest sum), each crossed with
+/// `COMPRESSION_LEVELS` — twelve encodings per image, smallest wins.
+const FILTER_MODES: [(png::FilterType, png::AdaptiveFilterType); 6] = [
+    (
+        png::FilterType::NoFilter,
+        png::AdaptiveFilterType::NonAdaptive,
+    ),
+    (png::FilterType::Sub, png::AdaptiveFilterType::NonAdaptive),
+    (png::FilterType::Up, png::AdaptiveFilterType::NonAdaptive),
+    (png::FilterType::Avg, png::AdaptiveFilterType::NonAdaptive),
+    (png::FilterType::Paeth, png::AdaptiveFilterType::NonAdaptive),
+    // The adaptive heuristic — png ignores the filter field in this mode.
+    (png::FilterType::Sub, png::AdaptiveFilterType::Adaptive),
+];
+
+/// The two deflate strengths the search crosses the filters with. Neither
+/// dominates the other on this stack, and "almost maximum" is not even
+/// expressible — png exposes only `Default` (level 6) and `Best` (level 9)
+/// plus the `Fast` lane the old encoder rode. The deflate backend is
+/// flate2's miniz_oxide, NOT zlib, and its levels are not size-monotonic:
+/// on the 256 px stream level 6 beat BOTH level 8 and level 9 (8849 <
+/// 8998 < 9089 bytes, same filters, measured 2026-12-15). The level question
+/// is answered by the search per image, never by a fixed pick.
+const COMPRESSION_LEVELS: [png::Compression; 2] =
+    [png::Compression::Default, png::Compression::Best];
+
+/// Encode straight-alpha RGBA as PNG, keeping the smallest of the twelve
+/// grid encodings. Deterministic: the grid order is fixed and strict `<`
+/// keeps the FIRST smallest, so identical pixels always produce identical
+/// bytes — the .ico layout and the CI icns step rely on that. png's `Fast`
+/// lane is deliberately NOT in the grid: fdeflate trades ratio for encode
+/// speed and produced the "almost uncompressed" files this search replaced
+/// (owner report 2026-12-15). Measured on the frozen icon (2026-12-15):
+/// the ladder drops 33364 → 17529 bytes (-47.5 %), the window PNG 18056 →
+/// 7955 (-56 %); the winners were None+Default for 16–64 px and None+Best
+/// for 128/256 px — the adaptive heuristic lost EVERY size on this content.
+fn encode_png(rgba: &[u8], size: u32) -> Result<Vec<u8>, String> {
+    let mut smallest: Option<Vec<u8>> = None;
+    for level in COMPRESSION_LEVELS {
+        for (filter, adaptive) in FILTER_MODES {
+            let mut bytes = Vec::new();
+            {
+                let mut encoder = png::Encoder::new(&mut bytes, size, size);
+                encoder.set_color(png::ColorType::Rgba);
+                encoder.set_depth(png::BitDepth::Eight);
+                encoder.set_compression(level);
+                encoder.set_filter(filter);
+                encoder.set_adaptive_filter(adaptive);
+                let mut writer = encoder.write_header().map_err(|err| {
+                    format!("the {size} px icon PNG header does not write: {err}")
+                })?;
+                writer
+                    .write_image_data(rgba)
+                    .map_err(|err| format!("the {size} px icon PNG body does not write: {err}"))?;
+            }
+            if smallest
+                .as_ref()
+                .is_none_or(|best| bytes.len() < best.len())
+            {
+                smallest = Some(bytes);
+            }
+        }
+    }
+    smallest.ok_or_else(|| "the icon PNG encoder search grid is empty".to_string())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
