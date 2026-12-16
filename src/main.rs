@@ -219,6 +219,88 @@ fn main() -> eframe::Result {
     )
 }
 
+/// The WEB build's message for the ONE user-fixable start failure: eframe's
+/// glow painter could not get a WebGL context. The pinned eframe 0.37 fails
+/// that case as the JsValue debug-text `WebGL isn't supported`
+/// (`web_painter_glow.rs::init_glow_context_from_canvas` — WebGL2, then
+/// WebGL1, both null), which in practice means WebGL is disabled in the
+/// browser settings or the browser/GPU driver cannot provide it. The wording
+/// stays SOFT on purpose (owner request 2026-12-16): state the cause, state
+/// the likely reason, give the fix — never the "crashed" wording, because
+/// the user can fix this themselves (enable WebGL, reload); the app is NOT
+/// broken. Compiled on native test lanes only so [`crate::tests`] can pin it.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) const WEBGL_UNAVAILABLE_MESSAGE: &str = "This app can't run without WebGL, but your browser doesn't provide it — most likely WebGL is disabled in the browser settings. Please enable WebGL (or try another browser) and reload the page.";
+
+/// The WEB build's generic start-failure text, unchanged from before
+/// 2026-12-16: shown for every eframe start failure that is NOT the
+/// missing-WebGL case (see [`start_failure_is_missing_webgl`]). Those are
+/// genuine bugs, so the developer console stays the right pointer and the
+/// panic still fires. Compiled on native test lanes only so [`crate::tests`]
+/// can pin it.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) const START_FAILURE_MESSAGE: &str =
+    "The app has crashed. See the developer console for details.";
+
+/// True when a `WebRunner::start` failure is the missing-WebGL case (see
+/// [`WEBGL_UNAVAILABLE_MESSAGE`]). eframe hands the error over as a JsValue,
+/// and the glow painter's `WebGL isn't supported` string rides inside it:
+/// `{err:?}` renders `JsValue("WebGL isn't supported")`. The classifier is a
+/// case-insensitive "webgl" substring — wide enough for eframe wording
+/// variants (`WebGL2 isn't supported`, context-lost texts) yet narrow enough
+/// to leave unrelated failures the crash note.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn start_failure_is_missing_webgl(err_debug: &str) -> bool {
+    err_debug.to_ascii_lowercase().contains("webgl")
+}
+
+/// The page message for a `WebRunner::start` failure — the missing-WebGL
+/// case gets [`WEBGL_UNAVAILABLE_MESSAGE`], everything else
+/// [`START_FAILURE_MESSAGE`] (see [`start_failure_is_missing_webgl`]).
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn start_failure_message(err_debug: &str) -> &'static str {
+    if start_failure_is_missing_webgl(err_debug) {
+        WEBGL_UNAVAILABLE_MESSAGE
+    } else {
+        START_FAILURE_MESSAGE
+    }
+}
+
+/// The WEB build's pre-flight WebGL probe: true when the browser can hand
+/// out a WebGL context AT ALL. Runs BEFORE `WebRunner::start` (owner request
+/// 2026-12-16) so a WebGL-disabled browser never reaches eframe's failing
+/// painter and never sees the "crashed" text — it gets the soft explainer
+/// (see [`WEBGL_UNAVAILABLE_MESSAGE`]) instead and the app simply does not
+/// start. The probe asks a DETACHED canvas (`createElement("canvas")`, thrown
+/// away right after) — never `#russet_canvas`, so eframe's ownership of that
+/// element's context is untouched — and mirrors eframe's default
+/// `WebGlContextOption::BestFirst` order: WebGL2 first, WebGL1 second.
+///
+/// Inconclusive outcomes (a DOM/interop call throwing) count as AVAILABLE:
+/// the probe may only POSITIVELY block the app — anything it cannot verify
+/// is eframe's to surface through [`start_failure_message`].
+#[cfg(target_arch = "wasm32")]
+fn webgl_available(document: &web_sys::Document) -> bool {
+    use eframe::wasm_bindgen::JsCast as _;
+    let Ok(element) = document.create_element("canvas") else {
+        return true;
+    };
+    let Ok(canvas) = element.dyn_into::<web_sys::HtmlCanvasElement>() else {
+        return true;
+    };
+    for context_id in ["webgl2", "webgl"] {
+        match canvas.get_context(context_id) {
+            // A real context object: the browser provides WebGL.
+            Ok(Some(_)) => return true,
+            // A null context: no WebGL of this generation — try the older name.
+            Ok(None) => {}
+            // The call itself threw — not a WebGL verdict; stay inconclusive.
+            Err(_) => return true,
+        }
+    }
+    false
+}
+
 #[cfg(target_arch = "wasm32")]
 fn main() {
     use eframe::wasm_bindgen::JsCast as _;
@@ -229,6 +311,20 @@ fn main() {
             .expect("No window")
             .document()
             .expect("No document");
+        // Pre-flight gate (owner request 2026-12-16): without ANY WebGL
+        // context the app must not start — eframe's glow painter would fail
+        // and the old code reported that as a CRASH. The soft explainer goes
+        // into the page's loading text instead, and the startup stops here,
+        // cleanly: the failure is user-fixable, not an app bug.
+        if !webgl_available(&document) {
+            log::info!(
+                "WebGL is unavailable — showing the WebGL explainer instead of starting eframe"
+            );
+            if let Some(loading_text) = document.get_element_by_id("loading_text") {
+                loading_text.set_inner_html(WEBGL_UNAVAILABLE_MESSAGE);
+            }
+            return;
+        }
         let canvas = document
             .get_element_by_id("russet_canvas")
             .expect("Failed to find russet_canvas")
@@ -260,10 +356,19 @@ fn main() {
                     loading_text.remove();
                 }
                 Err(err) => {
-                    loading_text.set_inner_html(
-                        "The app has crashed. See the developer console for details.",
-                    );
-                    panic!("Failed to start eframe: {err:?}");
+                    // Backstop for the rare case the pre-flight probe above
+                    // passed but eframe still could not create a context
+                    // (GPU blocklist, immediate context loss). The classifier
+                    // keeps the message honest: the user-fixable WebGL family
+                    // gets the explainer and NO panic — the page already
+                    // tells the user what to do; every OTHER failure keeps
+                    // the crash note and the panic so the console keeps the
+                    // genuine bug's details.
+                    let err_text = format!("{err:?}");
+                    loading_text.set_inner_html(start_failure_message(&err_text));
+                    if !start_failure_is_missing_webgl(&err_text) {
+                        panic!("Failed to start eframe: {err_text}");
+                    }
                 }
             }
         }

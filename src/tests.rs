@@ -231,3 +231,60 @@ fn the_ico_packer_orders_entries_and_keeps_payloads_byte_exact() {
         payload_offset = entry_offset + payload_len;
     }
 }
+
+// --- the WEB build's start-failure messages (main.rs, owner request
+// 2026-12-16): the missing-WebGL case is user-fixable, so it gets the soft
+// explainer instead of the old crash text; every other start failure keeps
+// the crash note. The helpers are pure and compile on the native lanes.
+
+#[test]
+fn a_missing_webgl_start_failure_is_classified_and_gets_the_webgl_explainer() {
+    // The EXACT Debug shape the owner's console showed for the disabled-WebGL
+    // start failure: eframe 0.37 hands the glow painter's `WebGL isn't
+    // supported` string over as a JsValue.
+    let eframe_debug = r#"JsValue("WebGL isn't supported")"#;
+
+    assert!(crate::start_failure_is_missing_webgl(eframe_debug));
+    assert!(
+        crate::start_failure_is_missing_webgl("WebGL2 isn't supported"),
+        "the classifier covers eframe wording variants, not one fixed string"
+    );
+
+    assert_eq!(
+        crate::start_failure_message(eframe_debug),
+        crate::WEBGL_UNAVAILABLE_MESSAGE
+    );
+}
+
+#[test]
+fn other_start_failures_keep_the_crash_note() {
+    let unrelated = "JsValue(\"the app creator panicked\")";
+
+    assert!(!crate::start_failure_is_missing_webgl(unrelated));
+
+    assert_eq!(
+        crate::start_failure_message(unrelated),
+        crate::START_FAILURE_MESSAGE
+    );
+    // The generic note must not drift silently: it is the pre-2026-12-16
+    // user-facing string, and its "crashed" wording stays reserved for
+    // genuine bugs.
+    assert_eq!(
+        crate::START_FAILURE_MESSAGE,
+        "The app has crashed. See the developer console for details."
+    );
+}
+
+#[test]
+fn the_webgl_explainer_states_the_cause_the_reason_and_the_fix() {
+    // User-facing wording pins (owner request 2026-12-16: soft, clear about
+    // WebGL being the blocker and most likely disabled): the message must
+    // name WebGL, admit the "disabled" likelihood and tell the user how to
+    // recover (reload the page).
+    for required_word in ["WebGL", "disabled", "reload"] {
+        assert!(
+            crate::WEBGL_UNAVAILABLE_MESSAGE.contains(required_word),
+            "the WebGL explainer must mention {required_word:?}"
+        );
+    }
+}

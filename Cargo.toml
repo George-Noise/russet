@@ -79,6 +79,14 @@ web-sys = { version = "0.3", features = [
     "Element",
     "HtmlElement",
     "HtmlAnchorElement",
+    # The WebGL pre-flight probe (owner request 2026-12-16): the wasm entry
+    # asks a DETACHED canvas for `webgl2`/`webgl` contexts (HtmlCanvasElement
+    # ::get_context) BEFORE eframe starts, so a WebGL-disabled browser gets
+    # the soft explainer instead of the old crash text. A feature gate on
+    # the pinned 0.3 line only — zero new crates. (main.rs's existing
+    # dyn_into::<HtmlCanvasElement> rode eframe's own feature set; this
+    # declares the type for OUR code explicitly.)
+    "HtmlCanvasElement",
 ] }
 
 # Windows exe icon resource (owner request 2026-12-09, chat-approved via the

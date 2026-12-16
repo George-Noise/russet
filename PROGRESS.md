@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Fix: the web build explains a missing WebGL instead of reporting a crash — a pre-flight probe stops the startup with the soft explainer (owner report 2026-12-16) | done — full gate green (522 default / 535 mcp, +3 tests); wasm check + trunk dev build green; the headless-Chromium pass green (both paths) | eframe 0.37's glow painter fails WebGL-less browsers as `JsValue("WebGL isn't supported")` and the old entry reported it as a CRASH ("The app has crashed…") + panic. Now: the wasm entry probes a DETACHED canvas for webgl2/webgl (eframe's default BestFirst order) BEFORE `WebRunner::start`; no context → the page's loading text gets the SOFT explainer (cause + "most likely disabled" + enable/reload), a clean stop, no panic; a start error that still mentions WebGL (GPU blocklist etc.) gets the SAME explainer, no panic; every OTHER failure keeps the crash note + panic. `#loading_text` gained wrapping CSS. `HtmlCanvasElement` web-sys feature gate added (zero new crates); SPEC §3.10 row; V120 born |
 | Fix: the generated icons compress properly — a per-size PNG encoder search replaces the near-uncompressed Fast lane (owner report 2026-12-15) | done — full gate green (519 default / 532 mcp) | tiny-skia's `encode_png` rode png's `Fast` lane (fdeflate): the icon's gradients encoded NEARLY UNCOMPRESSED (256 px = 18056 bytes vs 7955 achievable). build.rs now encodes through a deterministic per-size search: 6 filter modes × 2 deflate levels, smallest wins (winners None+Default 16–64 px, None+Best 128/256 px; miniz_oxide's levels are NOT size-monotonic — level 6 beat 8 AND 9 on the identical 256 px stream). Measured: the .ico ladder 33364 → 17529 bytes (−47.5 %), the window PNG −56 %, ~50 ms per icon build; the demultiplication verified BYTE-EXACT against the old encoder. `png` 0.17 joins [build-dependencies] unified with tiny-skia's own (zero new crates, owner-approved); SPEC §1 row; +1 test (the shipped bytes must beat a Fast+Sub re-encode of the same pixels) |
 | Refactor: the second split round — camera, input, app/selection + the touch_takeover_web tests come apart along their task seams (agent-context economy, pure code motion) | done — full gate green, test counts byte-identical (518 default / 531 mcp) | `app/camera.rs` 742 → parent + `pan`/`zoom`/`touch`; `app/input.rs` 918 → parent + `hotkeys`/`stroke`/`pick_fill`/`touch_takeover`; `app/selection.rs` 736 → parent + `gesture`/`move_drag`/`ops`/`overlay`; `camera/tests/touch_takeover_web.rs` 1197 → 6 topics + `common`. Every file of the round-1 next-round list is now under guard; `app.rs` doc paths repointed. V119 born. |
 | Refactor: the owner-approved split round — the six biggest over-guard files come apart along their task seams (agent-context economy, pure code motion) | done — full gate green, test counts byte-identical (518 default / 531 mcp) | `app/layers_window.rs` 1619 → parent + `row_paint`/`thumbnail`/`toolbar`/`viewport` (each maps to one Layers task type); `selection.rs` 1213 → parent(core+ants) + `region`/`flood`/`pixels`; `tools/shapes.rs` 1158 → parent(entries+scratches) + `open_stroke`/`outline`; `input/tests.rs` 932 → 6 topics + `common`; `selection/tests.rs` 807 → 5 topics + `common`; `preview/tests.rs` 715 → 6 topics. External `crate::selection::*` / `tools::shapes::*` paths preserved via re-exports — call sites untouched. Remaining over-guard files = the next-round proposal (camera 742, input 918, app/selection 736, touch_takeover_web tests 1197 lead it); history_tree.rs stays owner-deferred. V118 born. |
@@ -62,7 +63,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 519 green (± `--features mcp` → 532; 1 ignored) — 2026-12-15, the icon-compression round (the 518/531 baseline + the new compression test). No web-facing change, so the wasm green stands from the favicon round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 522 green (± `--features mcp` → 535; 1 ignored) — 2026-12-16, the webgl-explainer round (the 519/532 baseline + 3 tests). Web-facing: `cargo check --target wasm32-unknown-unknown` green + `trunk build` green + the headless-Chromium runtime pass green (explainer with WebGL off, normal start with it on) — 2026-12-16.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -71,9 +72,48 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted three times 2026-12-15: the
-## four pre-2026-12-14 entries, the two 2026-12-14/15 Layers entries, then the
-## Layers follow-up entry).
+## older entries live in PROGRESS-archive.md (compacted four times 2026-12-15..16:
+## the four pre-2026-12-14 entries, the two 2026-12-14/15 Layers entries, the Layers
+## follow-up entry, then the six-biggest-files split entry).
+
+### 2026-12-16 — `Fix:` the web build explains a missing WebGL instead of reporting a crash
+
+- **What:** the owner's screenshot pair (webgl disabled in the browser): the page showed the old
+  "The app has crashed. See the developer console for details." while the console carried eframe
+  0.37's glow-painter failure `JsValue("WebGL isn't supported")` (webgl2 AND webgl1 refused →
+  `web_painter_glow.rs::init_glow_context_from_canvas`) plus the `src/main.rs` panic — a
+  USER-FIXABLE environment problem reported as an app bug. The wasm entry now runs a pre-flight
+  probe (`webgl_available`) BEFORE `WebRunner::start`: a DETACHED canvas (`createElement`, thrown
+  away — never `#russet_canvas`, so eframe's context ownership is untouched) asks for
+  `webgl2`/`webgl` in eframe's default `BestFirst` order; NO context → the startup stops cleanly:
+  the page's loading text gets the soft explainer (owner's wording request — cause, the likely
+  "disabled in the browser settings", the fix): "This app can't run without WebGL, but your browser
+  doesn't provide it — most likely WebGL is disabled in the browser settings. Please enable WebGL
+  (or try another browser) and reload the page." — NO "crashed" wording, NO panic. A
+  `WebRunner::start` error that still mentions WebGL (the probe passed but eframe's context failed:
+  GPU blocklist, immediate loss) gets the SAME explainer, no panic; every OTHER failure keeps the
+  pre-2026-12-16 crash note + the panic (`start_failure_message` / `start_failure_is_missing_webgl`
+  classify the JsValue Debug text by a case-insensitive "webgl" substring — genuine bugs keep their
+  console details). `#loading_text` gained wrapping CSS (`max-width: min(80vw, 36em)`, centered,
+  1.5 line-height) — the explainer is multi-line, the old short texts render unchanged.
+- **Files:** src/main.rs (the probe + the two constants + the classifier + the reworked wasm
+  entry; the pure helpers compile on native test lanes under `cfg(any(wasm32, test))`),
+  web/index.html (the loading-text CSS), src/tests.rs (+3 tests: the EXACT
+  `JsValue("WebGL isn't supported")` shape classifies to the explainer; other failures keep the
+  PINNED crash note; the explainer must name WebGL, admit "disabled" and say "reload"), Cargo.toml
+  (+ the `HtmlCanvasElement` web-sys feature gate — zero new crates, the type already rode
+  eframe's feature set), SPEC.md §3.10 (the gate documented), TIMING.md (5 cold rows),
+  PROGRESS.md (this entry + the snapshot row + the stamp), DEBTS-verification.md (V120 born).
+- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
+  fill-bench), `cargo test --profile gates` 522 default / 535 mcp (1 ignored) — verify.sh 212 s;
+  `cargo check --target wasm32-unknown-unknown` green; `trunk build` (dev web lane) green.
+  END-TO-END in headless Chromium 143 (agent-browser over CDP, dist served locally): with
+  `--disable-webgl --disable-webgl2` the page shows EXACTLY the explainer and the console carries
+  ONE probe info line — no panic, no crash text, no `unreachable`; with WebGL enabled the app
+  STARTS (loading text removed, eframe's canvas focus installed).
+- **Owner-checks:** none born beyond V120 (the real-browser pass: the explainer with WebGL
+  disabled, the unchanged normal start with it enabled, the message wrap on a narrow viewport).
+- **Commit title:** `Fix: the web build explains a missing WebGL instead of reporting a crash — a pre-flight probe stops the startup with a soft explainer (no panic); genuine bugs keep the crash note`
 
 ### 2026-12-15 — `Fix:` the generated icons compress properly — a per-size PNG encoder search replaces tiny-skia's near-uncompressed Fast lane
 
@@ -138,32 +178,3 @@
   the wheel pan, the Select tool, the Fill + Eyedropper, and a two-finger gesture revert on
   a touch device if at hand).
 - **Commit title:** `Refactor: split the second over-guard batch along their task seams — camera, input, app/selection + the touch_takeover_web test suite; pure code motion`
-
-### 2026-12-15 — `Refactor:` the owner-approved split round — the six biggest over-guard files come apart along their task seams
-
-- **What:** the owner's "time to do the split" instruction with the AGENT-CONTEXT criterion
-  (not the guard for its own sake). Six files whose size taxed every agent task in their area, split along
-  the seams the task types already follow: `app/layers_window.rs` 1619 → the parent (the
-  window shell + shared consts/structs + `layer_delete_dialog`) + `row_paint` / `thumbnail`
-  / `toolbar` / `viewport`; `selection.rs` 1213 → the parent (Mask/Selection + the ants) +
-  `region` / `flood` / `pixels`; `tools/shapes.rs` 1158 → the parent (the entries + the
-  scratch plumbing) + `open_stroke` / `outline`; the three worst test suites split by topic
-  per Tests rule 7: `input/tests.rs` 932 → 6 topics + `common`, `selection/tests.rs` 807 →
-  5 topics + `common`, `preview/tests.rs` 715 → 6 topics. External paths
-  (`crate::selection::*`, `tools::shapes::*`) preserved by re-exports — call sites
-  untouched; moved methods widened to `pub(super)` inside their subtree only.
-- **Files:** the six above + 20 new child/topic files; no other file changed (the
-  re-exports kept `tools.rs`, `app/selection.rs`, `app/input.rs`, `fill_bench.rs`, the
-  tests as-is).
-- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
-  fill-bench), `cargo test --profile gates` 518 default / 531 mcp — BYTE-IDENTICAL counts
-  to the pre-split run, the pure-code-motion proof. verify.sh 45 s (warm).
-- **Owner-checks:** V118 born (a Windows `cargo run` smoke: the app opens, a stroke draws,
-  the Layers window + the Select tool behave as before). The remaining over-guard list is
-  the NEXT-ROUND proposal, the owner picks: `app/input.rs` 918, `app/camera.rs` 742,
-  `app/selection.rs` 736, `camera/tests/touch_takeover_web.rs` 1197 (the touch cluster
-  leads); then `tool_icons.rs` 731, `settings_panel.rs` 544, `tools/tests.rs` 569 + the
-  500–650 test topics; `tools.rs` 593 (the module's shared vocabulary, like app.rs) and the
-  five 500–521 files (placement/preview/file_io/layers/tree paint) are recommended LEAVE —
-  a split there adds indirection, not readability; `history_tree.rs` stays owner-deferred.
-- **Commit title:** `Refactor: split the six biggest over-guard files along their task seams — layers_window, selection, shapes + the three worst test suites; pure code motion`

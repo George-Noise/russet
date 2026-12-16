@@ -38,6 +38,35 @@
   decides.
 - **Commit title:** `Fix: the Layers follow-up — no pixels past the miniature border, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, the edge autoscroll doubled`
 
+### 2026-12-15 — `Refactor:` the owner-approved split round — the six biggest over-guard files come apart along their task seams
+
+- **What:** the owner's "time to do the split" instruction with the AGENT-CONTEXT criterion
+  (not the guard for its own sake). Six files whose size taxed every agent task in their area, split along
+  the seams the task types already follow: `app/layers_window.rs` 1619 → the parent (the
+  window shell + shared consts/structs + `layer_delete_dialog`) + `row_paint` / `thumbnail`
+  / `toolbar` / `viewport`; `selection.rs` 1213 → the parent (Mask/Selection + the ants) +
+  `region` / `flood` / `pixels`; `tools/shapes.rs` 1158 → the parent (the entries + the
+  scratch plumbing) + `open_stroke` / `outline`; the three worst test suites split by topic
+  per Tests rule 7: `input/tests.rs` 932 → 6 topics + `common`, `selection/tests.rs` 807 →
+  5 topics + `common`, `preview/tests.rs` 715 → 6 topics. External paths
+  (`crate::selection::*`, `tools::shapes::*`) preserved by re-exports — call sites
+  untouched; moved methods widened to `pub(super)` inside their subtree only.
+- **Files:** the six above + 20 new child/topic files; no other file changed (the
+  re-exports kept `tools.rs`, `app/selection.rs`, `app/input.rs`, `fill_bench.rs`, the
+  tests as-is).
+- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
+  fill-bench), `cargo test --profile gates` 518 default / 531 mcp — BYTE-IDENTICAL counts
+  to the pre-split run, the pure-code-motion proof. verify.sh 45 s (warm).
+- **Owner-checks:** V118 born (a Windows `cargo run` smoke: the app opens, a stroke draws,
+  the Layers window + the Select tool behave as before). The remaining over-guard list is
+  the NEXT-ROUND proposal, the owner picks: `app/input.rs` 918, `app/camera.rs` 742,
+  `app/selection.rs` 736, `camera/tests/touch_takeover_web.rs` 1197 (the touch cluster
+  leads); then `tool_icons.rs` 731, `settings_panel.rs` 544, `tools/tests.rs` 569 + the
+  500–650 test topics; `tools.rs` 593 (the module's shared vocabulary, like app.rs) and the
+  five 500–521 files (placement/preview/file_io/layers/tree paint) are recommended LEAVE —
+  a split there adds indirection, not readability; `history_tree.rs` stays owner-deferred.
+- **Commit title:** `Refactor: split the six biggest over-guard files along their task seams — layers_window, selection, shapes + the three worst test suites; pure code motion`
+
 ### 2026-12-15 — `Fix:` the Layers round — the thumbnail's corner specks, the height resize, the drag cursors, the insertion-line pair, the edge autoscroll, F2 rename
 
 - **What:** the owner's six-point bug report. (1) The selected row's miniature

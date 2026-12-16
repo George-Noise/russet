@@ -620,6 +620,19 @@ Implementation: via `ctx.input_mut(|i| i.consume_key(...))` and modifiers; **mus
 ### 3.10 Web build (WASM) — specifics
 
 - Built via **trunk** (§8), page — `web/index.html` (§2.2, config in `Trunk.toml`), canvas `#russet_canvas`.
+- **WebGL pre-flight gate (owner request 2026-12-16)**: the wasm entry (`main.rs`) probes WebGL on a
+  DETACHED canvas (`createElement("canvas")` + `get_context("webgl2")`/`get_context("webgl")`,
+  eframe's default `BestFirst` order) BEFORE `WebRunner::start`. Without ANY WebGL context the app
+  does not start at all: the page's `loading_text` gets the soft explainer
+  (`WEBGL_UNAVAILABLE_MESSAGE` — the app can't run without WebGL, most likely it is disabled in the
+  browser settings, enable + reload) and startup stops cleanly — no "crashed" wording, no panic,
+  because the failure is user-fixable, not an app bug. A `WebRunner::start` error that still
+  mentions WebGL (rare: GPU blocklist, immediate context loss — the probe passed) gets the SAME
+  explainer with no panic; every OTHER start failure keeps the pre-2026-12-16 crash note
+  (`START_FAILURE_MESSAGE`) plus the panic, so genuine bugs keep their console details. The
+  classifier (`start_failure_is_missing_webgl`) is a case-insensitive "webgl" substring of the
+  error's Debug text; the pure helpers are pinned by `src/tests.rs`. The `#loading_text` CSS
+  (`web/index.html`) wraps long messages (`max-width`, centered) — the explainer is multi-line.
 - **File dialogs — `rfd::AsyncFileDialog` only**: synchronous `rfd::FileDialog` panics under wasm and is forbidden on web.
   - Open: `AsyncFileDialog::new().add_filter("Images", ["png","jpg","jpeg","bmp"]).pick_file().await` → `file.read().await` (bytes) → `image::load_from_memory`.
   - Save: the "Save Image" dialog (§3.7 — the folder row is hidden) collects name/format/quality; `AsyncFileDialog::new().set_file_name(&composed_name).save_file().await` → encode by the chosen format → `handle.write(bytes).await` — the browser downloads the file. `current_path` is not used on web.
