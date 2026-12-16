@@ -32,13 +32,16 @@
 //! border + corner cutters are HARD-EDGED meshes (an anti-aliased 1 pt
 //! stroke renders a ~50 %-alpha arc that let the content bleed past the
 //! border — the owner's stray-pixels screenshot). The canvas-size
-//! PSEUDO-ROW (owner request 2026-12-16): the canvas is no longer read
-//! through the bottom layer's row — the list ends with a dedicated,
-//! PINNED text-only row under the bottom layer (no thumbnail, no eye,
-//! never movable, never selectable, never renamable) that states the
-//! current canvas size and opens the SAME "Resize Canvas" dialog as the
-//! Canvas menu (§3.8) on a double-click or its one-item context menu.
-//! A plain floating window that since
+//! PSEUDO-ROW (owner request 2026-12-16, reworked the same day per the
+//! follow-up): the canvas is no longer read through the bottom layer's
+//! row — a dedicated, PINNED text-only row sits AFTER the scroll (always
+//! on screen, so a resize is one click away however long the list is; no
+//! thumbnail, no eye, never movable, never selectable, never renamable)
+//! that states the current canvas size (read from the size model) and
+//! opens the SAME "Resize Canvas" dialog as the Canvas menu (§3.8) on a
+//! double-click or its context menu; the menu's second item, "History
+//! Tree", spawns the canvas's personal, resize-only History Tree window
+//! ([`super::tree_window`]). A plain floating window that since
 //! the owner request 2026-11-11 follows the same §3.11 placement as
 //! "Tools" and "Palette" (drop-time edge anchoring + resize repositioning,
 //! via [`place_floating_window`]); its FIRST-open position stays the
@@ -137,16 +140,19 @@ const MINIATURE_CORNER_RADIUS: f32 = 4.0;
 /// against it.
 const LAYERS_MIN_HEIGHT: f32 = 140.0;
 
-/// The toolbar's height reserve for the scroll viewport's user-mode cap
-/// (owner bug report 2026-12-15): the list viewport may never eat the
-/// toolbar's room — an unbounded viewport is remeasured by egui's
+/// The below-scroll height reserve for the scroll viewport's user-mode
+/// cap (owner bug report 2026-12-15): the list viewport may never eat the
+/// room BELOW the list — an unbounded viewport is remeasured by egui's
 /// `Resize` as a TALLER content every frame and the window grows forever
-/// (the re-expansion bug). The reserve rides the toolbar height measured
-/// the previous frame ([`App::layer_toolbar_height`]); this fallback
-/// covers the theoretical first frame (a drag before any toolbar was
-/// drawn — the generous side, so the first frame can only UNDER-shoot
-/// the viewport, never start the growth loop).
-const TOOLBAR_RESERVE_FALLBACK: f32 = 48.0;
+/// (the re-expansion bug). Since the canvas-size pseudo-row moved OUT of
+/// the scroll (owner request 2026-12-16) the reserve rides the whole
+/// below-scroll block measured the previous frame
+/// ([`App::layer_below_scroll_reserve`]): the pinned canvas row, the
+/// toolbar and their spacing. This fallback covers the theoretical first
+/// frame (a drag before anything was drawn — the generous side, so the
+/// first frame can only UNDER-shoot the viewport, never start the growth
+/// loop).
+const BELOW_SCROLL_RESERVE_FALLBACK: f32 = 96.0;
 
 /// How many straight samples each corner arc of the miniature's border
 /// ring and corner cutters gets. The shapes are HARD-EDGED meshes (an
@@ -193,8 +199,12 @@ struct LayerRequest {
     rename_cancel: bool,
     /// The canvas-size pseudo-row asked for the SAME "Resize Canvas"
     /// dialog the Canvas menu opens (owner request 2026-12-16): its
-    /// double-click and its one-item context menu both set this.
+    /// double-click and its context menu both set this.
     resize_canvas: bool,
+    /// The canvas-size pseudo-row asked for ITS OWN History Tree window
+    /// (owner request 2026-12-16): the canvas's personal, resize-only
+    /// tree (the row's context menu's second item).
+    canvas_history: bool,
     /// The drag session ended (a pointer button came up).
     drag_end: bool,
 }
@@ -306,6 +316,12 @@ impl App {
                 if info.is_empty() {
                     ui.weak("No layers.");
                 }
+                // The pinned canvas row's width: the body's available
+                // width (the row lives OUTSIDE the scroll — owner request
+                // 2026-12-16). The rows INSIDE the scroll derive their own
+                // width from the scroll's child Ui, which is narrower when
+                // a vertical scrollbar takes its share.
+                let pinned_row_w = ui.available_width();
                 // The list scrolls (owner request 2026-12-14): until the
                 // user resizes the window's height the viewport shows the
                 // designed five-and-a-half rows, never taller than half
@@ -315,21 +331,21 @@ impl App {
                 // window hugs its content. AFTER the user's first height
                 // drag the list FILLS the window ([`layers_scroll_max_height`]
                 // caps the viewport at the offered height MINUS the
-                // toolbar's room, the y auto-shrink turns off) — the
-                // user's size wins from then on. The toolbar's room is
-                // RESERVED, never eaten: an unbounded viewport is
-                // remeasured by egui's `Resize` as a taller content every
-                // frame and the window grows forever (the owner's
-                // "shrinks itself back open" bug — see the egui quirk
-                // file).
+                // below-scroll room, the y auto-shrink turns off) — the
+                // user's size wins from then on. The below-scroll room
+                // (the pinned canvas row + the toolbar) is RESERVED,
+                // never eaten: an unbounded viewport is remeasured by
+                // egui's `Resize` as a taller content every frame and the
+                // window grows forever (the owner's "shrinks itself back
+                // open" bug — see the egui quirk file).
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, !self.layers_height_user_set])
                     .max_height(layers_scroll_max_height(
                         self.layers_height_user_set,
                         ctx.content_rect().height(),
                         ui.available_height(),
-                        self.layer_toolbar_height
-                            .unwrap_or(TOOLBAR_RESERVE_FALLBACK),
+                        self.layer_below_scroll_reserve
+                            .unwrap_or(BELOW_SCROLL_RESERVE_FALLBACK),
                     ))
                     .show(ui, |ui| {
                         // The live drag's edge autoscroll (owner request
@@ -366,16 +382,6 @@ impl App {
                                 &mut rects,
                             );
                         }
-                        // The canvas-size pseudo-row (owner request
-                        // 2026-12-16): the list's LAST row, below the
-                        // bottom layer — the canvas itself, not a layer.
-                        // Its rect never joins [`App::layer_row_rects`]:
-                        // the drag-reorder machinery maps rows onto stack
-                        // indices by uniform [`ROW_HEIGHT`] pitch, and the
-                        // pseudo-row is not a stack member (unmovable by
-                        // construction — no drag target, no menu move, no
-                        // reorder line ever lands inside it).
-                        self.canvas_size_row(ui, row_w, &mut request);
                         // The drag's insertion indicator (owner request
                         // 2026-12-14): paint-only, no layout height — the
                         // rows never shift for it (no jitter).
@@ -383,7 +389,18 @@ impl App {
                         // The post-pass drag step reads THESE rects (below).
                         self.layer_row_rects = rects;
                     });
-                self.layer_toolbar(ui, count, active, &mut request);
+                // The canvas-size pseudo-row sits AFTER the scroll (owner
+                // request 2026-12-16: not in the scroll — the row is always
+                // on screen, so a resize is always one click away). Its
+                // rect never joins [`App::layer_row_rects`]: the
+                // drag-reorder machinery maps rows onto stack indices by
+                // uniform [`ROW_HEIGHT`] pitch inside the viewport, and the
+                // pseudo-row is not a stack member (unmovable by
+                // construction — no drag target, no menu move, no reorder
+                // line ever lands inside it).
+                let below_scroll_top = ui.cursor().top();
+                self.canvas_size_row(ui, pinned_row_w, &mut request);
+                self.layer_toolbar(ui, count, active, below_scroll_top, &mut request);
             });
         if let Some(response) = &shown {
             // A height drag flips the list to FILL the window (the user's

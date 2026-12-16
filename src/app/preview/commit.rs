@@ -35,6 +35,12 @@ impl App {
         caps: LineCaps,
         clip: Option<&crate::selection::Mask>,
     ) {
+        // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): the
+        // rasterizers below write to the active layer's OWN buffer — a
+        // layer smaller/larger than the canvas fits FIRST (the visually
+        // neutral, node-carrying lazy fit); the commit's node lands on top
+        // of the fit's resize node.
+        self.fit_active_layer_to_canvas();
         match kind {
             DragKind::Line => {
                 let Some(color) = outline else {
@@ -127,6 +133,10 @@ impl App {
         if points.is_empty() {
             return;
         }
+        // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): the same
+        // lazy fit the drag commit applies — the rasterizers write to the
+        // active layer's own buffer, so a mismatched layer fits first.
+        self.fit_active_layer_to_canvas();
         // The no-op gesture rule (owner request 2026-12-05): the node and
         // its Tool Log row ride the WRITE.
         let (dirty, label) = match mode {

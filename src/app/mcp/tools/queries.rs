@@ -78,7 +78,6 @@ pub(super) fn get_history_tree(app: &App, args: &Value) -> Result<Value, String>
                         "mode": info.mode.label(),
                         "from": [info.from_w, info.from_h],
                         "to": [info.to_w, info.to_h],
-                        "anchor": info.anchor.map(|a| a.label()),
                         "filter": info.filter.map(|f| f.label()),
                         "summary": info.summary(),
                     })

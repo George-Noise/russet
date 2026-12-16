@@ -154,6 +154,11 @@ impl App {
         if state.buffer.trim().is_empty() {
             return;
         }
+        // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): the text
+        // rasterizes into the active layer's OWN buffer — a layer
+        // smaller/larger than the canvas fits FIRST (the visually neutral,
+        // node-carrying lazy fit); the Text node lands on top of it.
+        self.fit_active_layer_to_canvas();
         // The selection confines the text (owner request 2026-11-21): the
         // mask builds at COMMIT time — the selection may change while the
         // entry window stays open.

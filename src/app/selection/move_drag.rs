@@ -26,6 +26,14 @@ impl App {
         let Some(origin) = self.selection.bounds() else {
             return;
         };
+        // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): a layer
+        // smaller/larger than the canvas fits FIRST — the visually neutral,
+        // node-carrying lazy fit — and the fit rides INSIDE the move
+        // session (the touch takeover's revert removes it with the
+        // session's nodes). BEFORE the extract and the full-layer backup,
+        // so both see the FITTED buffer: a cancel restores the backup = the
+        // fit node's own snapshot — buffer and tree never diverge.
+        self.fit_active_layer_to_canvas();
         let Some(floating) = selection::extract_masked(self.layers.active().pixmap(), &mask) else {
             return;
         };

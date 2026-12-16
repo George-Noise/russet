@@ -11,10 +11,20 @@
 //! module [`paint`]. Child module of `app`, so it can touch `App`'s
 //! private fields; `app.rs` stays the orchestrator.
 //!
+//! The CANVAS SUBJECT (owner request 2026-12-16, the size model): the
+//! size pseudo-layer has its OWN personal history — a resize-only tree —
+//! and its own windows: the Layers window's canvas-size row's context
+//! menu spawns one, labeled "Canvas: <width> × <height>". A dot click
+//! there jumps the CANVAS SIZE to that node and recalculates NO layer
+//! (the pseudo-layer lives its own life; its mismatched layers fit
+//! lazily when drawn on). The layer-subject windows (the main one and
+//! its clones) are untouched.
+//!
 //! Behavior fixed by the owner's answers (2026-11-12, layered 2026-11-13):
 //! - Every window shows the GLOBAL active layer's graph (switched in the
 //!   Layers window since 2026-11-13); switching resets every window's
-//!   scroll to the end. A passive label names the layer.
+//!   scroll to the end. A passive label names the layer. A canvas-subject
+//!   window ignores layer switches — its tree is the canvas's own.
 //! - Main window: floating, first open at the OLD History spot (right
 //!   edge, just below the menu bar), §3.11 placement afterwards. Clones
 //!   spawn cascaded below it, are closable, and carry the same §3.11
@@ -103,6 +113,16 @@ enum Pin {
     Node(NodeId),
 }
 
+/// Which history one window shows: the GLOBAL active layer's (the main
+/// window and its clones) or the CANVAS's own resize-only tree (the size
+/// pseudo-layer's personal history — owner request 2026-12-16, spawned
+/// from the Layers window's canvas-size row).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TreeSubject {
+    ActiveLayer,
+    Canvas,
+}
+
 /// View state of ONE History Tree window (the main one or a clone).
 /// `Copy` on purpose: the render pass works on a local copy and writes it
 /// back, which sidesteps borrow conflicts with the shared tree.
@@ -111,6 +131,9 @@ pub(super) struct TreeView {
     id: Id,
     /// Clones can be closed; the main window uses `App::tree_window_open`.
     open: bool,
+    /// Whose graph this window shows (the active layer's or the
+    /// canvas's — [`TreeSubject`]).
+    subject: TreeSubject,
     direction: Direction,
     anchor: Anchor,
     /// Was the view at the graph's end on the last rendered frame.
@@ -124,11 +147,13 @@ pub(super) struct TreeView {
 }
 
 impl TreeView {
-    /// The main window's initial state: follow the end, top-down.
+    /// The main window's initial state: follow the end, top-down, the
+    /// ACTIVE layer's graph.
     pub(super) fn main() -> Self {
         Self {
             id: main_tree_window_id(),
             open: true,
+            subject: TreeSubject::ActiveLayer,
             direction: Direction::TopDown,
             anchor: Anchor::End,
             at_end: true,
@@ -208,7 +233,10 @@ impl App {
             let mut view = self.tree_views[index];
             let mut open = view.open;
             let mut request = ViewRequest::default();
-            let title = format!("History Tree {}", index + 1);
+            let title = match view.subject {
+                TreeSubject::ActiveLayer => format!("History Tree {}", index + 1),
+                TreeSubject::Canvas => format!("Canvas History Tree {}", index + 1),
+            };
             let shown = egui::Window::new(title)
                 .id(view.id)
                 .open(&mut open)
@@ -251,20 +279,34 @@ impl App {
     }
 
     fn apply_tree_request(&mut self, index: usize, request: ViewRequest) {
+        // The dispatch follows the window's SUBJECT: a canvas-subject
+        // window jumps/removes in the CANVAS's tree, a layer-subject one
+        // in the active layer's (owner request 2026-12-16).
+        let subject = self
+            .tree_views
+            .get(index)
+            .map(|view| view.subject)
+            .unwrap_or(TreeSubject::ActiveLayer);
         if request.remove {
-            self.remove_tree_last_action();
+            match subject {
+                TreeSubject::ActiveLayer => self.remove_tree_last_action(),
+                TreeSubject::Canvas => self.remove_canvas_last_action(),
+            }
         }
         if request.clone {
             self.clone_tree_view(index);
         }
         if let Some(id) = request.jump {
-            self.jump_to_history_node(id);
+            match subject {
+                TreeSubject::ActiveLayer => self.jump_to_history_node(id),
+                TreeSubject::Canvas => self.jump_canvas_node(id),
+            }
         }
     }
 
     /// The Clone button: a new window with the SAME scroll state (reading
-    /// direction and anchor), one cascade step away. A one-shot pin makes
-    /// the first frame land on the copied scroll position.
+    /// direction, anchor and SUBJECT), one cascade step away. A one-shot
+    /// pin makes the first frame land on the copied scroll position.
     fn clone_tree_view(&mut self, source_index: usize) {
         let mut view = self.tree_views[source_index];
         self.tree_clones += 1;
@@ -286,6 +328,27 @@ impl App {
         self.tree_views.push(view);
     }
 
+    /// The canvas-size row's "History Tree" item (owner request
+    /// 2026-12-16): a CANVAS-subject window — the size pseudo-layer's
+    /// personal, resize-only tree, first-open spot stepped like a clone's.
+    /// Each item click spawns one more; the user closes them freely.
+    pub(super) fn open_canvas_tree_window(&mut self) {
+        let mut view = TreeView::main();
+        self.tree_clones += 1;
+        view.id = Id::unique(("history_tree_canvas_window", self.tree_clones));
+        view.subject = TreeSubject::Canvas;
+        view.open = true;
+        view.cascade = CLONE_CASCADE_STEP * self.tree_clones as f32;
+        view.placement = WindowPlacement::default().with_first_open_anchors(WindowAnchor {
+            x: AxisAnchor::Max,
+            y: AxisAnchor::Min,
+        });
+        view.prev_offset = None;
+        view.pin = Some(Pin::End);
+        view.seen_generation = self.layers.canvas_generation();
+        self.tree_views.push(view);
+    }
+
     /// Debug "-": remove the last action of the active layer (the head's
     /// PNG goes with it; children keep theirs) and retarget every window
     /// that was pinned to it (owner rule 2026-11-12: nearest action
@@ -302,7 +365,14 @@ impl App {
         self.retarget_views_after_removal(&removal);
     }
 
-    fn retarget_views_after_removal(&mut self, removal: &Removal) {
+    /// Retargets every view pinned to a REMOVED node (owner rule
+    /// 2026-11-12: nearest action forward, backward as last resort;
+    /// windows that sat at the graph's end keep following the end). The
+    /// node ids are document-wide unique, so a canvas-subject view can
+    /// never collide with a layer-subject one — the id match alone is
+    /// safe. `pub(super)`: the canvas tree's debug removal
+    /// ([`App::remove_canvas_last_action`]) retargets through it too.
+    pub(super) fn retarget_views_after_removal(&mut self, removal: &Removal) {
         for view in &mut self.tree_views {
             if view.anchor != Anchor::Node(removal.target) {
                 continue;
@@ -323,8 +393,10 @@ impl App {
     }
 
     /// Global active-layer switch (owner request 2026-11-13): the Layers
-    /// window owns it, and every History Tree window shows the new layer's
-    /// graph from its end.
+    /// window owns it, and every LAYER-subject History Tree window shows
+    /// the new layer's graph from its end. Canvas-subject windows (owner
+    /// request 2026-12-16) ignore the switch — the canvas's tree is its
+    /// own.
     pub(super) fn switch_active_layer(&mut self, layer: usize) {
         if layer >= self.layers.count() {
             return;
@@ -332,20 +404,27 @@ impl App {
         self.layers.set_active_layer(layer);
         let generation = self.layers.generation();
         for view in &mut self.tree_views {
+            if view.subject != TreeSubject::ActiveLayer {
+                continue;
+            }
             view.anchor = Anchor::End;
             view.pin = Some(Pin::End);
             view.seen_generation = generation;
         }
     }
 
-    /// New / Open dropped the document: follow the (now fresh) end again.
+    /// New / Open dropped the document: follow the (now fresh) end again
+    /// — every window, both subjects (the canvas's tree restarted too).
     pub(super) fn reset_tree_views(&mut self) {
         let generation = self.layers.generation();
         for view in &mut self.tree_views {
             view.anchor = Anchor::End;
             view.pin = Some(Pin::End);
             view.prev_offset = None;
-            view.seen_generation = generation;
+            view.seen_generation = match view.subject {
+                TreeSubject::ActiveLayer => generation,
+                TreeSubject::Canvas => self.layers.canvas_generation(),
+            };
         }
     }
 }
@@ -356,9 +435,18 @@ impl App {
 fn tree_content(app: &mut App, ui: &mut egui::Ui, view: &mut TreeView, request: &mut ViewRequest) {
     ui.set_min_width(200.0);
 
-    // The ACTIVE layer follows the Layers window (owner request 2026-11-13:
-    // the switcher moved out of here) — a passive label only.
-    ui.weak(format!("Layer: {}", app.layers.active_layer_name()));
+    // A passive label names the SUBJECT (owner request 2026-11-13: the
+    // layer switcher moved out of here; owner request 2026-12-16: the
+    // canvas-subject windows name the canvas and its LIVE size).
+    match view.subject {
+        TreeSubject::ActiveLayer => {
+            ui.weak(format!("Layer: {}", app.layers.active_layer_name()));
+        }
+        TreeSubject::Canvas => {
+            let (width, height) = app.layers.canvas_size();
+            ui.weak(format!("Canvas: {width} × {height}"));
+        }
+    }
 
     // Direction toggle (per window), Clone, debug remove.
     ui.horizontal(|ui| {
@@ -388,7 +476,13 @@ fn tree_content(app: &mut App, ui: &mut egui::Ui, view: &mut TreeView, request: 
             request.clone = true;
         }
         if ui
-            .add_enabled(app.layers.can_remove_last(), egui::Button::new("-"))
+            .add_enabled(
+                match view.subject {
+                    TreeSubject::ActiveLayer => app.layers.can_remove_last(),
+                    TreeSubject::Canvas => app.layers.canvas_can_remove_last(),
+                },
+                egui::Button::new("-"),
+            )
             .on_hover_text("Remove last action (debug: tests the scroll fallback)")
             .clicked()
         {
@@ -418,10 +512,18 @@ fn tree_content(app: &mut App, ui: &mut egui::Ui, view: &mut TreeView, request: 
 
     // Content changed since the last frame? Then an anchored view may need
     // re-pinning: only changes that SHIFT earlier rows move it — plain
-    // appends in the top-down order do not.
-    let generation = app.layers.generation();
+    // appends in the top-down order do not. The SUBJECT's own tree is the
+    // change source (owner request 2026-12-16: a canvas window watches the
+    // canvas's tree, a layer window the active layer's).
+    let (generation, last_change) = match view.subject {
+        TreeSubject::ActiveLayer => (app.layers.generation(), app.layers.last_change()),
+        TreeSubject::Canvas => (
+            app.layers.canvas_generation(),
+            app.layers.canvas_last_change(),
+        ),
+    };
     if view.seen_generation != generation {
-        let shifts_rows = match app.layers.last_change() {
+        let shifts_rows = match last_change {
             Change::Removed | Change::Reset => true,
             Change::Added => direction == Direction::BottomUp,
             Change::Moved => false,
@@ -432,7 +534,10 @@ fn tree_content(app: &mut App, ui: &mut egui::Ui, view: &mut TreeView, request: 
         view.seen_generation = generation;
     }
 
-    let layout = app.layers.layout();
+    let layout = match view.subject {
+        TreeSubject::ActiveLayer => app.layers.layout(),
+        TreeSubject::Canvas => app.layers.canvas_layout(),
+    };
     let mut rows = layout.rows.clone();
     if direction == Direction::BottomUp {
         rows.reverse();
@@ -490,3 +595,6 @@ fn tree_content(app: &mut App, ui: &mut egui::Ui, view: &mut TreeView, request: 
     view.prev_offset = Some(offset);
     view.at_end = at_end;
 }
+
+#[cfg(test)]
+mod tests;

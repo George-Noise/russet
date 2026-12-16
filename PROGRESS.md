@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Refactor: the size model — the canvas lives its own life (owner request 2026-12-16, the §3.6 Sizes law repealed) | done — full gate green (537 default / 550 mcp, +6 tests); wasm check green; the Xvfb visual-driver pass green + a frame grab eyeballed the pinned row | `layers.rs::CanvasState` owns the size (a resize-only personal tree; the size derives from the head). Canvas-mode resize = the size + ONE canvas-tree node, layers untouched; Image mode adds the per-layer rescale nodes; the 3×3 anchor and the base-choice dialog are GONE. The pseudo-row sits AFTER the scroll; its "History Tree" item opens the canvas-subject window — a node click jumps the size and touches no layer. THE LAZY FIT: every write path first crop/pads a mismatched layer top-left (visually nothing changes — composite byte-equality test), ONE `resize` node in THAT LAYER's tree, the gesture's node on top. V125 born, V124 amended. |
 | Feat: the Layers window's canvas-size pseudo-row — the canvas becomes the list's pinned, text-only bottom row whose double-click and one-item RMB menu open the same Resize Canvas dialog (owner request 2026-12-16) | done — full gate green (532 default / 545 mcp, +8 tests); wasm check green; the Xvfb visual-driver pass green + a frame grab eyeballed the row | The canvas size decouples from the bottom layer's ROW in the Layers list: the list ends UNDER the bottom layer with one PINNED pseudo-row (36 pt = about 2/3 of the 56-pt layer row, `CANVAS_ROW_HEIGHT` — no thumbnail to house, never cramped) that carries NO eye and NO thumbnail, only the label "Canvas size: <width> × <height>" reading the LIVE canvas (`canvas_row_label`; it follows every resize). The text starts at the row's CONTENT column (`THUMB_LEFT_INSET` — the same x the previews start at, the eye/thumb offsets became shared EYE_* constants) and is CENTERED vertically. The row is inert toward the stack: its rect never joins `layer_row_rects` (the drag's row mapping cannot see it — unmovable, no insertion line lands inside it), a click never selects, it never becomes ACTIVE (so F2 rename cannot reach it), and no rename path exists. A double-click and its ONE-item context menu ("Resize Canvas…") both open the SAME dialog the Canvas menu opens (`LayerRequest::resize_canvas` → `open_resize_dialog`). The size MODEL untouched — the bottom layer still owns the canvas (SPEC §3.6 Sizes law); the pseudo-row is the list's display of it plus the resize entry point. SPEC §3.6 Layers bullet; V124 born |
 | UX: the Layers window's first-open position drops to the zoom % label's breathing room — the gap above the label equals its inset below (owner request 2026-12-16) | done — full gate green (524 default / 537 mcp, +1 test); the Xvfb pixel probe green (9 px below the label vs 10 px above) | The static 36-pt bottom gap (0.5rem + 1.75rem, owner request 2026-11-10) becomes LABEL-DERIVED: `layers_first_open_lift` reads the label's painted galley rect (`App::zoom_label_rect` — `draw_canvas` stores it before the windows render) and pins the window's bottom edge exactly one `ZOOM_LABEL_INSET_BOTTOM` (6 pt) above the label's top edge — symmetric breathing room, font-change-proof; the static 1.75rem stays as the None-fallback; the label's font/insets became shared constants (the two literal call sites could drift before). First-open bottom gap 36 → 28 pt; the smartphone flush-0 rule and every §3.11 mechanic untouched. SPEC §3.11 "First-open positions" paragraph; V123 born |
 | UX: the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever (owner request 2026-12-16) | done — full gate green (523 default / 536 mcp, +1 test) | `history_window_open` flips to FALSE in `App::build` — every platform and viewport, the former smartphone-only compact rule made global; the phone branch of `latch_smartphone_session` is GONE (redundant) while the latch itself stays — the frozen verdict still drives the compact first-open flush-0 gaps (SPEC §3.11); View ▸ Tool Log stays live (the user's only lever), the window's ✕ closes it back, and the ActionLog keeps recording every row underneath while the window is closed. +1 headless test (a fresh app starts with ONLY the Tool Log closed, the log records a theme row while closed, the View toggle re-opens it); the smartphone-latch test updated for the new semantics. SPEC §3.1 View row + §3.6 log bullet + §3.11 smartphone paragraph; V122 born |
@@ -67,7 +68,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 532 green (± `--features mcp` → 545; 1 ignored) — 2026-12-16, the canvas-size pseudo-row round. Wasm check green (the shared layers-window UI changed); the Xvfb visual-driver pass green.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 537 green (± `--features mcp` → 550; 1 ignored) — 2026-12-16, the size-model rework round. Wasm check green; the Xvfb visual-driver pass green.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -76,11 +77,48 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted SEVEN times 2026-12-15..16:
+## older entries live in PROGRESS-archive.md (compacted EIGHT times 2026-12-15..16:
 ## the four pre-2026-12-14 entries, the two 2026-12-14/15 Layers entries, the Layers
 ## follow-up entry, then the six-biggest-files split entry, the second-split entry,
-## the png-compression entry, and the WebGL-explainer entry; the seventh moved the
-## WebGL entry).
+## the png-compression entry, the WebGL-explainer entry, and the favicon-minification
+## entry; the eighth moved the favicon entry).
+
+### 2026-12-16 — `Refactor:` the size model — the canvas lives its own life: a standalone size state with a resize-only personal history, node jumps that recalculate no layer, the lazy per-draw fit, the pseudo-row pinned after the scroll (owner request 2026-12-16, the §3.6 Sizes law of 2026-11-17 REPEALED)
+
+- **What:** the owner repealed the bottom-layer-owns-the-canvas law. (1) `layers.rs::CanvasState`
+  owns the size: an initial size + a `LayerTree` carrying ONLY resizes (a crop's canvas side
+  records as one too); the CURRENT size derives from the tree's head — never a layer's.
+  (2) Canvas-mode resize = the canvas size + ONE canvas-tree node (the 3×3 anchor grid and
+  the base-choice "Canvas Size Source" dialog die with the law; `ResizeAnchor` deleted);
+  Image mode keeps the filter and rescales every layer (`rescale_all_layers`, per-layer
+  nodes). (3) The pseudo-row moved OUT of the scroll (always visible; the layers-window
+  tests read it through a STABLE `interact` response id, and a wheel test pins the row
+  against the list's scroll); its "History Tree" menu item opens the canvas-subject window
+  (`tree_window.rs::TreeSubject::Canvas`, "Canvas History Tree") — a dot click jumps the
+  CANVAS SIZE and recalculates NO layer. (4) THE LAZY FIT: every active-layer write path
+  (stroke press, Fill, Line/Shape/Text commits, Cut, Paste, the move lift, the MCP stroke)
+  runs the draw gate `fit_active_layer_to_canvas` — a mismatched layer top-left crop/pads
+  FIRST, changing NOTHING visually (byte-equality composite test), records ONE `resize`
+  node in THAT LAYER's tree, the gesture's node lands on top; undo twice restores the
+  layer's native size, never the canvas. The durable facts live in SPEC §3.6/§3.8 and the
+  module docs; the below-scroll reserve (row + toolbar) replaced the toolbar-only one.
+- **Files:** src/layers.rs (CanvasState + the canvas-tree API + fit/rescale/crop; the old
+  resize trio removed), src/layers/{resize,snapshot,composite}.rs, src/history_tree.rs
+  (the anchor removed), src/app.rs (apply_resize, jump_canvas_node, remove_canvas_last_
+  action, the draw-gate wrapper), src/app/dialogs.rs, src/app/document.rs, src/app/
+  layers_window{,/row_paint,/toolbar}.rs, src/app/tree_window.rs + NEW tree_window/tests.rs,
+  the gate call sites (input/stroke, input/pick_fill, preview/commit, text_tool,
+  selection/ops, selection/move_drag, mcp/tools/edits) + queries.rs, SPEC.md (§3.6, §3.8,
+  §3.7, §7), DEBTS-verification.md (V124 amended, V125 born), DEBTS-functional.md (F23
+  note), PROGRESS.md (this entry + the snapshot + the eighth compaction).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 38 s hot (rules + fmt + clippy
+  default/mcp/fill-bench + cargo test 537 default / 550 mcp, +6 tests, 1 ignored);
+  `cargo check --target wasm32-unknown-unknown` green; the SANDBOX.md Xvfb lane: ALL
+  VISUAL-DRIVER SCENARIOS GREEN (mcp build) + a frame grab eyeballed the pinned row.
+- **Owner-checks:** V125 born (the rework's Windows click-through); V124 amended in place
+  (the row's new position + the menu's second item). Nothing else moved.
+- **Commit title:** `Refactor: the canvas size lives its own life — a standalone size state with a resize-only personal history tree (node jumps recalculate no layer), the lazy visually-neutral per-draw fit, and the pseudo-row pinned after the scroll; the 3×3 anchor and the base-choice dialog die with the repealed law`
 
 ### 2026-12-16 — `Feat:` the Layers window's canvas-size pseudo-row — a pinned, text-only bottom row whose double-click and one-item RMB menu open the same Resize Canvas dialog (owner request 2026-12-16)
 
@@ -170,32 +208,3 @@
   windows stay open; View ▸ Tool Log opens and ✕ closes; the log shows the actions done while it
   was closed; the web build on desktop AND phone-width viewports behaves the same).
 - **Commit title:** `UX: the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever, the log keeps recording underneath`
-
-### 2026-12-16 — `Build:` the release web build minifies the favicon — a trunk post_build hook runs the new self-rooted scripts/svgmin helper
-
-- **What:** the owner's request — minify the .svg at `trunk build --release` with the look unchanged, a
-  new dependency allowed with a report, the icon staying release-only. The `post_build` hook (Trunk.toml)
-  runs `cargo run --manifest-path scripts/svgmin/Cargo.toml`: the helper exits unless `TRUNK_PROFILE=release`
-  (dev no-op — the intermediate dev unlock the owner offered was never needed), finds the staged
-  `icon-<16-hex>.svg`, minifies it losslessly (usvg 0.45 parse → one-line write, coordinates/transform
-  precision 9 — the first precision re-rendering the frozen icon PIXEL-EXACT at 512/256/128/64/32/16 px;
-  21740 → 10109 bytes, −53.5 %), renames it to its own sha384 content hash and refreshes the staged
-  index.html link's href + integrity (the page's comment block itself mentions the tag pattern, so the
-  patcher keys on the exact href, never the text). Any staging inconsistency fails the build loudly.
-- **Files:** NEW `scripts/svgmin/` (self-rooted crate: Cargo.toml + Cargo.lock + src/main.rs +
-  src/tests.rs); `Trunk.toml` (the hook + docs); `web/index.html` (comment); `SPEC.md` §1 row + §8;
-  `TIMING.md` row; `.gitignore` (+`/scripts/svgmin/target`); `DEBTS-verification.md` (V121).
-- **Dependencies (the owner's report ask):** ADDED `sha2` 0.10 + `base64` 0.22 — integrity-digest
-  recompute only, build-time only, in the helper's OWN lock (the main crate's Cargo.toml/Cargo.lock and
-  the flake untouched). NOT added: `svgo` (a Node.js toolchain requirement on every release lane) and
-  `svg-hush` (an extra crate) — the usvg round-trip rides the ALREADY-PINNED usvg 0.45 line (zero new SVG
-  implementations) and lands pixel-exact, so nothing heavier is justified.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 35 s (rules + fmt + clippy default/mcp/fill-bench
-  + cargo test 522 default / 535 mcp — the root crate untouched); `cargo test --manifest-path
-  scripts/svgmin/Cargo.toml` 10 green; `trunk build --release` green with the hook line (21740 → 10109
-  bytes, now icon-9025726d34037fd5.svg; the dist digest re-verified against the file bytes); `trunk build`
-  (dev) green with the favicon byte-identical (21740 B, original hash, hook silent).
-- **Owner-checks:** V121 born (the minified favicon in a REAL browser + one `nix run .#web-build-release`
-  on his machine — the hook's cargo-run path under the flake lane).
-- **Commit title:** `Build: the release web build minifies the favicon — a trunk post_build hook runs the self-rooted scripts/svgmin helper (usvg round-trip, pixel-exact look, -53.5 %); dev builds stay byte-identical`
-

@@ -1,7 +1,8 @@
-//! Resize half of the layers tests (owner request 2026-11-17): the anchor
-//! geometry, the crop/pad offsets, the resampling and the whole-stack
-//! `resize_all` commit (buffers + per-layer `resize` nodes). The codec
-//! tests live in the sibling `snapshot.rs`, the blending in `composite.rs`.
+//! Resize half of the layers tests: the crop/pad offsets, the resampling,
+//! and the 2026-12-16 size model's pieces — the canvas's own resize-only
+//! tree, the size derived from its head, the Image-mode per-layer rescale
+//! and the LAZY FIT (the draw gate). The codec tests live in the sibling
+//! `snapshot.rs`, the blending in `composite.rs`.
 
 use super::*;
 
@@ -11,48 +12,6 @@ fn filled_pixmap(width: u32, height: u32, color: Color) -> Pixmap {
     let mut pixmap = Pixmap::new(width, height).expect("test pixmap");
     pixmap.fill(color);
     pixmap
-}
-
-fn canvas_info(width: u32, height: u32, anchor: ResizeAnchor) -> ResizeInfo {
-    ResizeInfo {
-        mode: ResizeMode::Canvas,
-        from_w: 0,
-        from_h: 0,
-        to_w: width,
-        to_h: height,
-        anchor: Some(anchor),
-        filter: None,
-    }
-}
-
-#[test]
-fn anchor_offsets_pin_the_chosen_side_and_center_floors() {
-    // Grow 10→14 wide, 10→15 tall: the delta is +4 / +5.
-    assert_eq!(anchor_offset(ResizeAnchor::TopLeft, 10, 10, 14, 15), (0, 0));
-    assert_eq!(
-        anchor_offset(ResizeAnchor::TopRight, 10, 10, 14, 15),
-        (4, 0)
-    );
-    assert_eq!(
-        anchor_offset(ResizeAnchor::BottomLeft, 10, 10, 14, 15),
-        (0, 5)
-    );
-    assert_eq!(
-        anchor_offset(ResizeAnchor::BottomRight, 10, 10, 14, 15),
-        (4, 5)
-    );
-    // Center: floor of +4/+5 — the extra odd pixel goes right/bottom.
-    assert_eq!(anchor_offset(ResizeAnchor::Center, 10, 10, 14, 15), (2, 2));
-
-    // Shrink 10→7 wide, 10→8 tall: the delta is −3 / −2.
-    assert_eq!(anchor_offset(ResizeAnchor::TopLeft, 10, 10, 7, 8), (0, 0));
-    assert_eq!(anchor_offset(ResizeAnchor::TopRight, 10, 10, 7, 8), (-3, 0));
-    assert_eq!(
-        anchor_offset(ResizeAnchor::BottomRight, 10, 10, 7, 8),
-        (-3, -2)
-    );
-    // Center crop of an odd amount takes the extra pixel from the LEFT.
-    assert_eq!(anchor_offset(ResizeAnchor::Center, 10, 10, 7, 8), (-2, -1));
 }
 
 #[test]
@@ -134,126 +93,221 @@ fn scaled_layer_size_rounds_proportionally_and_never_hits_zero() {
 }
 
 #[test]
-fn canvas_mode_resizes_every_layer_by_the_same_anchor_and_records_nodes() {
+fn a_canvas_resize_records_one_node_in_the_canvas_tree_only() {
     let mut stack = LayerStack::new(20, 10);
-    let added = stack.add_layer(20, 10);
-    stack.set_active_layer(0);
+    stack.add_layer(20, 10);
 
-    stack.resize_all(
-        ResizeMode::Canvas,
-        30,
-        15,
-        ResizeAnchor::TopLeft,
-        ResizeFilter::Bicubic,
-    );
+    let (from_w, from_h) = stack.record_canvas_resize((30, 15), ResizeMode::Canvas, None);
 
-    // Both buffers crop/pad to the new size.
-    assert_eq!(stack.layer(0).map(|l| l.pixmap().width()), Some(30));
-    assert_eq!(stack.layer(0).map(|l| l.pixmap().height()), Some(15));
-    assert_eq!(stack.layer(added).map(|l| l.pixmap().width()), Some(30));
-    // Each tree gained ONE resize node on top of the Start root.
-    assert_eq!(stack.layer_nodes(0).map(|nodes| nodes.len()), Some(2));
-    assert_eq!(stack.layer_nodes(added).map(|nodes| nodes.len()), Some(2));
-    let node = stack.layer_nodes(0).expect("nodes")[1].clone();
+    assert_eq!((from_w, from_h), (20, 10), "the record reads the old size");
+    assert_eq!(stack.canvas_size(), (30, 15), "the size IS the head's");
+    // The canvas's tree grew by exactly ONE resize node; the canvas's
+    // tree is the SIZE's personal history — nothing else landed there
+    // and NO layer tree was touched (owner request 2026-12-16).
+    assert_eq!(stack.canvas_layout().rows.len(), 2);
+    let id = stack.canvas_head().expect("the resize node");
+    let node = stack.canvas_node(id).expect("known node");
     assert_eq!(node.kind, ActionKind::Resize);
     let info = node.resize.expect("resize node carries the choices");
     assert_eq!(info.mode, ResizeMode::Canvas);
-    assert_eq!(info.anchor, Some(ResizeAnchor::TopLeft));
     assert_eq!(info.filter, None);
     assert_eq!((info.from_w, info.from_h), (20, 10));
     assert_eq!((info.to_w, info.to_h), (30, 15));
-    assert_eq!(info.summary(), "canvas 20×10→30×15 (TL)");
+    assert_eq!(info.summary(), "canvas 20×10→30×15");
+    assert_eq!(stack.layer_nodes(0).map(|nodes| nodes.len()), Some(1));
+    assert_eq!(stack.layer_nodes(1).map(|nodes| nodes.len()), Some(1));
+    assert_eq!(
+        stack
+            .layer(0)
+            .map(|l| (l.pixmap().width(), l.pixmap().height())),
+        Some((20, 10)),
+        "a Canvas-mode resize touches no layer buffer"
+    );
+    assert_eq!(
+        stack
+            .layer(1)
+            .map(|l| (l.pixmap().width(), l.pixmap().height())),
+        Some((20, 10))
+    );
 }
 
 #[test]
-fn image_mode_rescales_layers_proportionally_and_names_the_filter() {
+fn the_canvas_size_derives_from_the_head_and_a_jump_follows_the_node() {
+    let mut stack = LayerStack::new(20, 10);
+
+    stack.record_canvas_resize((30, 15), ResizeMode::Canvas, None);
+    stack.record_canvas_resize((50, 25), ResizeMode::Canvas, None);
+    assert_eq!(stack.canvas_size(), (50, 25));
+
+    // Jumping back to the FIRST resize node: the canvas is 30×15 again —
+    // and nothing else happened (the layers stay where they are).
+    let first_id = stack
+        .canvas_layout()
+        .rows
+        .iter()
+        .find(|row| {
+            stack.canvas_node(row.id).is_some_and(|n| {
+                n.resize
+                    .is_some_and(|info| (info.to_w, info.to_h) == (30, 15))
+            })
+        })
+        .map(|row| row.id)
+        .expect("the first resize node");
+    assert_eq!(stack.canvas_jump_to(first_id), Some((30, 15)));
+    assert_eq!(stack.canvas_size(), (30, 15));
+
+    // Jumping to the Start root: the document's INITIAL size.
+    assert_eq!(stack.canvas_jump_to(2), Some((20, 10)));
+    assert_eq!(stack.canvas_size(), (20, 10));
+    assert_eq!(stack.canvas_initial_size(), (20, 10));
+    assert!(!stack.canvas_jump_to(999).is_some(), "unknown node refused");
+}
+
+#[test]
+fn an_image_mode_rescale_scales_every_layer_and_names_the_filter() {
     let mut stack = LayerStack::new(20, 10);
     let added = stack.add_layer(20, 10);
 
-    stack.resize_all(
-        ResizeMode::Image,
-        40,
-        20,
-        ResizeAnchor::Center,
-        ResizeFilter::Nearest,
-    );
+    // The canvas's own node first (the caller's order), then the layers.
+    let (old_w, old_h) =
+        stack.record_canvas_resize((40, 20), ResizeMode::Image, Some(ResizeFilter::Nearest));
+    stack.rescale_all_layers(old_w, old_h, 40, 20, ResizeFilter::Nearest);
 
-    // The bottom layer IS the canvas — it lands exactly on the target.
+    // A layer at the canvas size lands exactly on the target.
     assert_eq!(stack.layer(0).map(|l| l.pixmap().width()), Some(40));
     assert_eq!(stack.layer(added).map(|l| l.pixmap().width()), Some(40));
+    // The canvas's node carries the Image mode + the filter; each layer's
+    // own node carries its own rescale with the same filter.
+    let canvas_node = stack
+        .canvas_node(stack.canvas_head().expect("the canvas node"))
+        .expect("known node");
+    assert_eq!(
+        canvas_node.resize.expect("recorded").summary(),
+        "image 20×10→40×20 (nearest neighbor)"
+    );
     let node = stack.layer_nodes(added).expect("nodes")[1].clone();
+    assert_eq!(node.kind, ActionKind::Resize);
     let info = node.resize.expect("resize node carries the choices");
     assert_eq!(info.mode, ResizeMode::Image);
-    assert_eq!(info.anchor, None);
     assert_eq!(info.filter, Some(ResizeFilter::Nearest));
     assert_eq!(info.summary(), "image 20×10→40×20 (nearest neighbor)");
 }
 
 #[test]
-fn resize_nodes_participate_in_undo_like_any_action() {
+fn a_layer_restore_moves_the_layer_only_the_canvas_stays() {
+    // The 2026-12-16 repeal: restoring an old node restores its NATIVE
+    // size and the CANVAS is never touched (the former bottom-layer rule
+    // is gone). The model's part: undo on the layer's tree moves the head
+    // while `canvas_size` stays wherever the canvas's tree says.
     let mut stack = LayerStack::new(20, 10);
+    stack
+        .record_action(ActionKind::Pencil, Color32::BLACK, None)
+        .expect("encoded");
+    stack.record_canvas_resize((40, 20), ResizeMode::Canvas, None);
 
-    stack.resize_all(
-        ResizeMode::Canvas,
-        40,
-        20,
-        ResizeAnchor::TopLeft,
-        ResizeFilter::Bilinear,
-    );
-    assert_eq!(stack.layer(0).map(|l| l.pixmap().width()), Some(40));
-    assert!(stack.can_undo());
-
-    assert!(stack.undo());
-    // The head is back at the Start root — the NATIVE 20×10 canvas, which
-    // the app restores as the layer's buffer (the bottom layer owns the
-    // canvas size, so the display buffer follows in app.rs).
+    assert!(stack.undo(), "the layer's undo reaches its own Start root");
     assert_eq!(
-        stack.layer(0).map(|l| l.pixmap().width()),
-        Some(40),
-        "the model keeps buffers; app.rs restores from the snapshot"
+        stack.canvas_size(),
+        (40, 20),
+        "the canvas tree is independent"
     );
-    let head = stack.head().expect("Start root");
-    let restored = decode_snapshot(&stack.node(head).expect("known").snapshot).expect("decodes");
-    assert_eq!(restored.width(), 20);
-    assert_eq!(restored.height(), 10);
-
-    assert!(stack.redo());
-    let head = stack.head().expect("resize node");
-    let restored = decode_snapshot(&stack.node(head).expect("known").snapshot).expect("decodes");
-    assert_eq!(restored.width(), 40);
 }
 
 #[test]
-fn fit_bottom_to_pads_the_new_base_and_records_its_node() {
+fn fit_active_to_canvas_pads_and_crops_top_left_and_records_a_layer_node() {
     let mut stack = LayerStack::new(30, 30);
-    // Simulate the divergent-successor state: a smaller bottom layer.
+    // The active layer is SMALLER than the canvas: the fit pads it.
     stack
         .active_mut()
         .set_pixmap(filled_pixmap(10, 8, Color::from_rgba8(255, 0, 0, 255)));
 
-    stack.fit_bottom_to(30, 30);
+    assert!(stack.fit_active_to_canvas(), "a mismatched layer fits");
 
-    // The bottom layer IS the active one here — `active()` sees the pad.
-    let bottom = stack.active();
+    let fitted = stack.active();
     assert_eq!(
-        (bottom.pixmap().width(), bottom.pixmap().height()),
+        (fitted.pixmap().width(), fitted.pixmap().height()),
         (30, 30)
     );
-    let inside = bottom.pixmap().pixel(5, 5).expect("in bounds").demultiply();
+    let inside = fitted.pixmap().pixel(5, 5).expect("in bounds").demultiply();
     assert_eq!((inside.red(), inside.alpha()), (255, 255));
-    let pad = bottom.pixmap().pixel(25, 25).expect("in bounds");
+    let pad = fitted.pixmap().pixel(25, 25).expect("in bounds");
     assert_eq!(pad.alpha(), 0, "top-left anchored: padding right/bottom");
     let node = stack.layer_nodes(0).expect("nodes")[1].clone();
     assert_eq!(
         node.resize.expect("recorded").summary(),
-        "canvas 10×8→30×30 (TL)"
+        "canvas 10×8→30×30",
+        "the lazy fit carries no filter detail (its top-left geometry is the model's law)"
+    );
+    // The canvas's own tree did NOT grow — the fit belongs to the LAYER.
+    assert_eq!(stack.canvas_layout().rows.len(), 1);
+
+    // A second fit is a no-op: the layer already matches (no double node).
+    assert!(!stack.fit_active_to_canvas());
+    assert_eq!(stack.layer_nodes(0).map(|nodes| nodes.len()), Some(2));
+
+    // A BIGGER-than-canvas layer crops from the top-left (the padded
+    // columns/rows past the canvas were never visible).
+    stack
+        .active_mut()
+        .set_pixmap(filled_pixmap(40, 20, Color::from_rgba8(0, 0, 255, 255)));
+    assert!(stack.fit_active_to_canvas());
+    let fitted = stack.active();
+    assert_eq!(
+        (fitted.pixmap().width(), fitted.pixmap().height()),
+        (30, 30)
+    );
+    let node = stack.layer_nodes(0).expect("nodes")[2].clone();
+    assert_eq!(
+        node.resize.expect("recorded").summary(),
+        "canvas 40×20→30×30"
     );
 }
 
 #[test]
-fn canvas_info_summary_uses_anchor_codes() {
-    let mut info = canvas_info(100, 80, ResizeAnchor::BottomRight);
-    info.from_w = 50;
-    info.from_h = 40;
-    assert_eq!(info.summary(), "canvas 50×40→100×80 (BR)");
+fn the_lazy_fit_never_changes_a_visible_pixel() {
+    // THE OWNER'S RULE (owner request 2026-12-16: "so that visually
+    // nothing changes on the canvas"): the composite of the stack before
+    // the fit equals the composite after it, byte for byte — the padded
+    // area is transparent (what showed through) and the cropped area was
+    // clipped anyway (never visible).
+    let mut stack = LayerStack::new(20, 10);
+    let mut small = Pixmap::new(12, 6).expect("test pixmap");
+    small.fill(Color::from_rgba8(200, 30, 40, 255));
+    stack.active_mut().set_pixmap(small);
+    // The display buffer: the PRE-fit composite.
+    let mut before = Pixmap::new(20, 10).expect("test pixmap");
+    composite(stack.stack(), &mut before, 0, 0, 20, 10);
+
+    assert!(stack.fit_active_to_canvas());
+
+    let mut after = Pixmap::new(20, 10).expect("test pixmap");
+    composite(stack.stack(), &mut after, 0, 0, 20, 10);
+    assert_eq!(
+        after.data(),
+        before.data(),
+        "the fit is visually neutral at (0,0)"
+    );
+}
+
+#[test]
+fn a_crop_resizes_the_canvas_and_records_its_own_node() {
+    let mut stack = LayerStack::new(30, 30);
+    stack.add_layer(30, 30);
+
+    stack.crop_all(5, 5, 10, 8);
+
+    // Every layer cropped to the rect (its own crop nodes), the canvas is
+    // the rect's size, and the canvas's tree carries that change as ONE
+    // resize node without detail (the geometry lives in the crop nodes).
+    assert_eq!(stack.canvas_size(), (10, 8));
+    assert_eq!(stack.canvas_layout().rows.len(), 2);
+    let node = stack
+        .canvas_node(stack.canvas_head().expect("the canvas node"))
+        .expect("known node");
+    assert_eq!(
+        node.resize.expect("recorded").summary(),
+        "canvas 30×30→10×8",
+        "no filter — no detail suffix"
+    );
+    assert_eq!(stack.layer_nodes(0).map(|nodes| nodes.len()), Some(2));
 }

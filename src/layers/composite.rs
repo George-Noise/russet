@@ -17,8 +17,8 @@ use super::Layer;
 /// of `dst` (the display buffer): clears the region, then premultiplied
 /// src-over per layer. Layers composite at (0,0) — a layer smaller than
 /// `dst` only contributes its overlap, a larger one is clipped to the
-/// region (owner request 2026-11-17: mixed-size layers are legal — the
-/// BOTTOM layer owns the canvas size).
+/// region (mixed-size layers are legal AND NORMAL since the 2026-12-16
+/// size model — the canvas size is the size pseudo-layer's own state).
 pub fn composite(layers: &[Layer], dst: &mut Pixmap, x: u32, y: u32, w: u32, h: u32) {
     let dst_w = dst.width();
     let dst_h = dst.height();

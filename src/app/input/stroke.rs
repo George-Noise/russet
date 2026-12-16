@@ -346,6 +346,13 @@ impl App {
                 // One gesture = one tool: frozen here, used by every paint
                 // call and by the release's node kind.
                 self.stroke_tool = Some(self.tools.tool);
+                // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16):
+                // a layer smaller/larger than the canvas fits FIRST — a
+                // visually neutral top-left crop/pad recorded as one
+                // `resize` node in the LAYER's tree; the gesture's node
+                // lands on top of it. Before the clip snapshot and the wet
+                // layer, so both read the FITTED buffer.
+                self.fit_active_layer_to_canvas();
                 // The gesture's clip snapshot (owner request 2026-11-21): an
                 // active selection confines the stroke to its region. The
                 // selection cannot change mid-stroke (the OPS buttons need

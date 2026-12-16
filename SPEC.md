@@ -374,8 +374,8 @@ Coordinate limits: smoothed-piece points — `f32` in canvas space; clip to `0..
 
 ### 3.6 Undo / Redo — per-layer history trees (owner request 2026-11-13)
 
-The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the stack,
-`history_tree.rs` the DAG); the prototype's 20-snapshot stack is gone.
+The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the stack
+and the canvas's own resize-only tree; `history_tree.rs` the DAG); the prototype's 20-snapshot stack is gone.
 
 - Every completed drawing gesture that WROTE at least one pixel of the active layer is ONE
   node on the ACTIVE layer's tree: pencil/brush/eraser strokes and the Line/Curve/Shape/Text
@@ -447,24 +447,10 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
   800×600→300×200 @(100,50)" — so no second one is prepended) is unchanged.
 - No node-count limit at this stage (owner decision 2026-11-13): the PNG compression
   keeps memory small; eviction-by-memory arrives together with the action model.
-- **Sizes (owner request 2026-11-17): the BOTTOM layer owns the canvas size** — its buffer
-  IS the canvas; every other layer keeps its own size and the composite draws layers at
-  (0,0), clipped to the canvas (mixed-size layers are legal). New layers are canvas-sized;
-  New/Open rebuild the stack with the one layer that IS the canvas.
-- **Resize commits ONE `resize` node PER LAYER** (owner request 2026-11-17: "record into
-  each layer's history-tree node all the choices made in the resize window"):
-  the new `ActionKind::Resize` carries a full `ResizeInfo` — the mode (canvas/image), the
-  layer's before/after sizes and the mode parameter (the 3×3 anchor or the resampling
-  filter). The History Tree row prints the summary ("resize canvas 800×600→1000×800
-  (TL)" — no node id since owner request 2026-11-21), the dot hover explains it, the MCP `get_history_tree` dumps the whole struct —
-  jumping a layer back beyond the resize tells the user what that resize did to THIS
-  layer. Canvas mode adapts every layer by the SAME anchor geometry (pixels keep their
-  positions relative to the anchor corner); Image mode rescales every layer
-  proportionally by the canvas factor with the chosen filter (premultiplied-correct,
-  the pinned `image` crate's `imageops`). Restoring an old node restores its NATIVE size
-  (the 2026-11-13 crop/pad-fit restore is retired) — a bottom-layer restore resizes the
-  canvas with it (the bottom layer owns the size), a non-bottom one just becomes
-  smaller/larger and the composite clips it.
+- **Sizes (owner request 2026-12-16, the 2026-11-17 bottom-layer law REPEALED): the canvas size is STANDALONE document state — the size pseudo-layer's own life**; no layer owns it. Every layer (the bottom one included) keeps its own pixmap size, and the composite draws layers at (0,0), clipped to the canvas (mixed-size layers are legal AND NORMAL). New layers are canvas-sized; New/Open rebuild the stack with one layer at the document's initial size. The canvas's size lives in its OWN history (the bullet below) — the current size is the head node's state, never a layer's.
+- **The canvas's PERSONAL HISTORY (owner request 2026-12-16): the size pseudo-layer has its own tree in the history-DAG world, carrying ONLY resizes** — the canvas cannot be drawn on, so no other action kind ever lands there (a crop's canvas-side size change records as a resize too: the canvas IS its size). The tree reuses the layer DAG wholesale (same nodes, same windows, same jump machinery); its node snapshots are a constant 1×1 placeholder (the canvas's state IS its size, carried in each node's `ResizeInfo` `to` sizes and in the Start root's initial size). **A node click in a canvas-subject History Tree window jumps the CANVAS SIZE to that node and recalculates NO layer** (the size pseudo-layer lives its own life) — a mismatched layer fits lazily (the bullet below) when it is next drawn on. The jump drops pending gestures and clears the selection like a dialog resize; zoom and pan do not change.
+- **The LAZY FIT — the draw gate of the size model (owner request 2026-12-16)**: when a layer whose size differs from the canvas is about to receive a drawing gesture (a freehand stroke's press, the Fill click, the Line/Shape/Text commits, Cut, Paste, a Select move's lift — every active-layer write path), it is fitted FIRST: a top-left crop/pad that changes NOTHING visually (the composite already clipped/padded it at (0,0)) — "so that visually nothing changes on the canvas" — but the fit IS a real change of the layer's buffer, so it records ONE `resize` node in THAT LAYER's tree, and the gesture's own node lands on top of it. Undoing the gesture then the fit brings the layer's native size back. A Canvas-mode dialog resize touches no layer — the lazy fit is the layers' whole adaptation path.
+- **Resize commits (owner request 2026-12-16, reworking the 2026-11-17 per-layer records)**: the dialog's commit records ONE `resize` node in the CANVAS's own tree carrying the full choices (`ResizeInfo` — the mode (canvas/image), the before/after sizes, the Image mode's resampling filter; there is no anchor parameter anymore — a Canvas-mode resize changes only the canvas size and the layers keep their (0,0)-anchored pixels, so there is nothing to keep in place). **Image mode additionally rescales every layer proportionally by the canvas factor** with the chosen filter (premultiplied-correct, the pinned `image` crate's `imageops`), ONE `resize` node per layer carrying the layer's own before/after sizes and the filter. The History Tree row prints the summary ("canvas 800×600→1000×800" / "image 800×600→1000×800 (bicubic)" — no node id since owner request 2026-11-21), the dot hover explains it, the MCP `get_history_tree` dumps the whole struct — jumping a layer back beyond the resize tells the user what that resize did to THIS layer. **Restoring an old node restores its NATIVE size — the canvas size is NEVER touched by a layer restore** (a layer just becomes smaller/larger and the composite clips it; the former bottom-layer-owns-the-canvas rule died with the repeal).
 - The owner's manual walkthrough scenarios of the resize × history coupling (chat,
   2026-11-17) have an automated counterpart: the OWNER-LOCKED whole-app scenario suite
   `app/scenarios` (headless real-`App` tests, one scenario = one continuous run). New
@@ -547,11 +533,15 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
   AFTER the layout pass through the viewport-clipped painter: they have NO height of their own and the rows never shift for them (no layout jitter). F2 (§3.9) starts the inline
   rename of the ACTIVE layer. The
   visibility eye stays the dot/ring pair (the open/closed-eye icon rework is F26 in
-  DEBTS-functional.md). The canvas-size PSEUDO-ROW (owner request 2026-12-16): the list
-  ends UNDER the bottom layer with ONE dedicated pinned row for the canvas itself — the
-  canvas size has its own row and is not read through the bottom layer's row. The row is
+  DEBTS-functional.md). The canvas-size PSEUDO-ROW (owner request 2026-12-16, reworked
+  the same day per the follow-up): the list's PINNED footer — one dedicated row for the
+  canvas itself, placed AFTER THE SCROLL (not inside it: the row is always on screen,
+  so a resize is one click away however long the list gets; it sits between the list's
+  viewport and the bottom toolbar) — the canvas size has its own row and is not read
+  through the bottom layer's row. The row is
   text-only: NO thumbnail, NO eye — one label "Canvas size: <width> × <height>" stating
-  the LIVE canvas size (it follows every resize). It starts at the row's CONTENT column
+  the LIVE canvas size (it reads the size model, so it follows every resize AND every
+  canvas-history jump). It starts at the row's CONTENT column
   (`THUMB_LEFT_INSET` — the same x the rows' thumbnails start at, so the column reads
   aligned) and is CENTERED vertically; the row is about TWO THIRDS of a layer row tall
   (36 pt, `CANVAS_ROW_HEIGHT` — no thumbnail to house, but never cramped). The row is
@@ -559,16 +549,18 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
   outside the drag's row mapping, so no reorder, no insertion line ever lands inside it),
   a click never selects it, it never becomes the ACTIVE layer, and it CANNOT BE RENAMED
   (no Rename item in its menu, the double-click opens the resize dialog, F2 can never
-  reach it because it is never the active layer). A double-click and the row's ONE-item
-  context menu ("Resize Canvas…") open the SAME "Resize Canvas" dialog the Canvas menu
-  opens (§3.8 — the same prefill, the same defaults). The size MODEL is untouched: the
-  bottom layer still owns the canvas size (the Sizes law above) — the pseudo-row is the
-  list's display of it plus the resize entry point.
+  reach it because it is never the active layer). A double-click and the context menu's
+  "Resize Canvas…" item open the SAME "Resize Canvas" dialog the Canvas menu
+  opens (§3.8 — the same prefill, the same defaults), and the menu's second item,
+  "History Tree", spawns the canvas's PERSONAL History Tree window (the resize-only
+  tree — see the canvas history bullet above): its dot clicks jump the canvas size and
+  recalculate no layer. The size model lives entirely in `layers.rs` (`CanvasState`) —
+  the pseudo-row is the list's display of it plus the resize and history entry points.
 
 ### 3.7 Files: New / Open / Save / Save As
 
 - **New…** — dialog with Width/Height fields (default 800×600; min 1, max 4096; non-numeric input is impossible — `DragValue` or filtered `TextEdit`), OK/Cancel buttons. If `dirty` — confirmation first: "You have unsaved changes. Discard them and continue?" (OK/Cancel). The new canvas is filled white, history is reset, `display_name = "Untitled"`, `current_path = None`. Every dialog button row — New, the unsaved-changes confirmation, Resize Canvas (§3.8), the Delete-layer confirmation, the Error popup, About's Close and the Text tool's Place/Cancel — follows the IBM Carbon / Apple HIG / Google Material convention (owner request 2026-11-13: "like every other app"; the Resize Canvas dialog was the owner's example): the row is right-aligned, the AFFIRMATIVE button is the RIGHTMOST one, the dismissive button sits to its left; Microsoft Windows's opposite order (primary leftmost) is deliberately not followed. Implemented as the shared `app/dialogs.rs::dialog_button_row`. Every MODAL dialog (New, unsaved-changes, Resize Canvas, Delete Layer, the Delete-bottom
-"Canvas Size Source" choice, Error, About) is built by the same module's `dialog_window` builder and arises CENTERED on the main window on EVERY open (owner request 2026-11-15: dialogs "appear centered on the main window", not at egui's cascade position slightly right/below of the floating windows): `pivot(CENTER_CENTER)` + `default_pos(content_rect().center())` place the dialog's center exactly, and every close path calls `forget_dialog_position`, which wipes the stored area state so the next open consumes `default_pos` again — a dialog the user dragged aside re-centers when reopened (the "dialog epoch" rule). While open the dialog stays draggable like any other window. Dialogs are NOT §3.11 windows: no edge anchoring, no resize repositioning. The dialog's height hugs its content — never egui's default 340×420 outer size (the bounded `dialog_button_row` keeps the measured content from inheriting the whole available rect).
+Error, About) is built by the same module's `dialog_window` builder and arises CENTERED on the main window on EVERY open (owner request 2026-11-15: dialogs "appear centered on the main window", not at egui's cascade position slightly right/below of the floating windows): `pivot(CENTER_CENTER)` + `default_pos(content_rect().center())` place the dialog's center exactly, and every close path calls `forget_dialog_position`, which wipes the stored area state so the next open consumes `default_pos` again — a dialog the user dragged aside re-centers when reopened (the "dialog epoch" rule). While open the dialog stays draggable like any other window. Dialogs are NOT §3.11 windows: no edge anchoring, no resize repositioning. The dialog's height hugs its content — never egui's default 340×420 outer size (the bounded `dialog_button_row` keeps the measured content from inheriting the whole available rect).
 - **Open…** — if `dirty`, confirmation as above. Native: `rfd::FileDialog::new().add_filter("Images", ["png", "jpg", "jpeg", "bmp"])` + `image::open`, BOTH on the file task's worker thread (the no-freeze rule below). Web: `rfd::AsyncFileDialog` (§3.10, milestone M8) + `image::load_from_memory`. Then: `to_rgba8` → `Pixmap::from_vec`; canvas size = file size; zoom 100%, pan (0,0), history reset, `display_name` = file name, on native `current_path = Some(path)`, `dirty = false`.
 - **Save (Ctrl+S) / Save As (Ctrl+Shift+S)** — BOTH open the in-app "Save Image" dialog (owner request 2026-11-19 — the OS save dialog is gone; the format choice lives IN the dialog, not in a filter list). The rows, top to bottom (the order and the grouping are owner request 2026-11-20): the composed-name preview "Saving as: name.ext" sits ABOVE the file name field (the result reads first); the file name field (prefilled from `display_name` without its image extension); — native only — the "Folder" row DIRECTLY under the file name (prefilled from the current path's folder; "Browse…" opens the native folder picker; the row is hidden on web — the browser owns the download location), so "what is it called" and "where does it go" read as one cluster; the format dropdown "PNG image" / "JPEG image" / "BMP image" (a two-radio row until 2026-11-20; "BMP image" joined 2026-11-26, F17's decision — the `bmp` feature flag on the pinned crate, no new dependencies; prefilled from the current path's extension, else the display name's, else PNG — and kept across opens); and after a visible vertical gap the per-format encoding GROUP — one semantic unit, separated from the rows above (and closed before the buttons) by distance: the "Lossless" checkbox row (owner request 2026-11-20 — THE guarantee, and deliberately a per-format DISPLAY, not a toggle: neither format can do otherwise, so a toggle would be a placebo. PNG locks it ON — "(always — PNG is lossless)"; JPEG locks it OFF — "(never — JPEG is always lossy)": the JPEG standard has a rarely-implemented lossless mode, but the pinned `image` encoder cannot write it and mainstream browsers cannot decode it, so JPEG carries no lossless promise; a format with a real lossless/lossy choice would make the row interactive) sits ABOVE the format's encoding knob — for PNG a "Compression" slider 0..=9 (owner request 2026-11-20; default 6, the encoder's balanced deflate level. The stops are the encoder's REAL, DISTINCT settings — `CompressionType::Level`: 0 stores the rows uncompressed, 1..=9 are the exact deflate effort levels — higher = a smaller file, a slower encode. The decoded pixels NEVER change: PNG is lossless at every level; the pinned encoder's pre-slider default, the fdeflate "Fast" effort, has no stop on this scale and lives on only in the MCP/path export), for JPEG the "Quality" slider 1..=100 (default 90 — the value the old hardcoded encoder used); BMP has NO knob — the format stores its rows uncompressed (F17's no-options note), so its branch is the locked-ON Lossless row ("(always — BMP is lossless)") plus the one-line reason "The file stores every pixel uncompressed — nothing to tune." — and under EACH knob a live meaning caption plus a fixed trade-off line (owner request 2026-11-20: the numbers must explain themselves — they were not obvious even to the owner): the PNG caption reads "<level> — stored raw / light packing / balanced packing / tight packing: …" (what THIS level does to the file — the size-vs-save-speed bucket) with the tail "The picture is identical at every level — the slider only trades file size against save speed."; the JPEG caption reads "<quality> — near-perfect picture / high quality / medium quality / low quality: …" (the size-vs-quality bucket of the current number) with the tail "Lower = a smaller file, but the picture loses more detail.". The composed name = the cleaned typed name + the CHOSEN format's extension (`save_dialog.rs::compose_file_name`): path separators and the Windows-forbidden characters are stripped, a typed extension matching the format survives (canonicalized — `.jpeg` → `.jpg`), a conflicting image extension is replaced, a non-image one stays part of the base; an empty name falls back to "Untitled". Save (the rightmost button per this §'s convention) writes `.png` — PNG RGBA, lossless at every Compression level — or `.jpg` — JPEG flattened onto white (§5.1) — or `.bmp` — BMP 32-bit RGBA (the BITMAPV4HEADER flavor, the ONE BMP form that carries alpha; lossless, uncompressed; viewers that predate the V4 header may render the alpha channel as fully opaque — the format's own quirk, recorded in F17). Native: the folder is the dialog's pick, else the document's own folder, else the folder picker opens right from the Save click — ASYNC per the no-freeze rule below: the dialog stays open and the save CONTINUES BY ITSELF once the pick answers with a folder (a cancelled pick keeps the dialog open, as before); on success `dirty = false`, `display_name` = the saved file name, `current_path` = the full path; a write error is the "Error" popup and the dialog STAYS OPEN. Web: Save encodes the bytes and hands them STRAIGHT to the browser (owner request 2026-11-20 — rfd's save-fallback window, the "click here to download your file" Ok/Cancel dialog, is gone from the flow): a Blob of the format's MIME type (`SaveFormat::mime_type`) over an object URL, one synthetic click on a detached `<a download>` anchor carrying the composed name, the URL revoked on a grace timer; there is nothing to cancel — the task resolves to the saved image or the "Error" popup, and the browser owns where the file lands (§3.10). The MCP `export_png` tool keeps the extension-decides path export (`file_io::save_image_to`, feature `mcp`).
 - Any error — NOT a panic and NOT `unwrap`: popup titled "Error" with text (`error_popup`), work continues.
@@ -578,34 +570,38 @@ The history lives PER LAYER as a git-style tree of nodes (`layers.rs` owns the s
 ### 3.8 "Resize Canvas" dialog
 
 `egui::Window` "Resize Canvas" (centered, content-hugging — §3.7): a MODE radio —
-"Canvas size" / "Image size" (owner request 2026-11-17) — Width/Height fields
-(prefilled with the current values, min 1, max 4096), and the mode's parameter:
+"Canvas size" / "Image size" (owner request 2026-11-17) — Width/Height fields (prefilled
+with the current canvas values, min 1, max 4096), and the Image mode's parameters:
 
-- **Canvas size** — the Paint.NET-style 3×3 ANCHOR grid of painted dots: which part of
-  the picture stays in place while the rest crops (shrink) or pads (grow, transparent).
-  Center uses floor semantics (an odd crop takes the extra pixel from the left/top, an
-  odd pad adds it on the right/bottom). Every layer follows the same anchor geometry, so
-  pixels keep their positions relative to the anchor corner.
-- **Image size** — a "Maintain aspect ratio" checkbox (on by default; the ratio is the
-  canvas's at dialog open and the field the user changed drives the other) and a
-  resampling radio: "Nearest neighbor" (hard pixels), "Bilinear", "Bicubic" (the default,
-  the Paint.NET default quality), "Lanczos3". Backed by the already-pinned `image`
-  crate's `imageops` filters applied to the PREMULTIPLIED bytes (linear filtering
-  commutes with premultiplication — the alpha stays correct).
+- **Canvas size** — since the 2026-12-16 size model this mode changes ONLY the canvas
+  size: the layers keep their own sizes and their (0,0)-anchored pixels, so there is
+  nothing to keep in place and the former Paint.NET 3×3 anchor grid is GONE (a mode
+  note states it: "The picture stays where it is; layers fit lazily when drawn on.").
+  The mismatched layers adapt through the §3.6 lazy fit — the visually neutral,
+  node-carrying top-left crop/pad fired by the next drawing gesture on each of them.
+- **Image size** — the "scale the whole picture" mode: a "Maintain aspect ratio"
+  checkbox (on by default; the ratio is the canvas's at dialog open and the field the
+  user changed drives the other) and a resampling radio: "Nearest neighbor" (hard
+  pixels), "Bilinear", "Bicubic" (the default, the Paint.NET default quality),
+  "Lanczos3". Backed by the already-pinned `image` crate's `imageops` filters applied
+  to the PREMULTIPLIED bytes (linear filtering commutes with premultiplication — the
+  alpha stays correct). EVERY layer rescales proportionally by the canvas factor (one
+  `resize` node per layer), the canvas resizes with them (its own node).
 
-OK/Cancel per §3.7 (OK rightmost). OK with the size already matching everywhere is a
-silent no-op (no nodes, not dirty). On OK (`App::apply_resize`): every layer adapts
-(Canvas: the same anchor crop/pad; Image: the proportional rescale), ONE `resize` node
-per layer records the choices (§3.6), the display buffer rebuilds at the new size with a
-full texture upload; zoom and pan do not change; pending gestures are dropped. The
-bottom layer defines the new canvas size (the §3.6 size model).
+OK/Cancel per §3.7 (OK rightmost). OK with nothing to change is a silent no-op (no
+nodes, not dirty): Canvas mode — the size already matches; Image mode — the size
+matches AND every layer already sits at its scaled target. On OK
+(`App::apply_resize`): ONE `resize` node in the CANVAS's own tree records the choices
+(§3.6), Image mode rescales the layers, the display buffer rebuilds at the new size
+with a full texture upload; zoom and pan do not change; pending gestures are dropped
+and the selection clears (its bounds may have shifted off-canvas). The canvas size is
+the size pseudo-layer's own state (the §3.6 model) — no layer defines it.
 
-Deleting the BOTTOM layer whose successor has a DIFFERENT size opens the "Canvas Size
-Source" dialog (§3.7's builder and button row): "Keep canvas size" (the new base
-crop/pads to the canvas, top-left — the composite never shifts; the adaptation records
-its own resize node) or "Use layer as base" (the canvas takes the layer's size). A
-SAME-size successor becomes the base silently. There is no dismiss: the deletion already
-happened and the size model needs a decision.
+There is NO "Canvas Size Source" dialog anymore (the former base-choice after deleting
+a bottom layer whose successor had a different size — owner request 2026-11-17): the
+canvas size depends on no layer since the 2026-12-16 repeal, so deleting the bottom
+layer is an ordinary removal — the successor keeps its own size, the canvas keeps its
+own. (The dialog list in §3.7 lost the member accordingly.)
 
 ### 3.9 Hotkeys — ONLY this list
 
@@ -832,13 +828,17 @@ owner decides otherwise. The "macOS and Linux builds/CI" item above narrows to
 8. New: 300×200 gives a white canvas; values 0 and 5000 are rejected; when dirty, a confirmation is shown.
 9. Open: a PNG with alpha is displayed correctly on the checkerboard (colors are not distorted — premultiplied check).
 10. Save PNG → the file opens in an external viewer, transparency is intact; Save JPEG → background is white.
-11. Resize Canvas: Canvas mode — content is not lost, the new area is transparent, the
-3×3 anchor moves the crop/pad to the chosen corner/edge/center, undo restores the old
-size (a bottom-layer undo also restores the old canvas size); Image mode —
-Nearest/Bilinear/Bicubic/Lanczos3 differ visibly (nearest stays pixel-hard), the aspect
-lock links W/H; every layer's History Tree gains ONE `resize` row printing the choices;
-deleting a bottom layer followed by a DIFFERENT-size layer asks "Keep canvas size / Use
-layer as base" and both branches are correct (a same-size successor switches silently).
+11. Resize Canvas (the 2026-12-16 size model): Canvas mode — content is not lost, the
+new area shows the transparency checker, the layers' pictures stay exactly where they
+were (no anchor — the dialog says so); the Layers window's pinned canvas row states the
+new size, its "History Tree" item opens the resize-only canvas tree, and a dot click on
+an older node returns the canvas to that size WITHOUT touching any layer (a layer then
+drawn on gains ONE "resize" row first, the stroke row on top of it, and the picture
+does not move); Image mode — Nearest/Bilinear/Bicubic/Lanczos3 differ visibly (nearest
+stays pixel-hard), the aspect lock links W/H, the canvas tree gains ONE `resize` row
+and every layer's History Tree gains ONE `resize` row printing its own rescale;
+deleting the bottom layer of a mixed-size stack never asks anything — the canvas keeps
+its size (there is no base-choice dialog anymore).
 12. Hotkeys do not fire while focus is in a dialog input field.
 13. Title looks like `*Untitled - Russet` when there are unsaved changes; Save removes the `*`.
 14. Floating-window placement (§3.11, all four floating windows Tools/Palette/Tool Log/Layers): dropping any of them within 2rem of a main-window edge anchors that axis at the dropped gap — the window is NOT pulled flush to the edge (gap 0 only if it was dropped flush); when both edges of one axis are within 2rem, it anchors left (x) / bottom (y); re-dropping the window farther than 2rem from all edges clears the anchors; after resizing the main window an anchored window keeps its dropped gap to that edge (both when growing and shrinking), a free window keeps its relative placement (top-left stays top-left, centered stays centered, bottom-right stays bottom-right), and resizing never anchors, unanchors or pulls anything flush.

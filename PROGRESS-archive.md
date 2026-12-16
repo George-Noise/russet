@@ -5663,3 +5663,31 @@ the `PROGRESS.md` verification stamp. Newest first, same format as the live log.
 - **Owner-checks:** V114 — the Windows click-through of the checker area (folds into the
   V112 Layers-rework pass if it hasn't run yet).
 - **Commit title:** `Fix: the Layers thumbnail's transparency checker covers only the fitted canvas miniature`
+
+### 2026-12-16 — `Build:` the release web build minifies the favicon — a trunk post_build hook runs the new self-rooted scripts/svgmin helper
+
+- **What:** the owner's request — minify the .svg at `trunk build --release` with the look unchanged, a
+  new dependency allowed with a report, the icon staying release-only. The `post_build` hook (Trunk.toml)
+  runs `cargo run --manifest-path scripts/svgmin/Cargo.toml`: the helper exits unless `TRUNK_PROFILE=release`
+  (dev no-op — the intermediate dev unlock the owner offered was never needed), finds the staged
+  `icon-<16-hex>.svg`, minifies it losslessly (usvg 0.45 parse → one-line write, coordinates/transform
+  precision 9 — the first precision re-rendering the frozen icon PIXEL-EXACT at 512/256/128/64/32/16 px;
+  21740 → 10109 bytes, −53.5 %), renames it to its own sha384 content hash and refreshes the staged
+  index.html link's href + integrity (the page's comment block itself mentions the tag pattern, so the
+  patcher keys on the exact href, never the text). Any staging inconsistency fails the build loudly.
+- **Files:** NEW `scripts/svgmin/` (self-rooted crate: Cargo.toml + Cargo.lock + src/main.rs +
+  src/tests.rs); `Trunk.toml` (the hook + docs); `web/index.html` (comment); `SPEC.md` §1 row + §8;
+  `TIMING.md` row; `.gitignore` (+`/scripts/svgmin/target`); `DEBTS-verification.md` (V121).
+- **Dependencies (the owner's report ask):** ADDED `sha2` 0.10 + `base64` 0.22 — integrity-digest
+  recompute only, build-time only, in the helper's OWN lock (the main crate's Cargo.toml/Cargo.lock and
+  the flake untouched). NOT added: `svgo` (a Node.js toolchain requirement on every release lane) and
+  `svg-hush` (an extra crate) — the usvg round-trip rides the ALREADY-PINNED usvg 0.45 line (zero new SVG
+  implementations) and lands pixel-exact, so nothing heavier is justified.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 35 s (rules + fmt + clippy default/mcp/fill-bench
+  + cargo test 522 default / 535 mcp — the root crate untouched); `cargo test --manifest-path
+  scripts/svgmin/Cargo.toml` 10 green; `trunk build --release` green with the hook line (21740 → 10109
+  bytes, now icon-9025726d34037fd5.svg; the dist digest re-verified against the file bytes); `trunk build`
+  (dev) green with the favicon byte-identical (21740 B, original hash, hook silent).
+- **Owner-checks:** V121 born (the minified favicon in a REAL browser + one `nix run .#web-build-release`
+  on his machine — the hook's cargo-run path under the flake lane).
+- **Commit title:** `Build: the release web build minifies the favicon — a trunk post_build hook runs the self-rooted scripts/svgmin helper (usvg round-trip, pixel-exact look, -53.5 %); dev builds stay byte-identical`

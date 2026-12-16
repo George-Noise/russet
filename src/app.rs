@@ -58,7 +58,12 @@
 //!   [`tree_window`] — owner request 2026-11-12: the visual "History Tree"
 //!                   windows (git-style graph per layer, node-dot click
 //!                   switches the canvas, clones, anchored scrolling); the
-//!                   model lives in `history_tree`
+//!                   model lives in `history_tree`. Since the 2026-12-16
+//!                   size model the windows also carry the CANVAS subject:
+//!                   the size pseudo-layer's personal, resize-only tree,
+//!                   spawned from the Layers window's canvas-size row — a
+//!                   dot click there jumps the canvas size and touches no
+//!                   layer.
 //!   [`windows`]   — §3.2/§3.3: the floating "Tools" and "Palette" windows
 //!                   (the palette half — the color wells, egui's picker
 //!                   popup and the hex field — lives in the child
@@ -77,7 +82,7 @@ use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, Sense, Vec2};
 use crate::canvas::Canvas;
 use crate::file_io::{FileTask, SaveFormat};
 use crate::history::ActionLog;
-use crate::history_tree::{ActionKind, NodeId, ResizeAnchor, ResizeFilter, ResizeMode};
+use crate::history_tree::{ActionKind, NodeId, ResizeFilter, ResizeMode};
 use crate::layers::LayerStack;
 use crate::tools::{PencilTrail, SmoothStroke, StrokeWet, Tool, ToolState};
 
@@ -329,13 +334,16 @@ pub struct App {
     /// window the user sized. Session-lifetime — a restart returns the
     /// window to the auto-hug (egui's own resize state resets with it).
     layers_height_user_set: bool,
-    /// The Layers window's bottom toolbar's height RESERVE, measured the
+    /// The Layers window's BELOW-SCROLL height RESERVE, measured the
     /// previous frame (owner bug report 2026-12-15): the user-mode list
     /// viewport caps itself at the offered height MINUS this reserve — an
     /// unbounded viewport is remeasured by egui's `Resize` as a taller
     /// content every frame and the window grows forever (the
-    /// re-expansion bug). `None` until the toolbar's first draw.
-    layer_toolbar_height: Option<f32>,
+    /// re-expansion bug). Since the canvas-size pseudo-row moved OUT of
+    /// the scroll (owner request 2026-12-16) the reserve covers
+    /// EVERYTHING below the list: the pinned canvas row, the toolbar and
+    /// their spacing. `None` until the first draw measured it.
+    layer_below_scroll_reserve: Option<f32>,
     /// A live HEIGHT-resize drag of the Layers window (owner bug report
     /// 2026-12-15, [`layers_window::LayerHeightDrag`]): the dragged edge
     /// plus the drag-start top/bottom — the pivot correction's latch.
@@ -455,11 +463,14 @@ pub struct App {
     resize_width: f32,
     resize_height: f32,
     /// Resize-dialog choices that outlive the open dialog (owner request
-    /// 2026-11-17): the mode (Canvas / Image), the 3×3 anchor of the
-    /// Canvas mode, the resampling filter of the Image mode and the Image
-    /// mode's aspect-ratio lock. Defaults are (re)set on every open.
+    /// 2026-11-17): the mode (Canvas / Image), the resampling filter of
+    /// the Image mode and the Image mode's aspect-ratio lock. Defaults
+    /// are (re)set on every open. The Canvas mode's former 3×3 anchor is
+    /// GONE with the 2026-12-16 size model: a Canvas-mode resize changes
+    /// only the canvas size and the layers keep their pixels where they
+    /// are (the composite draws at (0,0)), so there is no anchor left to
+    /// choose.
     resize_mode: ResizeMode,
-    resize_anchor: ResizeAnchor,
     resize_filter: ResizeFilter,
     resize_aspect: bool,
     /// "Save Image" dialog state (owner request 2026-11-19; dialog in
@@ -477,11 +488,6 @@ pub struct App {
     save_quality: u8,
     save_png_compression: u8,
     save_dir: Option<PathBuf>,
-    /// Pending base choice after deleting the BOTTOM layer whose successor
-    /// has a DIFFERENT size (owner request 2026-11-17): the user picks
-    /// "keep the canvas size" (adapt the new bottom layer) or "use the
-    /// layer as the base" (the canvas takes the layer's size).
-    layer_base_choice: bool,
     pending_action: Option<PendingAction>,
     error_popup: Option<String>,
     show_about: bool,
@@ -649,7 +655,7 @@ impl App {
             layer_list_viewport: None,
             layer_drag_scroll: 0.0,
             layers_height_user_set: false,
-            layer_toolbar_height: None,
+            layer_below_scroll_reserve: None,
             layer_height_drag: None,
             tree_window_open: true,
             tree_views: vec![TreeView::main()],
@@ -711,7 +717,6 @@ impl App {
             resize_width: NEW_WIDTH as f32,
             resize_height: NEW_HEIGHT as f32,
             resize_mode: ResizeMode::Canvas,
-            resize_anchor: ResizeAnchor::Center,
             resize_filter: ResizeFilter::Bicubic,
             resize_aspect: true,
             show_save_dialog: false,
@@ -719,7 +724,6 @@ impl App {
             save_format: SaveFormat::Png,
             save_quality: crate::file_io::DEFAULT_JPEG_QUALITY,
             save_png_compression: crate::file_io::DEFAULT_PNG_COMPRESSION,
-            layer_base_choice: false,
             pending_action: None,
             error_popup: None,
             show_about: false,
@@ -805,12 +809,69 @@ impl App {
         }
     }
 
+    /// Node-dot click in a CANVAS-subject History Tree window (owner
+    /// request 2026-12-16): the canvas size follows the clicked node and
+    /// NOTHING else — the layers are never recalculated (the size
+    /// pseudo-layer lives its own life; its mismatched layers fit lazily
+    /// when drawn on). The same resets a canvas resize applies: pending
+    /// gestures drop (their canvas coordinates may point outside the new
+    /// bounds) and the selection clears (its bounds may have shifted
+    /// off-canvas).
+    pub(super) fn jump_canvas_node(&mut self, id: NodeId) {
+        let Some((width, height)) = self.layers.canvas_jump_to(id) else {
+            return;
+        };
+        self.cancel_preview();
+        self.cancel_text_edit();
+        self.cancel_select_gesture();
+        self.selection.clear();
+        self.canvas.resize_canvas(width, height);
+        self.refresh_composite();
+        self.dirty = true;
+        self.action_log
+            .push(format!("Canvas size {width}×{height} (history jump)"));
+    }
+
+    /// The debug "-" of a canvas-subject History Tree window: remove the
+    /// canvas tree's head node (refused at the Start root) and follow the
+    /// canvas size to the new head. The layers are never recalculated.
+    pub(super) fn remove_canvas_last_action(&mut self) {
+        let Some(removal) = self.layers.canvas_remove_last() else {
+            return;
+        };
+        let (width, height) = self.layers.canvas_size();
+        self.canvas.resize_canvas(width, height);
+        self.refresh_composite();
+        self.dirty = true;
+        self.retarget_views_after_removal(&removal);
+    }
+
+    /// THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): a drawing
+    /// gesture is about to write to the active layer — when the layer's
+    /// size differs from the canvas, it fits FIRST (a visually neutral
+    /// top-left crop/pad, [`LayerStack::fit_active_to_canvas`]) and
+    /// records its own `resize` node; the gesture's node lands on top of
+    /// it. The fit never changes a visible pixel (the composite draws at
+    /// (0,0)), so no composite/texture work belongs here — only the
+    /// Tool Log row that explains the node the user will find in their
+    /// tree, and the dirty flag (the document's undo history grew).
+    pub(super) fn fit_active_layer_to_canvas(&mut self) {
+        let (width, height) = self.layers.canvas_size();
+        if self.layers.fit_active_to_canvas() {
+            self.dirty = true;
+            self.action_log
+                .push(format!("Layer fit to canvas {width}×{height}"));
+        }
+    }
+
     /// Decodes the active layer's head snapshot and restores it at its
     /// NATIVE size (owner request 2026-11-17: nodes keep the size at commit
-    /// time). A bottom-layer restore also resizes the CANVAS — the bottom
-    /// layer owns it — while any other layer just becomes smaller/larger
-    /// than the canvas and the composite clips it at (0,0). Called after
-    /// every successful undo / redo / jump / debug removal.
+    /// time). The layer just becomes smaller/larger than the canvas and
+    /// the composite clips it at (0,0) — the CANVAS size is the size
+    /// pseudo-layer's own state and no layer restore ever touches it
+    /// (owner request 2026-12-16: the former bottom-layer-owns-the-canvas
+    /// rule is repealed). Called after every successful undo / redo /
+    /// jump / debug removal.
     pub(super) fn restore_active_layer_state(&mut self) {
         let Some(head) = self.layers.head() else {
             return;
@@ -821,53 +882,46 @@ impl App {
         match crate::layers::decode_snapshot(&bytes) {
             Ok(pixmap) => {
                 self.layers.active_mut().set_pixmap(pixmap);
-                // The bottom layer owns the canvas size — a bottom restore
-                // may grow or shrink the display buffer (and the texture).
-                self.sync_canvas_to_bottom();
                 self.refresh_composite();
             }
             Err(error) => self.error_popup = Some(error),
         }
     }
 
-    /// Enforces the size model's invariant: the display buffer matches the
-    /// BOTTOM layer's pixmap size. No-op when they already match. The
-    /// caller refreshes the composite (this only rebuilds the buffer).
-    pub(super) fn sync_canvas_to_bottom(&mut self) {
-        let (width, height) = self.layers.bottom_size();
-        if (width, height) != (self.canvas.width, self.canvas.height) {
-            // The content is overwritten by the caller's composite anyway;
-            // `resize_canvas` keeps the Canvas invariants (clamps + size
-            // fields) in one place.
-            self.canvas.resize_canvas(width, height);
-        }
-    }
-
-    /// One Resize-dialog commit (owner request 2026-11-17): adapts every
-    /// layer (Canvas mode: the same anchor crop/pad; Image mode: the
-    /// proportional rescale with the chosen filter), records ONE `resize`
-    /// node PER LAYER carrying the full dialog choices, rebuilds the
-    /// display buffer at the new size and drops pending gestures whose
-    /// canvas coordinates may no longer be meaningful. Zoom and pan do not
-    /// change (SPEC §3.8). A request that would change nothing (the size
-    /// already matches everywhere) is a silent no-op — no nodes, no dirty.
+    /// One Resize-dialog commit (owner request 2026-11-17; the size
+    /// model's 2026-12-16 rework): the CANVAS's own half always records
+    /// ONE `resize` node in the canvas's tree ([`LayerStack::
+    /// record_canvas_resize`]) and resizes the display buffer. The layers:
+    /// Canvas mode — NOT recalculated at all (the size pseudo-layer lives
+    /// its own life; a mismatched layer fits lazily when drawn on); Image
+    /// mode — every layer rescales proportionally by the canvas factor
+    /// with the chosen filter, one `resize` node per layer. Pending
+    /// gestures whose canvas coordinates may no longer be meaningful drop,
+    /// and the selection clears (its bounds shift off-canvas). Zoom and
+    /// pan do not change (SPEC §3.8). A Canvas-mode request that would
+    /// change nothing (the size already matches) is a silent no-op — no
+    /// nodes, no dirty; Image mode additionally requires every layer to
+    /// already sit at its scaled target.
     pub(super) fn apply_resize(
         &mut self,
         mode: ResizeMode,
         width: u32,
         height: u32,
-        anchor: ResizeAnchor,
         filter: ResizeFilter,
     ) {
         let width = width.clamp(MIN_CANVAS, MAX_CANVAS);
         let height = height.clamp(MIN_CANVAS, MAX_CANVAS);
-        if width == self.canvas.width
-            && height == self.canvas.height
-            && self.layers.all_layers_match(width, height)
-        {
-            return;
+        let (old_w, old_h) = self.layers.canvas_size();
+        match mode {
+            ResizeMode::Canvas if (width, height) == (old_w, old_h) => return,
+            ResizeMode::Image
+                if (width, height) == (old_w, old_h)
+                    && self.layers.all_layers_match(width, height) =>
+            {
+                return;
+            }
+            _ => {}
         }
-        self.layers.resize_all(mode, width, height, anchor, filter);
         self.cancel_preview();
         self.cancel_text_edit();
         // The selection's bounds shift off-canvas (owner request
@@ -875,16 +929,36 @@ impl App {
         // the selection clears — the same reset the crop applies.
         self.cancel_select_gesture();
         self.selection.clear();
+        // The canvas node first: the record reads the CURRENT size as its
+        // `from`, and an Image-mode rescale needs the old size back.
+        let (from_w, from_h) = match mode {
+            ResizeMode::Canvas => self
+                .layers
+                .record_canvas_resize((width, height), mode, None),
+            ResizeMode::Image => {
+                self.layers
+                    .record_canvas_resize((width, height), mode, Some(filter))
+            }
+        };
+        if mode == ResizeMode::Image {
+            self.layers
+                .rescale_all_layers(from_w, from_h, width, height, filter);
+        }
         self.canvas.resize_canvas(width, height);
         self.refresh_composite();
         self.dirty = true;
         let detail = match mode {
-            ResizeMode::Canvas => anchor.label().to_string(),
+            ResizeMode::Canvas => String::new(),
             ResizeMode::Image => filter.label().to_string(),
         };
+        let suffix = if detail.is_empty() {
+            String::new()
+        } else {
+            format!(" ({detail})")
+        };
         self.action_log.push(format!(
-            "{} resized to {width}×{height} ({detail})",
-            mode.label(),
+            "{} resized to {width}×{height}{suffix}",
+            mode.label()
         ));
     }
 
@@ -1245,7 +1319,6 @@ impl eframe::App for App {
         self.new_dialog(&ctx);
         self.resize_dialog(&ctx);
         self.layer_delete_dialog(&ctx);
-        self.layer_base_dialog(&ctx);
         self.save_dialog(&ctx);
         self.error_dialog(&ctx);
         self.about_dialog(&ctx);

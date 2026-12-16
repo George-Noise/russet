@@ -43,6 +43,13 @@ impl App {
         };
         self.clipboard = Some(clip);
         let bounds = self.selection.bounds();
+        // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): the erase
+        // below writes to the active layer's own buffer — a layer
+        // smaller/larger than the canvas fits FIRST (the visually neutral,
+        // node-carrying lazy fit); the Cut node lands on top of it. The
+        // fit happens after the extract above so the clipboard keeps the
+        // pixels the layer actually held.
+        self.fit_active_layer_to_canvas();
         selection::erase_masked(self.layers.active_mut().pixmap_mut(), &mask);
         if let Some(rect) = bounds {
             self.composite_dirty(rect.x.max(0) as u32, rect.y.max(0) as u32, rect.w, rect.h);
@@ -67,6 +74,11 @@ impl App {
         let y = (center.y - clip.height() as f32 / 2.0).round() as i64;
         let x = x.clamp(0, (self.canvas.width as i64 - clip.width() as i64).max(0));
         let y = y.clamp(0, (self.canvas.height as i64 - clip.height() as i64).max(0));
+        // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): the stamp
+        // below writes to the active layer's own buffer — a layer
+        // smaller/larger than the canvas fits FIRST (the visually neutral,
+        // node-carrying lazy fit); the Paste node lands on top of it.
+        self.fit_active_layer_to_canvas();
         selection::stamp(self.layers.active_mut().pixmap_mut(), &clip, x, y);
         let pasted = IRect {
             x,
@@ -96,12 +108,13 @@ impl App {
 
     /// Select All (owner request 2026-11-24, the Ctrl+A hotkey in
     /// `input/hotkeys.rs` and the Edit menu item): one Rect region covering
-    /// the WHOLE canvas replaces the selection. Every layer in russet is
-    /// canvas-sized (a resize re-fits all of them), so the full-canvas
-    /// rect IS "everything on the current layer" — the copy/cut/move ops
-    /// read the ACTIVE layer through the mask. A replace (not an add):
-    /// pressing Ctrl+A twice lands the same rect, never a doubled op
-    /// list.
+    /// the WHOLE canvas replaces the selection. Layers keep their own
+    /// sizes since the 2026-12-16 size model — the full-canvas rect is
+    /// still "everything the canvas shows": the copy/cut/move ops read
+    /// the ACTIVE layer through the canvas-space mask, and a mismatched
+    /// layer fits lazily when one of them writes (the mask simply reads
+    /// less of a smaller layer). A replace (not an add): pressing Ctrl+A
+    /// twice lands the same rect, never a doubled op list.
     pub(in crate::app) fn select_all(&mut self) {
         let (width, height) = (self.canvas.width, self.canvas.height);
         self.selection.replace(

@@ -9,7 +9,7 @@
 use super::super::{Direction, TREE_ICON_GAP};
 use super::{GraphMetrics, RowIcon, paint_graph, row_icon, row_label, row_swatch};
 use crate::app::{App, tool_icons};
-use crate::history_tree::{ActionKind, CropInfo, ResizeAnchor, ResizeInfo, ResizeMode, TreeNode};
+use crate::history_tree::{ActionKind, CropInfo, ResizeFilter, ResizeInfo, ResizeMode, TreeNode};
 use crate::tools::{LineMode, ShapeKind, Tool};
 use eframe::egui::{self, Color32, FontId, Id, Pos2, Rect, Shape, TextStyle};
 
@@ -65,15 +65,17 @@ fn row_labels_carry_no_node_id() {
 fn resize_and_crop_rows_keep_their_summary() {
     let mut resize = node(ActionKind::Resize);
     resize.resize = Some(ResizeInfo {
-        mode: ResizeMode::Canvas,
+        mode: ResizeMode::Image,
         from_w: 800,
         from_h: 600,
         to_w: 1000,
         to_h: 800,
-        anchor: Some(ResizeAnchor::TopLeft),
-        filter: None,
+        filter: Some(ResizeFilter::Bicubic),
     });
-    assert_eq!(row_label(&resize), "resize canvas 800×600→1000×800 (TL)");
+    assert_eq!(
+        row_label(&resize),
+        "resize image 800×600→1000×800 (bicubic)"
+    );
 
     let mut crop = node(ActionKind::Crop);
     crop.crop = Some(CropInfo {
@@ -155,7 +157,6 @@ fn the_eraser_row_paints_no_swatch() {
         from_h: 600,
         to_w: 1000,
         to_h: 800,
-        anchor: None,
         filter: None,
     });
     assert!(!row_swatch(&resize));

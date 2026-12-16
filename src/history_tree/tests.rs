@@ -49,7 +49,6 @@ fn a_resize_node_carries_the_dialog_choices_and_resets_the_redo_hint() {
         from_h: 600,
         to_w: 400,
         to_h: 300,
-        anchor: None,
         filter: Some(ResizeFilter::Lanczos3),
     };
     tree.record_resize(3, info, Vec::new());

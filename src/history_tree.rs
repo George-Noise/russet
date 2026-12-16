@@ -73,9 +73,13 @@ pub enum ActionKind {
     Shape(ShapeKind),
     /// Text commits.
     Text,
-    /// A Resize-dialog commit (owner request 2026-11-17): one node PER
-    /// LAYER, each carrying the layer's post-resize canvas and the full
-    /// [`ResizeInfo`] of what was chosen in the dialog.
+    /// A Resize commit (owner request 2026-11-17): the DIALOG's commits
+    /// land in the CANVAS's own tree (one node carrying the full
+    /// [`ResizeInfo`], owner request 2026-12-16) plus, in Image mode, one
+    /// node PER LAYER for its rescale; the layers' LAZY FITS (the draw
+    /// gate of the size model — a layer drawn on while smaller/larger than
+    /// the canvas crop/pads top-left first) record here in the LAYER's
+    /// tree.
     Resize,
     /// A crop-to-selection commit (owner request 2026-11-20): one node PER
     /// LAYER (the same per-layer shape as a Canvas-mode resize — every
@@ -123,54 +127,6 @@ impl ActionKind {
     }
 }
 
-/// Which part of the image stays fixed in a Canvas-mode resize (the
-/// Paint.NET 3×3 anchor grid — owner request 2026-11-17). Growing adds the
-/// new space on the sides AWAY from the anchor; shrinking crops them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResizeAnchor {
-    TopLeft,
-    TopCenter,
-    TopRight,
-    MiddleLeft,
-    Center,
-    MiddleRight,
-    BottomLeft,
-    BottomCenter,
-    BottomRight,
-}
-
-impl ResizeAnchor {
-    /// Full label for the action log and the MCP dump.
-    pub fn label(self) -> &'static str {
-        match self {
-            ResizeAnchor::TopLeft => "top-left",
-            ResizeAnchor::TopCenter => "top-center",
-            ResizeAnchor::TopRight => "top-right",
-            ResizeAnchor::MiddleLeft => "middle-left",
-            ResizeAnchor::Center => "center",
-            ResizeAnchor::MiddleRight => "middle-right",
-            ResizeAnchor::BottomLeft => "bottom-left",
-            ResizeAnchor::BottomCenter => "bottom-center",
-            ResizeAnchor::BottomRight => "bottom-right",
-        }
-    }
-
-    /// Two-letter code of the tree-node row summary ("canvas 800×600→1000×800 (TL)").
-    pub fn code(self) -> &'static str {
-        match self {
-            ResizeAnchor::TopLeft => "TL",
-            ResizeAnchor::TopCenter => "TC",
-            ResizeAnchor::TopRight => "TR",
-            ResizeAnchor::MiddleLeft => "ML",
-            ResizeAnchor::Center => "C",
-            ResizeAnchor::MiddleRight => "MR",
-            ResizeAnchor::BottomLeft => "BL",
-            ResizeAnchor::BottomCenter => "BC",
-            ResizeAnchor::BottomRight => "BR",
-        }
-    }
-}
-
 /// The resampling filter of an Image-mode resize (owner request
 /// 2026-11-17: "the neighboring-pixels method and others"). Backed by the already
 /// pinned `image` crate's `imageops` filters — no new dependencies.
@@ -209,14 +165,16 @@ impl ResizeFilter {
     }
 }
 
-/// The two modes of the Resize dialog (owner request 2026-11-17).
+/// The two modes of the Resize dialog (owner request 2026-11-17; the
+/// Canvas mode's MEANING since the size model's 2026-12-16 rework).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResizeMode {
-    /// Crop/pad the canvas to the new size around a 3×3 anchor; every
-    /// layer follows the same geometry, so pixels keep their positions.
+    /// The canvas size itself changes; the layers keep their own sizes
+    /// (the composite clips/pads at (0,0), and a mismatched layer fits
+    /// lazily when it is next drawn on — owner request 2026-12-16).
     Canvas,
     /// Rescale every layer's content to the new size with a resampling
-    /// filter (the bottom layer lands exactly on the target size).
+    /// filter (a layer at the canvas size lands exactly on the target).
     Image,
 }
 
@@ -232,10 +190,14 @@ impl ResizeMode {
 
 /// Everything the Resize dialog chose for ONE layer's node (owner request
 /// 2026-11-17: "record into each layer's history-tree node all the
-/// choices made in the resize window"): the mode, the layer's
+/// choices made in the resize window"): the mode, the
 /// before/after sizes and the mode-specific parameter. The History Tree
 /// row shows [`ResizeInfo::summary`], so jumping a layer back beyond a
-/// resize node explains what that resize did to THIS layer.
+/// resize node explains what that resize did to THIS layer. The CANVAS's
+/// own tree (owner request 2026-12-16) reuses the same struct: its nodes
+/// carry the canvas's before/after sizes and the dialog's mode/parameter
+/// (the canvas's own crop — `anchor: None`, `filter: None` — carries no
+/// detail beyond the sizes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResizeInfo {
     pub mode: ResizeMode,
@@ -243,22 +205,25 @@ pub struct ResizeInfo {
     pub from_h: u32,
     pub to_w: u32,
     pub to_h: u32,
-    /// Canvas mode only.
-    pub anchor: Option<ResizeAnchor>,
-    /// Image mode only.
+    /// Image mode only. A Canvas-mode resize carries no parameter anymore:
+    /// it changes only the canvas size, and the layers' pixels keep their
+    /// (0,0)-anchored positions — there is no anchor to choose (the
+    /// former 3×3 grid died with the 2026-12-16 size model), and the lazy
+    /// fit's neutral top-left geometry lives in the module docs.
     pub filter: Option<ResizeFilter>,
 }
 
 impl ResizeInfo {
-    /// Compact one-line summary for the tree row ("canvas 800×600→1000×800 (TL)").
+    /// Compact one-line summary for the tree row ("canvas 800×600→1000×800",
+    /// "image 800×600→1000×800 (bicubic)"); the filter's label is the only
+    /// detail an Image-mode node carries.
     pub fn summary(&self) -> String {
-        let detail = match (self.mode, self.anchor, self.filter) {
-            (ResizeMode::Canvas, Some(anchor), _) => anchor.code().to_string(),
-            (ResizeMode::Image, _, Some(filter)) => filter.label().to_string(),
-            _ => "?".to_string(),
-        };
+        let suffix = self
+            .filter
+            .map(|filter| format!(" ({})", filter.label()))
+            .unwrap_or_default();
         format!(
-            "{} {}×{}→{}×{} ({detail})",
+            "{} {}×{}→{}×{}{suffix}",
             self.mode.label(),
             self.from_w,
             self.from_h,
@@ -315,8 +280,12 @@ pub struct TreeNode {
     /// with the fast settings of [`crate::layers::encode_snapshot`]. Node
     /// PNGs keep the layer's size AT COMMIT TIME — a resize commits its own
     /// node, and restoring an older node restores that node's NATIVE size
-    /// (owner request 2026-11-17: the bottom layer's node size IS the canvas
-    /// size; other layers are clipped at composite time).
+    /// (the layer just becomes smaller/larger than the canvas and the
+    /// composite clips it at (0,0) — the canvas size is the size
+    /// pseudo-layer's own state, owner request 2026-12-16). The CANVAS
+    /// tree's nodes carry a 1×1 placeholder here instead — the canvas has
+    /// no pixels; its state rides in [`TreeNode::resize`] and
+    /// [`crate::layers::CanvasState`].
     pub snapshot: Vec<u8>,
     /// The Resize-dialog choices, `Some` ONLY on [`ActionKind::Resize`]
     /// nodes (owner request 2026-11-17). Everything else carries `None`.

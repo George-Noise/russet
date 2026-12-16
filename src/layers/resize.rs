@@ -1,18 +1,20 @@
-//! The Resize-dialog pixel plumbing (owner request 2026-11-17): the
-//! Canvas-mode crop/pad around a 3×3 anchor, the Image-mode resampling and
+//! The resize pixel plumbing (owner request 2026-11-17): the generalized
+//! crop/pad of the Canvas-mode geometry and the Image-mode resampling with
 //! the per-layer proportional target size. Pure functions of a pixmap —
 //! the orchestration (which layers, which nodes, which
 //! [`ResizeInfo`](crate::history_tree::ResizeInfo)) lives in
-//! [`super::LayerStack::resize_all`]. Split from `layers.rs` as a child
-//! module (the same pattern as [`super::snapshot`] and [`super::composite`],
-//! the 500-line file guard); re-exported from [`super`], so every consumer
-//! keeps the stable `layers::` paths.
+//! [`super::LayerStack`] (`rescale_all_layers` / `fit_active_to_canvas` /
+//! `crop_all`). Split from `layers.rs` as a child module (the same pattern
+//! as [`super::snapshot`] and [`super::composite`], the 500-line file
+//! guard); re-exported from [`super`], so every consumer keeps the stable
+//! `layers::` paths.
 //!
 //! Coordinate convention of [`fit_copy_at`]: the destination pixel `(x, y)`
 //! shows the source pixel `(x - ox, y - oy)`; a positive offset means the
 //! content moves RIGHT/DOWN (padding on the left/top), a negative one means
-//! it moves LEFT/UP (crop from the left/top). [`anchor_offset`] derives
-//! `(ox, oy)` from a [`ResizeAnchor`](crate::history_tree::ResizeAnchor).
+//! it moves LEFT/UP (crop from the left/top). The zero-offset case (the
+//! lazy fit's and the snapshot's top-left crop/pad) is
+//! [`super::snapshot::fit_copy`].
 //!
 //! Resampling note: [`rescale`] filters the PREMULTIPLIED bytes. Linear
 //! filtering commutes with premultiplication (every channel including alpha
@@ -22,38 +24,7 @@
 
 use tiny_skia::Pixmap;
 
-use crate::history_tree::{ResizeAnchor, ResizeFilter};
-
-/// Where the old content lands in the new buffer for an anchor: growing
-/// adds the new space on the sides AWAY from the anchor, shrinking crops
-/// them. Center uses FLOOR semantics — an odd crop removes the extra pixel
-/// from the left/top, an odd pad adds it on the right/bottom (deterministic;
-/// pinned by unit tests).
-pub fn anchor_offset(
-    anchor: ResizeAnchor,
-    old_w: u32,
-    old_h: u32,
-    new_w: u32,
-    new_h: u32,
-) -> (i64, i64) {
-    let dx = new_w as i64 - old_w as i64;
-    let dy = new_h as i64 - old_h as i64;
-    let ox = match anchor {
-        ResizeAnchor::TopLeft | ResizeAnchor::MiddleLeft | ResizeAnchor::BottomLeft => 0,
-        ResizeAnchor::TopCenter | ResizeAnchor::Center | ResizeAnchor::BottomCenter => {
-            dx.div_euclid(2)
-        }
-        ResizeAnchor::TopRight | ResizeAnchor::MiddleRight | ResizeAnchor::BottomRight => dx,
-    };
-    let oy = match anchor {
-        ResizeAnchor::TopLeft | ResizeAnchor::TopCenter | ResizeAnchor::TopRight => 0,
-        ResizeAnchor::MiddleLeft | ResizeAnchor::Center | ResizeAnchor::MiddleRight => {
-            dy.div_euclid(2)
-        }
-        ResizeAnchor::BottomLeft | ResizeAnchor::BottomCenter | ResizeAnchor::BottomRight => dy,
-    };
-    (ox, oy)
-}
+use crate::history_tree::ResizeFilter;
 
 /// Generalized top-left crop/pad: the destination pixel `(x, y)` shows the
 /// source pixel `(x - ox, y - oy)` when that source pixel exists; the rest
@@ -115,8 +86,8 @@ pub(super) fn rescale(src: &Pixmap, filter: ResizeFilter, width: u32, height: u3
 
 /// A layer's proportional target in an Image-mode resize: every layer scales
 /// by the CANVAS factor (new canvas / old canvas), so the composite shrinks
-/// and grows as one picture; the bottom layer (canvas-sized) lands exactly
-/// on the target. Rounded with integer math (no float drift), minimum 1.
+/// and grows as one picture; a layer AT the canvas size lands exactly on
+/// the target. Rounded with integer math (no float drift), minimum 1.
 pub fn scaled_layer_size(
     layer_w: u32,
     layer_h: u32,

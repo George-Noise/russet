@@ -8,11 +8,11 @@
 //! the same helpers). A child module of `app`, so it can touch `App`'s
 //! private fields; `app.rs` stays the orchestrator.
 
-use eframe::egui::{self, Align2, AreaState, Context, Id, LayerId, Order, Vec2};
+use eframe::egui::{self, Align2, AreaState, Context, Id, LayerId, Order};
 
 use super::App;
 use super::document::{MAX_CANVAS, MIN_CANVAS, PendingAction};
-use crate::history_tree::{ResizeAnchor, ResizeFilter, ResizeMode};
+use crate::history_tree::{ResizeFilter, ResizeMode};
 
 /// The GitHub repository the About window links (owner request 2026-11-18):
 /// the `ui.hyperlink_to` target — opens the system browser on native builds
@@ -125,12 +125,15 @@ impl App {
 
     /// "Resize Canvas…" (the Canvas menu): prefill the fields from the
     /// current canvas and reset every choice to its default (Canvas mode,
-    /// center anchor, bicubic filter, aspect lock on).
+    /// bicubic filter, aspect lock on). The former 3×3 anchor reset is
+    /// gone with the 2026-12-16 size model: a Canvas-mode resize changes
+    /// only the canvas size — the layers keep their pixels where they are
+    /// (the composite draws at (0,0)) — so there is no anchor to choose.
     pub(super) fn open_resize_dialog(&mut self) {
-        self.resize_width = self.canvas.width as f32;
-        self.resize_height = self.canvas.height as f32;
+        let (width, height) = self.layers.canvas_size();
+        self.resize_width = width as f32;
+        self.resize_height = height as f32;
         self.resize_mode = ResizeMode::Canvas;
-        self.resize_anchor = ResizeAnchor::Center;
         self.resize_filter = ResizeFilter::Bicubic;
         self.resize_aspect = true;
         self.show_resize_dialog = true;
@@ -173,10 +176,11 @@ impl App {
                     );
                 });
                 if self.resize_mode == ResizeMode::Canvas {
-                    // The Paint.NET 3×3 anchor: which part of the picture
-                    // stays in place while the rest crops/pads.
-                    ui.label("Anchor — the part that stays in place");
-                    anchor_grid(ui, &mut self.resize_anchor);
+                    // A Canvas-mode resize changes ONLY the canvas size
+                    // (owner request 2026-12-16): the layers keep their
+                    // pixels where they are and fit lazily when drawn on.
+                    // No anchor — there is nothing to keep in place.
+                    ui.weak("The picture stays where it is; layers fit lazily when drawn on.");
                 } else {
                     ui.checkbox(&mut self.resize_aspect, "Maintain aspect ratio");
                     ui.label("Resampling");
@@ -209,7 +213,6 @@ impl App {
                 self.resize_mode,
                 self.resize_width.round() as u32,
                 self.resize_height.round() as u32,
-                self.resize_anchor,
                 self.resize_filter,
             );
             self.show_resize_dialog = false;
@@ -217,61 +220,6 @@ impl App {
         } else if cancel || !open {
             self.show_resize_dialog = false;
             forget_dialog_position(ctx, id);
-        }
-    }
-
-    /// The base-choice dialog after deleting the BOTTOM layer whose
-    /// successor has a DIFFERENT size (owner request 2026-11-17): keep the
-    /// canvas size (the new bottom layer crop/pads to it, top-left — the
-    /// composite never shifts) or use the layer's size as the new canvas.
-    /// No dismiss button: the deletion already happened, the size model
-    /// needs a decision (same-size successors never open this dialog).
-    pub(super) fn layer_base_dialog(&mut self, ctx: &Context) {
-        if !self.layer_base_choice {
-            return;
-        }
-        let (name, layer_w, layer_h) = self
-            .layers
-            .layer(0)
-            .map(|l| {
-                (
-                    l.name().to_string(),
-                    l.pixmap().width(),
-                    l.pixmap().height(),
-                )
-            })
-            .unwrap_or_else(|| ("?".to_string(), 0, 0));
-        let (canvas_w, canvas_h) = (self.canvas.width, self.canvas.height);
-        let mut keep = false;
-        let mut use_layer = false;
-        let id = dialog_id("layer_base");
-        dialog_window("Canvas Size Source", id, ctx).show(ctx, |ui| {
-            ui.label(format!(
-                "Layer \"{name}\" is {layer_w}×{layer_h}, the canvas is {canvas_w}×{canvas_h}."
-            ));
-            ui.weak("Keep the canvas size, or make this layer's size the canvas size?");
-            let (primary_hit, secondary_hit) =
-                dialog_button_row(ui, "Keep canvas size", "Use layer as base");
-            keep = primary_hit;
-            use_layer = secondary_hit;
-        });
-        if keep || use_layer {
-            self.layer_base_choice = false;
-            forget_dialog_position(ctx, id);
-            if keep {
-                self.layers.fit_bottom_to(canvas_w, canvas_h);
-                self.refresh_composite();
-                self.action_log.push(format!(
-                    "Canvas kept at {canvas_w}×{canvas_h} (layer adapted)"
-                ));
-            } else {
-                self.sync_canvas_to_bottom();
-                self.refresh_composite();
-                self.action_log.push(format!(
-                    "Canvas sized to the base layer {layer_w}×{layer_h}"
-                ));
-            }
-            self.dirty = true;
         }
     }
 
@@ -362,76 +310,6 @@ fn about_window_content(ui: &mut egui::Ui) -> bool {
     ui.add_space(6.0);
     let (close, _) = dialog_button_row(ui, "Close", "");
     close
-}
-
-/// The Paint.NET-style 3×3 anchor grid of the Canvas-mode resize (owner
-/// request 2026-11-17): nine clickable cells, one painted dot each — the
-/// selected cell's dot is filled with the selection color plus a ring, the
-/// others stay small text-colored dots. Painted (no font glyphs), like the
-/// Layers window's eye and triangle buttons.
-fn anchor_grid(ui: &mut egui::Ui, selected: &mut ResizeAnchor) {
-    const CELL: f32 = 18.0;
-    let rows: [[ResizeAnchor; 3]; 3] = [
-        [
-            ResizeAnchor::TopLeft,
-            ResizeAnchor::TopCenter,
-            ResizeAnchor::TopRight,
-        ],
-        [
-            ResizeAnchor::MiddleLeft,
-            ResizeAnchor::Center,
-            ResizeAnchor::MiddleRight,
-        ],
-        [
-            ResizeAnchor::BottomLeft,
-            ResizeAnchor::BottomCenter,
-            ResizeAnchor::BottomRight,
-        ],
-    ];
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
-        for row in rows {
-            ui.horizontal(|ui| {
-                for anchor in row {
-                    let (rect, response) =
-                        ui.allocate_exact_size(Vec2::splat(CELL), egui::Sense::click());
-                    let is_selected = *selected == anchor;
-                    let cell_fill = if response.hovered() {
-                        ui.visuals().widgets.hovered.bg_fill
-                    } else {
-                        ui.visuals().extreme_bg_color
-                    };
-                    ui.painter().rect_filled(rect, 3.0, cell_fill);
-                    ui.painter().rect_stroke(
-                        rect,
-                        3.0,
-                        egui::Stroke::new(1.0, ui.visuals().widgets.inactive.bg_stroke.color),
-                        egui::StrokeKind::Inside,
-                    );
-                    let center = rect.center();
-                    if is_selected {
-                        ui.painter()
-                            .circle_filled(center, 5.0, ui.visuals().selection.bg_fill);
-                        ui.painter().circle_stroke(
-                            center,
-                            5.0,
-                            egui::Stroke::new(1.5, ui.visuals().text_color()),
-                        );
-                    } else {
-                        ui.painter()
-                            .circle_filled(center, 2.5, ui.visuals().text_color());
-                    }
-                    if response.clicked() {
-                        *selected = anchor;
-                    }
-                    if response.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
-                    response.on_hover_text(anchor.label());
-                }
-            });
-        }
-    });
 }
 
 /// The Image mode's aspect-ratio lock: whichever field the user changed

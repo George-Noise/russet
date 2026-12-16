@@ -14,19 +14,21 @@ impl App {
     /// The bottom toolbar (owner request 2026-12-11): `+` adds a layer,
     /// `×` deletes the ACTIVE layer (the same confirm dialog as the former
     /// per-row ×), ▲/▼ move the ACTIVE layer — the per-row ×/▲/▼ are gone.
-    /// The toolbar's full height reserve (its own rect plus the one
-    /// item-spacing gap above it) is recorded for the NEXT frame's
-    /// user-mode scroll cap ([`TOOLBAR_RESERVE_FALLBACK`]): the list
-    /// viewport may never eat this room, or egui's `Resize` grows the
-    /// window every frame forever (the owner's re-expansion bug).
+    /// The below-scroll block's full height reserve (the pinned canvas
+    /// row's strip above — `below_scroll_top` is where it starts — plus
+    /// the toolbar's own rect and the spacing) is recorded for the NEXT
+    /// frame's user-mode scroll cap ([`BELOW_SCROLL_RESERVE_FALLBACK`]):
+    /// the list viewport may never eat this room, or egui's `Resize`
+    /// grows the window every frame forever (the owner's re-expansion
+    /// bug).
     pub(super) fn layer_toolbar(
         &mut self,
         ui: &mut egui::Ui,
         count: usize,
         active: usize,
+        below_scroll_top: f32,
         request: &mut LayerRequest,
     ) {
-        let toolbar_top = ui.cursor().top();
         ui.separator();
         ui.horizontal(|ui| {
             // "+" adds a layer — the former "+ Add layer" button, moved to
@@ -59,7 +61,7 @@ impl App {
                 request.down = Some(active);
             }
         });
-        self.layer_toolbar_height = Some(ui.cursor().top() - toolbar_top);
+        self.layer_below_scroll_reserve = Some(ui.cursor().top() - below_scroll_top);
     }
     /// A small painted-arrow button: `up` draws the upward triangle.
     /// Returns true when clicked (disabled arrows never do).
@@ -125,6 +127,11 @@ impl App {
             // (owner request 2026-12-16): the SAME dialog the Canvas menu
             // opens — prefill from the current canvas, defaults reset.
             self.open_resize_dialog();
+        }
+        if request.canvas_history {
+            // The pseudo-row's context menu (owner request 2026-12-16):
+            // the canvas's personal, resize-only History Tree window.
+            self.open_canvas_tree_window();
         }
         if request.drag_end
             && let Some(drag) = self.layer_drag.take()
@@ -199,20 +206,12 @@ impl App {
         self.action_log.push("Layer moved");
     }
     /// The confirmed half of layer deletion ([`layer_delete_dialog`] did
-    /// the asking). Deleting the BOTTOM layer (owner request 2026-11-17:
-    /// the bottom layer owns the canvas size) checks the successor: the
-    /// SAME-size successor silently becomes the new base, a DIFFERENT-size
-    /// one opens the base-choice dialog ([`super::dialogs::layer_base_dialog`]).
+    /// the asking). The CANVAS is the size pseudo-layer's own state since
+    /// the 2026-12-16 model — no layer owns it, so deleting the bottom
+    /// layer is an ordinary removal: the successor keeps its own size and
+    /// the canvas keeps its own (the former base-choice dialog and the
+    /// bottom-layer adaptation are gone with the repealed law).
     pub(super) fn remove_layer_confirmed(&mut self, index: usize) {
-        // The successor's size, read BEFORE the removal (it is the layer
-        // at index 1 when the bottom one goes).
-        let successor = if index == 0 {
-            self.layers
-                .layer(1)
-                .map(|layer| (layer.pixmap().width(), layer.pixmap().height()))
-        } else {
-            None
-        };
         if !self.layers.remove_layer(index) {
             return;
         }
@@ -223,10 +222,5 @@ impl App {
         self.refresh_composite();
         self.dirty = true;
         self.action_log.push("Layer deleted");
-        if let Some((width, height)) = successor
-            && (width, height) != (self.canvas.width, self.canvas.height)
-        {
-            self.layer_base_choice = true;
-        }
     }
 }

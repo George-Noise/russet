@@ -44,8 +44,12 @@ pub(super) fn add_stroke(app: &mut App, args: &Value) -> Result<Value, String> {
     };
     let next_id = app.layers.next_node_id();
     let node = {
-        // An MCP stroke is a hand stroke: it obeys the selection clip the
-        // same way (the mask snapshot at the call = the gesture's start).
+        // An MCP stroke is a hand stroke: it obeys the size model's draw
+        // gate the same way (owner request 2026-12-16 — a mismatched layer
+        // fits first, one resize node; the stroke node lands on top) and
+        // the selection clip the same way (the mask snapshot at the call =
+        // the gesture's start).
+        app.fit_active_layer_to_canvas();
         let clip = app.selection_clip();
         let (pixmap, tree) = app.layers.active_parts();
         apply_stroke(

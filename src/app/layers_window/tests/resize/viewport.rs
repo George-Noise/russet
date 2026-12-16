@@ -119,27 +119,27 @@ fn the_scroll_cap_follows_the_user_mode() {
 }
 
 #[test]
-fn the_toolbar_height_reserve_is_measured_each_frame() {
+fn the_below_scroll_reserve_is_measured_each_frame() {
     let mut app = App::new_headless();
     let ctx = egui::Context::default();
     layers_pass(&ctx, vec![], &mut app);
 
-    // The toolbar draws on the first frame, so the reserve is known
-    // before the user's first height drag (the fallback never matters in
-    // practice).
+    // The below-scroll block (the pinned canvas row + the toolbar) draws
+    // on the first frame, so the reserve is known before the user's first
+    // height drag (the fallback never matters in practice).
     let reserve = app
-        .layer_toolbar_height
-        .expect("the toolbar's height is recorded");
+        .layer_below_scroll_reserve
+        .expect("the below-scroll reserve is recorded");
     assert!(
-        reserve > 0.0 && reserve < 100.0,
-        "the reserve is a sane toolbar footprint ({reserve})"
+        reserve > 0.0 && reserve < 140.0,
+        "the reserve is a sane canvas-row + toolbar footprint ({reserve})"
     );
     for _ in 0..3 {
         layers_pass(&ctx, vec![], &mut app);
     }
     assert_eq!(
-        app.layer_toolbar_height,
+        app.layer_below_scroll_reserve,
         Some(reserve),
-        "the toolbar's height is stable across frames"
+        "the below-scroll footprint is stable across frames"
     );
 }

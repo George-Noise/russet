@@ -129,6 +129,12 @@ impl App {
         if !Self::fill_click_inside_selection(clip.as_ref(), seed) {
             return;
         }
+        // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): the flood
+        // reads the LAYER's own pixels — a layer smaller/larger than the
+        // canvas fits FIRST (the visually neutral, node-carrying lazy fit),
+        // so the flood works on the full canvas and the fill node lands on
+        // top of the fit's resize node.
+        self.fit_active_layer_to_canvas();
         // The color freezes at the click (one gesture = one color, the
         // stroke convention).
         let color = if secondary_pressed {

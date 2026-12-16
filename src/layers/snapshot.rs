@@ -60,9 +60,10 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<Pixmap, String> {
 
 /// Fits a pixmap onto a target size, TOP-LEFT anchored: same size —
 /// unchanged; larger — the top-left crop; smaller — padded with
-/// transparency at the bottom/right. This is the "keep the canvas size"
-/// branch of the base-choice dialog (the new bottom layer must match the
-/// canvas without shifting the composite) and the zero-offset case of
+/// transparency at the bottom/right. This is the SIZE MODEL'S LAZY FIT
+/// (owner request 2026-12-16: a layer drawn on while smaller/larger than
+/// the canvas fits first — the composite never shifts, because every
+/// layer sits at (0,0)) and the zero-offset case of
 /// `resize::fit_copy_at`.
 pub fn fit_copy(src: &Pixmap, width: u32, height: u32) -> Pixmap {
     if src.width() == width && src.height() == height {

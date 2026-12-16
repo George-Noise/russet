@@ -34,8 +34,23 @@ fn a_new_stack_starts_white_and_added_layers_stay_transparent() {
     );
     assert_eq!(stack.head(), Some(1));
     assert_eq!(stack.node(1).map(|node| node.kind), Some(ActionKind::Start));
-    assert_eq!(stack.next_node_id(), 2);
+    assert_eq!(
+        stack.next_node_id(),
+        3,
+        "the layer's and the canvas's Start roots took ids 1 and 2"
+    );
     assert!(!stack.can_undo());
+    assert_eq!(
+        stack.canvas_size(),
+        (64, 48),
+        "the canvas starts at the document size"
+    );
+    assert_eq!(stack.canvas_head(), Some(2), "the canvas tree's Start root");
+    assert_eq!(
+        stack.canvas_layout().rows.len(),
+        1,
+        "the canvas tree starts with the Start root only"
+    );
 
     let added = stack.add_layer(64, 48);
     assert!(
@@ -58,9 +73,12 @@ fn recorded_ids_stay_unique_across_layers() {
         .record_action(ActionKind::Brush, Color32::RED, None)
         .expect("encoded");
 
-    assert_eq!(first, 2);
+    assert_eq!(
+        first, 3,
+        "the layer's and the canvas's Start roots took 1 and 2"
+    );
     assert_eq!(added, 1, "the new layer becomes active");
-    assert_eq!(second, 4, "the new layer's Start root took id 3");
+    assert_eq!(second, 5, "the new layer's Start root took id 4");
     assert_eq!(stack.layer_nodes(0).map(|nodes| nodes.len()), Some(2));
     assert_eq!(stack.layer_nodes(1).map(|nodes| nodes.len()), Some(2));
     assert_ne!(stack.layer_head(0), stack.layer_head(1));
@@ -174,36 +192,4 @@ fn move_layer_reorders_the_composite_and_follows_the_active() {
     // — and the active index follows it there.
     stack.move_layer(0, 1);
     assert_eq!(stack.active_layer_name(), bottom_name);
-}
-
-#[test]
-fn resize_all_adapts_every_layer_and_records_one_node_each() {
-    let mut stack = LayerStack::new(32, 32);
-    stack
-        .record_action(ActionKind::Pencil, Color32::BLACK, None)
-        .expect("encoded");
-    let added = stack.add_layer(32, 32);
-    // A mixed-size model (2026-11-17): a non-bottom layer may differ from
-    // the canvas — resize_all adapts it like every other layer.
-    stack.set_active_layer(added);
-    stack
-        .active_mut()
-        .set_pixmap(Pixmap::new(16, 16).expect("test pixmap"));
-
-    stack.resize_all(
-        ResizeMode::Canvas,
-        48,
-        24,
-        ResizeAnchor::TopLeft,
-        ResizeFilter::Bicubic,
-    );
-
-    assert_eq!(stack.layer(0).map(|l| l.pixmap().width()), Some(48));
-    assert_eq!(stack.layer(0).map(|l| l.pixmap().height()), Some(24));
-    assert_eq!(stack.layer(added).map(|l| l.pixmap().width()), Some(48));
-    assert_eq!(stack.layer(added).map(|l| l.pixmap().height()), Some(24));
-    // The resize itself commits ONE node per layer (owner request
-    // 2026-11-17) — both trees grew by one, nothing was lost.
-    assert_eq!(stack.layer_nodes(0).map(|nodes| nodes.len()), Some(3));
-    assert_eq!(stack.layer_nodes(added).map(|nodes| nodes.len()), Some(2));
 }

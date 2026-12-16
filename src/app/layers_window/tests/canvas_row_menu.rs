@@ -1,8 +1,9 @@
 //! The canvas-size pseudo-row's INTERACTION semantics (owner request
-//! 2026-12-16): the double-click and the one-item RMB menu both open the
-//! SAME "Resize Canvas" dialog the Canvas menu opens — no rename, no
-//! selection, no drag session ever rides the row. The geometry and the
-//! label live in [`super::canvas_row`].
+//! 2026-12-16): the double-click and the context menu's "Resize Canvas…"
+//! item both open the SAME "Resize Canvas" dialog the Canvas menu opens,
+//! and the menu's "History Tree" item spawns the canvas's personal tree
+//! window — no rename, no selection, no drag session ever rides the row.
+//! The geometry and the label live in [`super::canvas_row`].
 
 use super::super::*;
 use super::common::{button, canvas_row_rect, collect_texts, layers_pass};
@@ -17,7 +18,9 @@ fn a_canvas_row_double_click_opens_the_resize_canvas_dialog() {
     for _ in 0..3 {
         layers_pass(&ctx, vec![], &mut app);
     }
-    let pos = canvas_row_rect(&app.layer_row_rects.clone()).center();
+    let pos = canvas_row_rect(&ctx)
+        .expect("the pinned row painted")
+        .center();
 
     for _ in 0..2 {
         layers_pass(
@@ -48,7 +51,7 @@ fn a_canvas_row_double_click_opens_the_resize_canvas_dialog() {
 }
 
 #[test]
-fn a_canvas_row_right_click_opens_a_resize_only_menu() {
+fn a_canvas_row_right_click_opens_a_resize_and_history_menu() {
     let mut app = App::new_headless();
     app.add_layer(); // two layers, so the layer menus' items would differ
     let ctx = egui::Context::default();
@@ -56,7 +59,9 @@ fn a_canvas_row_right_click_opens_a_resize_only_menu() {
     for _ in 0..3 {
         layers_pass(&ctx, vec![], &mut app);
     }
-    let pos = canvas_row_rect(&app.layer_row_rects.clone()).center();
+    let pos = canvas_row_rect(&ctx)
+        .expect("the pinned row painted")
+        .center();
 
     layers_pass(
         &ctx,
@@ -84,6 +89,10 @@ fn a_canvas_row_right_click_opens_a_resize_only_menu() {
         texts.iter().any(|t| t.contains("Resize Canvas")),
         "the menu paints \"Resize Canvas\"; painted texts: {texts:?}"
     );
+    assert!(
+        texts.iter().any(|t| t.contains("History Tree")),
+        "the menu paints \"History Tree\" (the canvas's personal tree); painted texts: {texts:?}"
+    );
     for absent in [
         "Rename",
         "Hide layer",
@@ -107,7 +116,7 @@ fn a_canvas_row_click_selects_nothing_and_starts_no_drag() {
     for _ in 0..3 {
         layers_pass(&ctx, vec![], &mut app);
     }
-    let rect = canvas_row_rect(&app.layer_row_rects.clone());
+    let rect = canvas_row_rect(&ctx).expect("the pinned row painted");
     let pos = egui::pos2(rect.left() + 10.0, rect.center().y);
     let elsewhere = egui::pos2(rect.center().x, rect.center().y);
 

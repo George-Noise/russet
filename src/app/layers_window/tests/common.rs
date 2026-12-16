@@ -67,17 +67,14 @@ fn collect_shape(shape: &egui::Shape, out: &mut Vec<String>) {
     }
 }
 
-/// The canvas-size pseudo-row's rect for a list whose layer rows are
-/// `rects`: the row sits straight below the last layer row (display
-/// order — the bottom layer is the LAST rect), the rows' shared width.
-/// Pure — the row's rect never joins `layer_row_rects`, so the tests
-/// derive it the same way the layout places it.
-pub(super) fn canvas_row_rect(rects: &[egui::Rect]) -> egui::Rect {
-    let last = rects.last().expect("the list has at least one layer row");
-    egui::Rect::from_min_size(
-        egui::pos2(last.left(), last.bottom()),
-        egui::vec2(last.width(), super::super::CANVAS_ROW_HEIGHT),
-    )
+/// The canvas-size pseudo-row's strip rect, read back through its STABLE
+/// response id (the row is a hand-positioned widget after the scroll —
+/// no row-rect list tracks it; the twin `interact` response with the
+/// deterministic id is the app-visible handle, the same trick the
+/// height-drag edges use). `None` while the row has not painted yet.
+pub(super) fn canvas_row_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.read_response(super::super::row_paint::canvas_row_strip_id())
+        .map(|response| response.rect)
 }
 
 /// The stack's names, BOTTOM first.
