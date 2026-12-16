@@ -1,5 +1,34 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-15 — `Refactor:` the second split round — camera, input, app/selection + the touch_takeover_web test suite come apart along their task seams
+
+- **What:** the owner's "continue the split" pick of the round-1 next-round proposal — the
+  same AGENT-CONTEXT criterion, pure code motion. Four over-guard files split along the seams
+  the task types already follow: `app/camera.rs` 742 → the parent (the module map + the shared
+  consts/latches) + `pan` (the drag/WASD pan) / `zoom` (the steps, the wheel notches, the
+  sampling + snapping) / `touch` (the two-finger gesture machine); `app/input.rs` 918 → the
+  parent (the module map) + `hotkeys` (SPEC §3.9) / `stroke` (the freehand pipeline) /
+  `pick_fill` (the Eyedropper + Fill press tools) / `touch_takeover` (the two-finger revert);
+  `app/selection.rs` 736 → the parent (the module map + the shared state) + `gesture` (the
+  press/drag/release dispatch) / `move_drag` (the lift/commit/cancel) / `ops` (the clipboard +
+  Select All + crop) / `overlay` (the ants + the floating-pixels foreground); the worst test
+  suite `camera/tests/touch_takeover_web.rs` 1197 → the parent + 6 topics (`common` /
+  `freehand` / `click_tools` / `select_move` / `select_region` / `gesture_takeover`).
+  `app.rs`'s doc-comment paths repointed to the new submodules.
+- **Files:** the four above + 17 new child/topic files; app.rs (doc paths only); PROGRESS.md
+  (this entry + the round-1 entry's stray Russian quote replaced with English — the language
+  whitelist); DEBTS-verification.md (V112–V118 verified in chat, resolved; V119 born). No
+  behavior change anywhere.
+- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
+  fill-bench), `cargo test --profile gates` 518 default / 531 mcp — BYTE-IDENTICAL counts to
+  the pre-split state for the second time, the pure-code-motion proof. verify.sh 27 s (warm).
+  No web-facing change, so the wasm green stands.
+- **Owner-checks:** V119 born (a Windows `cargo run` smoke after this round: the app opens
+  and draws, a stroke works, undo/redo work, the hotkeys, the WASD pan + Ctrl+wheel zoom +
+  the wheel pan, the Select tool, the Fill + Eyedropper, and a two-finger gesture revert on
+  a touch device if at hand).
+- **Commit title:** `Refactor: split the second over-guard batch along their task seams — camera, input, app/selection + the touch_takeover_web test suite; pure code motion`
+
 ### 2026-12-15 — `Fix:` the Layers follow-up — no pixels past the miniature border, the height drag follows the pointer with no size cap, the shrunk window stays shrunk, the edge autoscroll doubled
 
 - **What:** the owner's four-point follow-up (a Windows screenshot). (1) Stray pixels still

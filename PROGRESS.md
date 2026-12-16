@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Build: the release web build minifies the favicon in place — a trunk post_build hook runs the self-rooted scripts/svgmin helper (owner request 2026-12-16) | done — full gate green (522 default / 535 mcp, the root crate untouched); the helper's 10 tests green; both trunk lanes verified | The staged favicon is rewritten as a ONE-LINE usvg document (the SAME usvg 0.45 line build.rs rides through resvg; coordinates/transform precision 9 = the FIRST precision re-rendering the frozen icon PIXEL-EXACT at 512/256/128/64/32/16 px — precision 8 already drifts ±1/255, lower drifts visibly): 21740 → 10109 bytes (−53.5 %); the Inkscape editor baggage (sodipodi/inkscape/namedview, the display:none layer, unreferenced defs/ids) drops, masks/gradients/groups stay; the file renames to its own sha384 content hash (icon-9025726d34037fd5.svg in the measured build) and the staged index.html's href + sha384 integrity are recomputed (the old file removed; the page's comment — which itself mentions the tag pattern — untouched, the patcher keys on the exact href). RELEASE-ONLY by the helper's TRUNK_PROFILE gate: the dev trunk build verified byte-identical (21740 B, original hash name, silent no-op hook) — the intermediate dev unlock the owner offered was never needed. Deps ADDED sha2 0.10 + base64 0.22 (digest recompute only, the helper's OWN lock — the main crate's manifests untouched, no flake change); svgo/svg-hush NOT added — the zero-new-crate round-trip already lands pixel-exact. SPEC §1 row + §8; V121 born |
 | Fix: the web build explains a missing WebGL instead of reporting a crash — a pre-flight probe stops the startup with the soft explainer (owner report 2026-12-16) | done — full gate green (522 default / 535 mcp, +3 tests); wasm check + trunk dev build green; the headless-Chromium pass green (both paths) | eframe 0.37's glow painter fails WebGL-less browsers as `JsValue("WebGL isn't supported")` and the old entry reported it as a CRASH ("The app has crashed…") + panic. Now: the wasm entry probes a DETACHED canvas for webgl2/webgl (eframe's default BestFirst order) BEFORE `WebRunner::start`; no context → the page's loading text gets the SOFT explainer (cause + "most likely disabled" + enable/reload), a clean stop, no panic; a start error that still mentions WebGL (GPU blocklist etc.) gets the SAME explainer, no panic; every OTHER failure keeps the crash note + panic. `#loading_text` gained wrapping CSS. `HtmlCanvasElement` web-sys feature gate added (zero new crates); SPEC §3.10 row; V120 born |
 | Fix: the generated icons compress properly — a per-size PNG encoder search replaces the near-uncompressed Fast lane (owner report 2026-12-15) | done — full gate green (519 default / 532 mcp) | tiny-skia's `encode_png` rode png's `Fast` lane (fdeflate): the icon's gradients encoded NEARLY UNCOMPRESSED (256 px = 18056 bytes vs 7955 achievable). build.rs now encodes through a deterministic per-size search: 6 filter modes × 2 deflate levels, smallest wins (winners None+Default 16–64 px, None+Best 128/256 px; miniz_oxide's levels are NOT size-monotonic — level 6 beat 8 AND 9 on the identical 256 px stream). Measured: the .ico ladder 33364 → 17529 bytes (−47.5 %), the window PNG −56 %, ~50 ms per icon build; the demultiplication verified BYTE-EXACT against the old encoder. `png` 0.17 joins [build-dependencies] unified with tiny-skia's own (zero new crates, owner-approved); SPEC §1 row; +1 test (the shipped bytes must beat a Fast+Sub re-encode of the same pixels) |
 | Refactor: the second split round — camera, input, app/selection + the touch_takeover_web tests come apart along their task seams (agent-context economy, pure code motion) | done — full gate green, test counts byte-identical (518 default / 531 mcp) | `app/camera.rs` 742 → parent + `pan`/`zoom`/`touch`; `app/input.rs` 918 → parent + `hotkeys`/`stroke`/`pick_fill`/`touch_takeover`; `app/selection.rs` 736 → parent + `gesture`/`move_drag`/`ops`/`overlay`; `camera/tests/touch_takeover_web.rs` 1197 → 6 topics + `common`. Every file of the round-1 next-round list is now under guard; `app.rs` doc paths repointed. V119 born. |
@@ -63,7 +64,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 522 green (± `--features mcp` → 535; 1 ignored) — 2026-12-16, the webgl-explainer round (the 519/532 baseline + 3 tests). Web-facing: `cargo check --target wasm32-unknown-unknown` green + `trunk build` green + the headless-Chromium runtime pass green (explainer with WebGL off, normal start with it on) — 2026-12-16.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 522 green (± `--features mcp` → 535; 1 ignored) — 2026-12-16, the favicon-minification round (the root crate untouched by the round). Web-facing: `trunk build --release` + `trunk build` green (the minification hook release-only, the dev favicon byte-identical); scripts/svgmin tests 10 green — 2026-12-16.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -72,9 +73,38 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted four times 2026-12-15..16:
+## older entries live in PROGRESS-archive.md (compacted five times 2026-12-15..16:
 ## the four pre-2026-12-14 entries, the two 2026-12-14/15 Layers entries, the Layers
-## follow-up entry, then the six-biggest-files split entry).
+## follow-up entry, then the six-biggest-files split entry; the fifth moved the
+## second-split entry).
+
+### 2026-12-16 — `Build:` the release web build minifies the favicon — a trunk post_build hook runs the new self-rooted scripts/svgmin helper
+
+- **What:** the owner's request — minify the .svg at `trunk build --release` with the look unchanged, a
+  new dependency allowed with a report, the icon staying release-only. The `post_build` hook (Trunk.toml)
+  runs `cargo run --manifest-path scripts/svgmin/Cargo.toml`: the helper exits unless `TRUNK_PROFILE=release`
+  (dev no-op — the intermediate dev unlock the owner offered was never needed), finds the staged
+  `icon-<16-hex>.svg`, minifies it losslessly (usvg 0.45 parse → one-line write, coordinates/transform
+  precision 9 — the first precision re-rendering the frozen icon PIXEL-EXACT at 512/256/128/64/32/16 px;
+  21740 → 10109 bytes, −53.5 %), renames it to its own sha384 content hash and refreshes the staged
+  index.html link's href + integrity (the page's comment block itself mentions the tag pattern, so the
+  patcher keys on the exact href, never the text). Any staging inconsistency fails the build loudly.
+- **Files:** NEW `scripts/svgmin/` (self-rooted crate: Cargo.toml + Cargo.lock + src/main.rs +
+  src/tests.rs); `Trunk.toml` (the hook + docs); `web/index.html` (comment); `SPEC.md` §1 row + §8;
+  `TIMING.md` row; `.gitignore` (+`/scripts/svgmin/target`); `DEBTS-verification.md` (V121).
+- **Dependencies (the owner's report ask):** ADDED `sha2` 0.10 + `base64` 0.22 — integrity-digest
+  recompute only, build-time only, in the helper's OWN lock (the main crate's Cargo.toml/Cargo.lock and
+  the flake untouched). NOT added: `svgo` (a Node.js toolchain requirement on every release lane) and
+  `svg-hush` (an extra crate) — the usvg round-trip rides the ALREADY-PINNED usvg 0.45 line (zero new SVG
+  implementations) and lands pixel-exact, so nothing heavier is justified.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 35 s (rules + fmt + clippy default/mcp/fill-bench
+  + cargo test 522 default / 535 mcp — the root crate untouched); `cargo test --manifest-path
+  scripts/svgmin/Cargo.toml` 10 green; `trunk build --release` green with the hook line (21740 → 10109
+  bytes, now icon-9025726d34037fd5.svg; the dist digest re-verified against the file bytes); `trunk build`
+  (dev) green with the favicon byte-identical (21740 B, original hash, hook silent).
+- **Owner-checks:** V121 born (the minified favicon in a REAL browser + one `nix run .#web-build-release`
+  on his machine — the hook's cargo-run path under the flake lane).
+- **Commit title:** `Build: the release web build minifies the favicon — a trunk post_build hook runs the self-rooted scripts/svgmin helper (usvg round-trip, pixel-exact look, -53.5 %); dev builds stay byte-identical`
 
 ### 2026-12-16 — `Fix:` the web build explains a missing WebGL instead of reporting a crash
 
@@ -149,32 +179,3 @@
   identically). V106's next `nix build` covers the Cargo.lock change in kind (a build-dep edge,
   no new packages → the vendor hash is expected to stay untouched).
 - **Commit title:** `Fix: the generated icons compress properly — a per-size PNG encoder search replaces tiny-skia's near-uncompressed Fast lane; png 0.17 as a build-dependency`
-
-### 2026-12-15 — `Refactor:` the second split round — camera, input, app/selection + the touch_takeover_web test suite come apart along their task seams
-
-- **What:** the owner's "continue the split" pick of the round-1 next-round proposal — the
-  same AGENT-CONTEXT criterion, pure code motion. Four over-guard files split along the seams
-  the task types already follow: `app/camera.rs` 742 → the parent (the module map + the shared
-  consts/latches) + `pan` (the drag/WASD pan) / `zoom` (the steps, the wheel notches, the
-  sampling + snapping) / `touch` (the two-finger gesture machine); `app/input.rs` 918 → the
-  parent (the module map) + `hotkeys` (SPEC §3.9) / `stroke` (the freehand pipeline) /
-  `pick_fill` (the Eyedropper + Fill press tools) / `touch_takeover` (the two-finger revert);
-  `app/selection.rs` 736 → the parent (the module map + the shared state) + `gesture` (the
-  press/drag/release dispatch) / `move_drag` (the lift/commit/cancel) / `ops` (the clipboard +
-  Select All + crop) / `overlay` (the ants + the floating-pixels foreground); the worst test
-  suite `camera/tests/touch_takeover_web.rs` 1197 → the parent + 6 topics (`common` /
-  `freehand` / `click_tools` / `select_move` / `select_region` / `gesture_takeover`).
-  `app.rs`'s doc-comment paths repointed to the new submodules.
-- **Files:** the four above + 17 new child/topic files; app.rs (doc paths only); PROGRESS.md
-  (this entry + the round-1 entry's stray Russian quote replaced with English — the language
-  whitelist); DEBTS-verification.md (V112–V118 verified in chat, resolved; V119 born). No
-  behavior change anywhere.
-- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
-  fill-bench), `cargo test --profile gates` 518 default / 531 mcp — BYTE-IDENTICAL counts to
-  the pre-split state for the second time, the pure-code-motion proof. verify.sh 27 s (warm).
-  No web-facing change, so the wasm green stands.
-- **Owner-checks:** V119 born (a Windows `cargo run` smoke after this round: the app opens
-  and draws, a stroke works, undo/redo work, the hotkeys, the WASD pan + Ctrl+wheel zoom +
-  the wheel pan, the Select tool, the Fill + Eyedropper, and a two-finger gesture revert on
-  a touch device if at hand).
-- **Commit title:** `Refactor: split the second over-guard batch along their task seams — camera, input, app/selection + the touch_takeover_web test suite; pure code motion`

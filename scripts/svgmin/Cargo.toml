@@ -1,0 +1,33 @@
+[package]
+name = "svgmin"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.65"
+publish = false
+
+# Self-rooted workspace: this helper is NOT a member of the repository's main
+# package. Cargo keeps its dependency pins in THIS directory's Cargo.lock and
+# its build artifacts in the repository's ignored `/target/svgmin` directory
+# (the trunk hook passes `--target-dir`), so the main crate's Cargo.toml,
+# Cargo.lock and every cargo lane stay byte-identical to before this tool
+# existed.
+[workspace]
+
+[dependencies]
+# The SVG model + writer: the SAME 0.45 line the root build.rs already rides
+# through resvg (one implementation of "how this icon parses" for both icon
+# products). `default-features = false` drops the text/font stack for the
+# same reason build.rs lists: the icon SVG carries no <text>/<image>; if it
+# ever gains one, re-enabling the feature is a dependency ask (AGENTS.md
+# approval flow).
+usvg = { version = "0.45", default-features = false }
+# The favicon link's sha384 integrity digest is recomputed for the minified
+# bytes, so the release page keeps a VALID digest instead of a stale one.
+sha2 = "0.10"
+base64 = "0.22"
+
+[dev-dependencies]
+# Renderer for the look-preservation tests (pixel-exactness of the minified
+# SVG against the frozen source) — the same renderer build.rs uses, so the
+# test proves "what ships rasterizes identically".
+resvg = { version = "0.45", default-features = false }

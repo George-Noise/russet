@@ -10,3 +10,20 @@
 [build]
 target = "web/index.html"
 dist = "dist"
+
+# The release favicon minifier (owner request 2026-12-16): a post_build hook
+# runs the `svgmin` helper (scripts/svgmin — a self-rooted crate, see its
+# Cargo.toml) AFTER trunk has written the staged page and BEFORE staging
+# replaces dist/. In release builds it minifies the staged favicon in place
+# (usvg parse -> one-line write, pixel-exact look, -53.5 % bytes), renames it
+# to its own content hash and refreshes the link's sha384 integrity in the
+# staged index.html. Dev builds are a silent no-op: the helper exits unless
+# TRUNK_PROFILE is `release`, so `trunk serve` and the dev favicon stay
+# byte-identical. `cargo` is the one toolchain every platform that builds
+# this repo already has; the helper compiles once per machine, then rides
+# its cache (scripts/svgmin/target, gitignored) — its dependency pins live
+# in scripts/svgmin/Cargo.lock, which the main crate's manifests never see.
+[[hooks]]
+stage = "post_build"
+command = "cargo"
+command_arguments = ["run", "--quiet", "--locked", "--manifest-path", "scripts/svgmin/Cargo.toml"]

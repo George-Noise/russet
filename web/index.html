@@ -29,7 +29,15 @@
        relative to THIS file, so `../` reaches the repo root like the
        manifest link above. Trunk has no profile-conditional HTML: the link
        is emitted by `trunk serve` too — harmless, and the release build is
-       what ships the favicon to users. -->
+       what ships the favicon to users.
+
+       Release builds further MINIFY this file in place (owner request
+       2026-12-16): a trunk post_build hook (Trunk.toml) runs the `svgmin`
+       helper (scripts/svgmin), which rewrites the staged favicon as a
+       one-line usvg document — pixel-exact look, ~half the bytes — renames
+       it to its own content hash and refreshes this tag's href + integrity
+       digest. Dev builds stay byte-identical: the helper exits unless the
+       trunk profile is release. -->
   <link data-trunk rel="icon" href="../assets/made-without-ai/icon.svg" />
 
   <style>

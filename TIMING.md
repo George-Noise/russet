@@ -27,6 +27,7 @@
 | 2026-12-16 | `trunk build` (the dev web lane; first trunk run in this sandbox — trunk 0.22.1 compiled from source ~14 min unmeasured, then wasm-bindgen 0.2.130 fetched on first use) | **1m 00s** | `time` print |
 
 ## Hot
+| 2026-12-16 | `trunk build --release` (the release web lane, warm — incl. wasm-opt and the svgmin post_build hook's first helper compile) | **3m 24s** | `time` print |
 | 2026-12-11 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 485 default / 498 mcp, +18 layers-window tests, 1 ignored) — the gates lane warmed by the `--warm` warm-up | verify.sh **36 s** | verify.sh print |
 | 2026-12-11 | `cargo check --target wasm32-unknown-unknown` (the shared layers-window change; the wasm32 target installed first) | **42 s** | cargo print |
 | 2026-12-10 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 467 default / 480 mcp, +1 favicon-wiring test, 1 ignored) — the gates lane warmed by the round's own test run | verify.sh **97 s** | verify.sh print |
