@@ -20,21 +20,18 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
-| 2026-12-16 | this round's cold `cargo check` (fresh clone: the dev lane's deps from zero; the 1.99.1 toolchain installed just before) | **3m 12s** | `time` print |
-| 2026-12-16 | `cargo check --target wasm32-unknown-unknown` — the wasm32 triple's FIRST compile in this sandbox (its dep lane built from zero) | **1m 11s** | `time` print |
-| 2026-12-16 | the gates lane's cold `cargo clippy --profile gates --all-targets -- -D warnings` | **2m 33s** | `time` print |
-| 2026-12-16 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 522 default / 535 mcp, +3 webgl-explainer tests) — the dep lanes warm from the pre-gate clippy run, the crate recompiled per stage | verify.sh **212 s** | verify.sh print |
-| 2026-12-16 | `trunk build` (the dev web lane; first trunk run in this sandbox — trunk 0.22.1 compiled from source ~14 min unmeasured, then wasm-bindgen 0.2.130 fetched on first use) | **1m 00s** | `time` print |
+| 2026-12-16 | the tool-log round's gates-lane warm-up, part 1 (cold `cargo clippy --profile gates --all-targets -- -D warnings` on a recycled sandbox — rustup + the pinned 1.99.1 reinstalled just before) | **1m 36s** | observed from the background log ≈ |
+| 2026-12-16 | the tool-log round's gates-lane warm-up, part 2 (cold `cargo test --profile gates --no-run` right after — the crate recompiled, the test binaries linked) | **1m 41s** | observed from the background log ≈ |
+| 2026-12-16 | the favicon round's `cargo check --target wasm32-unknown-unknown` — the wasm32 triple's FIRST compile in that sandbox (its dep lane built from zero) | **1m 11s** | `time` print |
+| 2026-12-16 | the favicon round's gates lane, cold `cargo clippy --profile gates --all-targets -- -D warnings` | **2m 33s** | `time` print |
+| 2026-12-16 | the favicon round's `trunk build` (the dev web lane; first trunk run in that sandbox — trunk 0.22.1 compiled from source ~14 min unmeasured, then wasm-bindgen 0.2.130 fetched on first use) | **1m 00s** | `time` print |
 
 ## Hot
+| 2026-12-16 | the tool-log round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 523 default / 536 mcp, +1 tool-log-hidden test, 1 ignored) — the gates lane warmed by the round's warm-up | verify.sh **46 s**; a warm re-run **27 s** | verify.sh print |
 | 2026-12-16 | `trunk build --release` (the release web lane, warm — incl. wasm-opt and the svgmin post_build hook's first helper compile) | **3m 24s** | `time` print |
 | 2026-12-11 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 485 default / 498 mcp, +18 layers-window tests, 1 ignored) — the gates lane warmed by the `--warm` warm-up | verify.sh **36 s** | verify.sh print |
 | 2026-12-11 | `cargo check --target wasm32-unknown-unknown` (the shared layers-window change; the wasm32 target installed first) | **42 s** | cargo print |
 | 2026-12-10 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 467 default / 480 mcp, +1 favicon-wiring test, 1 ignored) — the gates lane warmed by the round's own test run | verify.sh **97 s** | verify.sh print |
-| 2026-12-10 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 466 default / 479 mcp, +1 strip-background test, 1 ignored) — the gates lane recompiled the crate per stage | verify.sh **40 s**; a warm re-run **19 s** | verify.sh print |
-| 2026-12-10 | this round's full gate after the warm-up (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 465 default / 478 mcp, +4 collapse-frame tests, 1 ignored) | verify.sh **30 s** | verify.sh print |
-| 2026-12-10 | `cargo build --features mcp` (the dev lane, for the Xvfb visual-driver run) | **1m39s** | build print |
-| 2026-12-10 | `cargo check --target wasm32-unknown-unknown` (the shared windows.rs change) | **41 s** | cargo print |
 
 ## Reading the numbers
 

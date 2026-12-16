@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| UX: the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever (owner request 2026-12-16) | done — full gate green (523 default / 536 mcp, +1 test) | `history_window_open` flips to FALSE in `App::build` — every platform and viewport, the former smartphone-only compact rule made global; the phone branch of `latch_smartphone_session` is GONE (redundant) while the latch itself stays — the frozen verdict still drives the compact first-open flush-0 gaps (SPEC §3.11); View ▸ Tool Log stays live (the user's only lever), the window's ✕ closes it back, and the ActionLog keeps recording every row underneath while the window is closed. +1 headless test (a fresh app starts with ONLY the Tool Log closed, the log records a theme row while closed, the View toggle re-opens it); the smartphone-latch test updated for the new semantics. SPEC §3.1 View row + §3.6 log bullet + §3.11 smartphone paragraph; V122 born |
 | Build: the release web build minifies the favicon in place — a trunk post_build hook runs the self-rooted scripts/svgmin helper (owner request 2026-12-16) | done — full gate green (522 default / 535 mcp, the root crate untouched); the helper's 10 tests green; both trunk lanes verified | The staged favicon is rewritten as a ONE-LINE usvg document (the SAME usvg 0.45 line build.rs rides through resvg; coordinates/transform precision 9 = the FIRST precision re-rendering the frozen icon PIXEL-EXACT at 512/256/128/64/32/16 px — precision 8 already drifts ±1/255, lower drifts visibly): 21740 → 10109 bytes (−53.5 %); the Inkscape editor baggage (sodipodi/inkscape/namedview, the display:none layer, unreferenced defs/ids) drops, masks/gradients/groups stay; the file renames to its own sha384 content hash (icon-9025726d34037fd5.svg in the measured build) and the staged index.html's href + sha384 integrity are recomputed (the old file removed; the page's comment — which itself mentions the tag pattern — untouched, the patcher keys on the exact href). RELEASE-ONLY by the helper's TRUNK_PROFILE gate: the dev trunk build verified byte-identical (21740 B, original hash name, silent no-op hook) — the intermediate dev unlock the owner offered was never needed. Deps ADDED sha2 0.10 + base64 0.22 (digest recompute only, the helper's OWN lock — the main crate's manifests untouched, no flake change); svgo/svg-hush NOT added — the zero-new-crate round-trip already lands pixel-exact. SPEC §1 row + §8; V121 born |
 | Fix: the web build explains a missing WebGL instead of reporting a crash — a pre-flight probe stops the startup with the soft explainer (owner report 2026-12-16) | done — full gate green (522 default / 535 mcp, +3 tests); wasm check + trunk dev build green; the headless-Chromium pass green (both paths) | eframe 0.37's glow painter fails WebGL-less browsers as `JsValue("WebGL isn't supported")` and the old entry reported it as a CRASH ("The app has crashed…") + panic. Now: the wasm entry probes a DETACHED canvas for webgl2/webgl (eframe's default BestFirst order) BEFORE `WebRunner::start`; no context → the page's loading text gets the SOFT explainer (cause + "most likely disabled" + enable/reload), a clean stop, no panic; a start error that still mentions WebGL (GPU blocklist etc.) gets the SAME explainer, no panic; every OTHER failure keeps the crash note + panic. `#loading_text` gained wrapping CSS. `HtmlCanvasElement` web-sys feature gate added (zero new crates); SPEC §3.10 row; V120 born |
 | Fix: the generated icons compress properly — a per-size PNG encoder search replaces the near-uncompressed Fast lane (owner report 2026-12-15) | done — full gate green (519 default / 532 mcp) | tiny-skia's `encode_png` rode png's `Fast` lane (fdeflate): the icon's gradients encoded NEARLY UNCOMPRESSED (256 px = 18056 bytes vs 7955 achievable). build.rs now encodes through a deterministic per-size search: 6 filter modes × 2 deflate levels, smallest wins (winners None+Default 16–64 px, None+Best 128/256 px; miniz_oxide's levels are NOT size-monotonic — level 6 beat 8 AND 9 on the identical 256 px stream). Measured: the .ico ladder 33364 → 17529 bytes (−47.5 %), the window PNG −56 %, ~50 ms per icon build; the demultiplication verified BYTE-EXACT against the old encoder. `png` 0.17 joins [build-dependencies] unified with tiny-skia's own (zero new crates, owner-approved); SPEC §1 row; +1 test (the shipped bytes must beat a Fast+Sub re-encode of the same pixels) |
@@ -64,7 +65,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 522 green (± `--features mcp` → 535; 1 ignored) — 2026-12-16, the favicon-minification round (the root crate untouched by the round). Web-facing: `trunk build --release` + `trunk build` green (the minification hook release-only, the dev favicon byte-identical); scripts/svgmin tests 10 green — 2026-12-16.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 523 green (± `--features mcp` → 536; 1 ignored) — 2026-12-16, the tool-log-hidden round. No web-facing change — no wasm/trunk run this round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -73,10 +74,35 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted five times 2026-12-15..16:
+## older entries live in PROGRESS-archive.md (compacted SIX times 2026-12-15..16:
 ## the four pre-2026-12-14 entries, the two 2026-12-14/15 Layers entries, the Layers
-## follow-up entry, then the six-biggest-files split entry; the fifth moved the
-## second-split entry).
+## follow-up entry, then the six-biggest-files split entry, the second-split entry,
+## and the png-compression entry; the sixth moved the icons-compress entry).
+
+### 2026-12-16 — `UX:` the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever
+
+- **What:** the owner's request — hide the Tool Log window by default, the View item still able to
+  enable it. The `history_window_open` default flips to FALSE in `App::build` (every platform and
+  viewport — the smartphone-only compact rule of 2026-11-26 made the GLOBAL default); the phone
+  branch of `latch_smartphone_session` is GONE (it forced the flag false on a latched phone — now
+  redundant), the latch itself STAYS: the frozen verdict still drives the compact first-open
+  flush-0 gaps (SPEC §3.11) and nothing toggles on its own. Everything else unchanged: View ▸
+  Tool Log stays LIVE (the user's only lever), the window's ✕ closes it back, the ActionLog keeps
+  recording every row underneath while the window is closed.
+- **Files:** src/app.rs (the default + the latch simplification + the field/latch docs),
+  src/app/tool_log.rs + src/app/menu.rs (docs), src/app/tests.rs (the smartphone-latch test
+  updated for the new semantics; +1 test: a fresh headless app starts with ONLY the Tool Log
+  closed, the log records a theme row while closed, the View toggle re-opens it), SPEC.md (§3.1
+  View row, §3.6 log bullet, §3.11 smartphone paragraph), TIMING.md (2 cold + 1 hot rows),
+  PROGRESS.md (this entry + the snapshot row + the stamp), DEBTS-verification.md (V122 born).
+- **Dependencies:** none added, none changed (the crate's manifests and the flake untouched).
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 46 s (rules + fmt + clippy default/mcp/
+  fill-bench + cargo test 523 default / 536 mcp, 1 ignored — the two window tests re-run green),
+  a warm re-run 27 s. No web-facing change — no wasm/trunk run (AGENTS.md wasm-check economy).
+- **Owner-checks:** V122 born (Windows `cargo run`: the Tool Log closed at startup while the other
+  windows stay open; View ▸ Tool Log opens and ✕ closes; the log shows the actions done while it
+  was closed; the web build on desktop AND phone-width viewports behaves the same).
+- **Commit title:** `UX: the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever, the log keeps recording underneath`
 
 ### 2026-12-16 — `Build:` the release web build minifies the favicon — a trunk post_build hook runs the new self-rooted scripts/svgmin helper
 
@@ -144,38 +170,3 @@
 - **Owner-checks:** none born beyond V120 (the real-browser pass: the explainer with WebGL
   disabled, the unchanged normal start with it enabled, the message wrap on a narrow viewport).
 - **Commit title:** `Fix: the web build explains a missing WebGL instead of reporting a crash — a pre-flight probe stops the startup with a soft explainer (no panic); genuine bugs keep the crash note`
-
-### 2026-12-15 — `Fix:` the generated icons compress properly — a per-size PNG encoder search replaces tiny-skia's near-uncompressed Fast lane
-
-- **What:** the owner's "the .png/.ico out of the SVG are almost uncompressed" report, diagnosed
-  and fixed. ROOT CAUSE: `build.rs` encoded through `Pixmap::encode_png()`, which rides png's
-  `Fast` lane (fdeflate — encode speed over ratio): 18056 bytes for the 256 px PNG where a proper
-  encoding reaches 7955 (~2.3x). The owner's level question (max vs near-max) is a false
-  dichotomy on this stack: png exposes only Default(6)/Fast(1)/Best(9) — level 8 is
-  inexpressible — and flate2's miniz_oxide is NOT zlib, its levels are not size-monotonic (on
-  the identical 256 px filtered stream level 6 beat BOTH 8 and 9: 8849 < 8998 < 9089). The REAL
-  lever is the scanline filter: a per-size deterministic search over 6 filter modes (5 fixed +
-  the adaptive heuristic) × 2 deflate strengths keeps the smallest encoding. Winners on the
-  frozen icon: None+Default 16–64 px, None+Best 128/256 px — the adaptive heuristic lost EVERY
-  size. Measured: the .ico ladder 33364 → 17529 bytes (−47.5 %), the window PNG 18056 → 7955
-  (−56 %), the whole .ico 33482 → 17647; the search costs ~50 ms per full icon build and re-runs
-  only when the SVG / build.rs / the packer change. The demultiplication is BYTE-EXACT against
-  the old encoder (the old settings through the new path reproduce `encode_png()`'s bytes). The
-  macOS CI icns and the Windows exe resource shrink for free (same bytes). `png` 0.17 joins
-  [build-dependencies] — version-unified with tiny-skia's own png, ZERO new crates (the owner
-  pre-approved the release build-dependency in the same chat; SPEC §1 carries the row).
-- **Files:** build.rs (the encoder search + the doc), Cargo.toml (+ png, the comment),
-  Cargo.lock (the russet package's dep list only), SPEC.md §1 (the png row), src/tests.rs (+1
-  test: the shipped window PNG AND the .ico's 256 px entry must beat a Fast+Sub re-encode of
-  the same decoded pixels — the old pipeline's exact settings), TIMING.md (2 cold rows + the
-  count-capture lesson), PROGRESS.md (this entry + the snapshot row + the stamp).
-- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
-  fill-bench), `cargo test --profile gates` 519 default / 532 mcp (the 518/531 baseline + the
-  new compression test) — verify.sh 228 s cold / 27 s hot. The OUT_DIR artifacts byte-match the
-  throwaway benchmark: all seven .ico entries decode at their sizes, every PNG stream inflates
-  to w·(h·4+1) bytes, icon.png == the 256 px entry byte-identical. No web-facing change — no
-  wasm run.
-- **Owner-checks:** none born (the pixels are untouched — only the compression; the icons decode
-  identically). V106's next `nix build` covers the Cargo.lock change in kind (a build-dep edge,
-  no new packages → the vendor hash is expected to stay untouched).
-- **Commit title:** `Fix: the generated icons compress properly — a per-size PNG encoder search replaces tiny-skia's near-uncompressed Fast lane; png 0.17 as a build-dependency`

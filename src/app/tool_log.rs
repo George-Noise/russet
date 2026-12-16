@@ -42,15 +42,13 @@ impl App {
     /// The Tool Log window (owner request 2026-11-13 renamed it from
     /// "History"): the read-only action log, newest first. Entries are
     /// plain labels — clicking them does nothing yet by design.
-    /// HIDDEN AT START on a smartphone-sized web viewport (owner request
-    /// 2026-11-26, amending the 2026-11-25 rule; SPEC §3.11's smartphone
-    /// paragraph): a phone screen has no room for a fifth floating window,
-    /// so the startup latch (`app.rs::latch_smartphone_session`) opens the
-    /// session with `history_window_open` already false — but the View ▸
-    /// Tool Log checkbox stays LIVE, and the latch is never revisited, so
-    /// the user's own toggle is the ONLY thing that shows or hides the
-    /// window afterwards (a rotation changes nothing). The log itself
-    /// keeps recording underneath either way.
+    /// HIDDEN AT START on EVERY platform (owner request 2026-12-16 — the
+    /// former smartphone-only compact rule of SPEC §3.11 made global):
+    /// the session opens with `history_window_open` already false, the
+    /// View ▸ Tool Log checkbox stays LIVE, and the user's own toggle is
+    /// the only thing that shows or hides the window afterwards — nothing
+    /// appears or disappears on its own. The log itself keeps recording
+    /// underneath either way.
     pub(super) fn history_window(&mut self, ctx: &Context) {
         if !self.history_window_open {
             return;

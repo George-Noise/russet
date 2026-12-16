@@ -1,5 +1,40 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-15 — `Fix:` the generated icons compress properly — a per-size PNG encoder search replaces tiny-skia's near-uncompressed Fast lane
+
+- **What:** the owner's "the .png/.ico out of the SVG are almost uncompressed" report, diagnosed
+  and fixed. ROOT CAUSE: `build.rs` encoded through `Pixmap::encode_png()`, which rides png's
+  `Fast` lane (fdeflate — encode speed over ratio): 18056 bytes for the 256 px PNG where a proper
+  encoding reaches 7955 (~2.3x). The owner's level question (max vs near-max) is a false
+  dichotomy on this stack: png exposes only Default(6)/Fast(1)/Best(9) — level 8 is
+  inexpressible — and flate2's miniz_oxide is NOT zlib, its levels are not size-monotonic (on
+  the identical 256 px filtered stream level 6 beat BOTH 8 and 9: 8849 < 8998 < 9089). The REAL
+  lever is the scanline filter: a per-size deterministic search over 6 filter modes (5 fixed +
+  the adaptive heuristic) × 2 deflate strengths keeps the smallest encoding. Winners on the
+  frozen icon: None+Default 16–64 px, None+Best 128/256 px — the adaptive heuristic lost EVERY
+  size. Measured: the .ico ladder 33364 → 17529 bytes (−47.5 %), the window PNG 18056 → 7955
+  (−56 %), the whole .ico 33482 → 17647; the search costs ~50 ms per full icon build and re-runs
+  only when the SVG / build.rs / the packer change. The demultiplication is BYTE-EXACT against
+  the old encoder (the old settings through the new path reproduce `encode_png()`'s bytes). The
+  macOS CI icns and the Windows exe resource shrink for free (same bytes). `png` 0.17 joins
+  [build-dependencies] — version-unified with tiny-skia's own png, ZERO new crates (the owner
+  pre-approved the release build-dependency in the same chat; SPEC §1 carries the row).
+- **Files:** build.rs (the encoder search + the doc), Cargo.toml (+ png, the comment),
+  Cargo.lock (the russet package's dep list only), SPEC.md §1 (the png row), src/tests.rs (+1
+  test: the shipped window PNG AND the .ico's 256 px entry must beat a Fast+Sub re-encode of
+  the same decoded pixels — the old pipeline's exact settings), TIMING.md (2 cold rows + the
+  count-capture lesson), PROGRESS.md (this entry + the snapshot row + the stamp).
+- **Verified:** full gate green — rules.sh HARD, fmt, clippy `-D warnings` (default + mcp +
+  fill-bench), `cargo test --profile gates` 519 default / 532 mcp (the 518/531 baseline + the
+  new compression test) — verify.sh 228 s cold / 27 s hot. The OUT_DIR artifacts byte-match the
+  throwaway benchmark: all seven .ico entries decode at their sizes, every PNG stream inflates
+  to w·(h·4+1) bytes, icon.png == the 256 px entry byte-identical. No web-facing change — no
+  wasm run.
+- **Owner-checks:** none born (the pixels are untouched — only the compression; the icons decode
+  identically). V106's next `nix build` covers the Cargo.lock change in kind (a build-dep edge,
+  no new packages → the vendor hash is expected to stay untouched).
+- **Commit title:** `Fix: the generated icons compress properly — a per-size PNG encoder search replaces tiny-skia's near-uncompressed Fast lane; png 0.17 as a build-dependency`
+
 ### 2026-12-15 — `Refactor:` the second split round — camera, input, app/selection + the touch_takeover_web test suite come apart along their task seams
 
 - **What:** the owner's "continue the split" pick of the round-1 next-round proposal — the

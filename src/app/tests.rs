@@ -143,10 +143,12 @@ fn the_startup_load_applies_the_saved_mode() {
 
 /// The smartphone compact rules LATCH ONCE at startup (owner request
 /// 2026-11-26): the first frame's viewport verdict freezes for the whole
-/// session — on a latched phone the Tool Log window starts hidden (the
-/// View ▸ Tool Log checkbox stays the user's own lever), and a later
-/// "rotation" (the viewport verdict flipping) never revisits the
-/// decision, so no window appears or disappears on its own.
+/// session — a later "rotation" (the viewport verdict flipping) never
+/// revisits the decision, so no window appears or disappears on its own.
+/// Since the owner request 2026-12-16 the latch no longer touches the
+/// Tool Log's visibility (the hidden-at-start rule is the GLOBAL
+/// default now); the frozen verdict only drives the compact first-open
+/// gaps (SPEC §3.11).
 #[test]
 fn the_smartphone_rules_latch_once_at_startup_and_survive_rotation() {
     let mut app = App::new_headless();
@@ -162,7 +164,7 @@ fn the_smartphone_rules_latch_once_at_startup_and_survive_rotation() {
     assert!(app.smartphone_session(), "the verdict is frozen as true");
     assert!(
         !app.history_window_open,
-        "the Tool Log window starts hidden on a phone"
+        "the Tool Log window starts hidden — by the GLOBAL default now"
     );
 
     // The user turns the log back on from the View menu.
@@ -180,4 +182,48 @@ fn the_smartphone_rules_latch_once_at_startup_and_survive_rotation() {
         app.history_window_open,
         "the user's own toggle survives the rotation"
     );
+}
+
+/// The Tool Log window starts HIDDEN on EVERY platform (owner request
+/// 2026-12-16 — the former smartphone-only compact rule made global):
+/// a fresh session opens with the window closed while the OTHER floating
+/// windows keep their startup visibility, the log itself keeps recording
+/// underneath while the window is closed, and the View ▸ Tool Log
+/// checkbox (the user's own lever) re-opens it.
+#[test]
+fn the_tool_log_window_starts_hidden_and_keeps_recording_underneath() {
+    let mut app = App::new_headless();
+
+    assert!(
+        !app.history_window_open,
+        "the Tool Log window starts hidden on every platform"
+    );
+    assert!(
+        app.tools_window_open && app.palette_window_open,
+        "the Tools and Palette windows keep their startup visibility"
+    );
+    assert!(
+        app.layers_window_open && app.tree_window_open,
+        "the Layers and History Tree windows keep their startup visibility"
+    );
+
+    // The log records underneath the closed window: an action that pushes
+    // a row (the theme switch, the same path the menu and MCP drive) must
+    // land in the ActionLog while `history_window_open` is false.
+    assert!(
+        app.action_log.items().is_empty(),
+        "a fresh session's log is empty"
+    );
+    app.apply_theme(egui::ThemePreference::Dark);
+
+    assert!(
+        !app.action_log.items().is_empty(),
+        "the log records while the Tool Log window is closed"
+    );
+
+    // The View toggle is the only lever: flipping it on opens the window
+    // (nothing else force-shows or force-hides it afterwards).
+    app.history_window_open = true;
+
+    assert!(app.history_window_open, "the View toggle re-opens the log");
 }

@@ -234,12 +234,13 @@ pub struct App {
     /// evaluated exactly ONCE, on the session's FIRST frame
     /// ([`Self::latch_smartphone_session`]), and frozen for the whole
     /// session — a phone ROTATION never revisits the decision. The
-    /// compact rules key on the frozen value: the Tool Log window starts
-    /// hidden (its View ▸ Tool Log checkbox stays live, so the user can
-    /// turn it back on — nothing appears or disappears on its own), and
-    /// every floating window's first-open edge gap is FLUSH 0 (see SPEC
-    /// §3.11). Native builds latch `false` by construction (the check's
-    /// wasm half is a `cfg!` in `main.rs`).
+    /// compact rules key on the frozen value: every floating window's
+    /// first-open edge gap is FLUSH 0 on a phone (see SPEC §3.11). The
+    /// Tool Log's hidden-at-start USED to be a phone-only rule too —
+    /// since the owner request 2026-12-16 it is the GLOBAL default
+    /// (`history_window_open` starts false on every platform), so the
+    /// latch no longer touches it. Native builds latch `false` by
+    /// construction (the check's wasm half is a `cfg!` in `main.rs`).
     smartphone_session: Option<bool>,
     is_stroking: bool,
     /// Smoothed-stroke emission window (owner request 2026-11-19): the
@@ -262,6 +263,12 @@ pub struct App {
     tool_icons: Option<tool_icons::Atlas>,
     tools_window_open: bool,
     palette_window_open: bool,
+    /// The Tool Log window's visibility (View ▸ Tool Log). Starts FALSE on
+    /// EVERY platform (owner request 2026-12-16, the former smartphone-only
+    /// compact rule made global): the window stays closed at startup, the
+    /// View checkbox stays the user's own lever to open it, and the log
+    /// itself keeps recording underneath either way. The window's own ✕
+    /// button writes back through `tool_log.rs`.
     history_window_open: bool,
     layers_window_open: bool,
     /// Pending "delete layer?" confirmation ([`layers_window`]): the index to
@@ -598,7 +605,11 @@ impl App {
             atlas_test: false,
             tools_window_open: true,
             palette_window_open: true,
-            history_window_open: true,
+            // The Tool Log window starts HIDDEN on every platform (owner
+            // request 2026-12-16 — the former smartphone-only compact rule
+            // made global): View ▸ Tool Log is the lever that opens it,
+            // and the log keeps recording underneath while it is closed.
+            history_window_open: false,
             layers_window_open: true,
             layer_delete_confirm: None,
             layer_rename: None,
@@ -924,18 +935,17 @@ impl App {
     /// 2026-11-26 — the STARTUP-only compact rules): the FIRST frame's
     /// viewport check is stored and never re-evaluated — a later rotation
     /// (or a desktop browser window resized across the threshold) must
-    /// not make windows appear or disappear on their own. On a latched
-    /// phone the Tool Log window starts HIDDEN (the View item stays live
-    /// — the user's own toggle re-opens it; `menu.rs`). Pure latch —
-    /// `phone_now` is passed in (the first frame's
+    /// not make windows appear or disappear on their own. The frozen
+    /// verdict drives the compact first-open gaps (SPEC §3.11). It no
+    /// longer touches the Tool Log's visibility: the window starts
+    /// hidden on EVERY platform since the owner request 2026-12-16 (the
+    /// `history_window_open` default), so the phone branch is gone.
+    /// Pure latch — `phone_now` is passed in (the first frame's
     /// `is_smartphone_viewport` verdict) so a native test can drive BOTH
     /// sides of the branch.
     fn latch_smartphone_session(&mut self, phone_now: bool) {
         if self.smartphone_session.is_none() {
             self.smartphone_session = Some(phone_now);
-            if phone_now {
-                self.history_window_open = false;
-            }
         }
     }
 

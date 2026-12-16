@@ -141,12 +141,12 @@ impl App {
                     ui.checkbox(&mut self.palette_window_open, "Palette");
                     ui.checkbox(&mut self.tree_window_open, "History Tree");
                     // The Tool Log's toggle is ALWAYS live (owner request
-                    // 2026-11-26, amending the 2026-11-25 rule): on a
-                    // smartphone the WINDOW merely starts hidden — the
-                    // item stays, so the user can turn the log back on
-                    // (nothing appears or disappears on its own; the
-                    // hiding is decided once at startup, see
-                    // `app.rs::latch_smartphone_session`).
+                    // 2026-12-16): the WINDOW merely starts hidden on every
+                    // platform (the former smartphone-only compact rule made
+                    // the global default), so this checkbox is the user's
+                    // own lever to open it — nothing appears or disappears
+                    // on its own, and the log keeps recording underneath
+                    // while the window is closed.
                     ui.checkbox(&mut self.history_window_open, "Tool Log");
                     ui.checkbox(&mut self.layers_window_open, "Layers");
                 });
