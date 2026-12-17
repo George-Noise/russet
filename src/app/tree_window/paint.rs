@@ -8,6 +8,16 @@
 //! (a Shape commit with the Fill+Outline paint on — owner request
 //! 2026-11-16; the explicit third radio choice since 2026-11-20).
 //!
+//! The scroll PINS are not here: since the owner's 2026-12-17 cosmetic
+//! round they run through the ScrollArea builder's per-axis offset
+//! setters in the parent module (egui's `scroll_to_me_animation` applies
+//! one align to BOTH axes and used to drag the horizontal scroll along
+//! with every vertical pin). What stayed here is the graph's own
+//! geometry fact the pins key on — the node dots hug the LEFT edge of
+//! the gutter (`lane_x`) — and the bottom reserve against the floating
+//! horizontal scrollbar (owner report 2026-12-17: with the bar visible
+//! its thumb covered the bottom-most node).
+//!
 //! Pure painting + the one hit-test; no state, no scroll logic. The window
 //! chrome, the toolbar, the scroll bookkeeping and the per-window view
 //! state live in the parent module ([`super`]); the data model and the
@@ -69,6 +79,83 @@ fn branch_color(branch: usize) -> Color32 {
 /// that hugs the node (owner request 2026-11-13: the LABEL is never a
 /// click target).
 const DOT_HIT_MARGIN: f32 = 5.0;
+
+/// The vertical zone a floating horizontal scrollbar covers at the scroll
+/// area's bottom edge, measured up from the outer rect's bottom:
+/// `bar_outer_margin + bar_width` (read against egui 0.37 scroll_area.rs:
+/// `max_cross = outer_rect.max[1-d] - bar_outer_margin`, and the bar's
+/// cross range spans `bar_width` at most — the hover-expanded width — so
+/// the covered band never reaches higher). Floating bars paint OVER the
+/// content; solid bars allocate their own space and cover nothing
+/// (`0.0`). Used by the bottom reserve in [`paint_graph`] and by the pin
+/// overshoot in the parent module.
+pub(super) fn floating_bar_zone(scroll: &egui::style::ScrollStyle) -> f32 {
+    if scroll.floating {
+        scroll.bar_outer_margin + scroll.bar_width
+    } else {
+        0.0
+    }
+}
+
+/// Mirrors egui's own horizontal bar-visibility condition
+/// (`content_is_too_large.x` in scroll_area.rs: the viewport's CEILED
+/// width against the content size) — the floating bar shows exactly then,
+/// so the bottom reserve must too.
+fn needs_bottom_reserve(viewport_width: f32, content_width: f32) -> bool {
+    viewport_width.ceil() < content_width
+}
+
+/// The target rect a one-shot pin scrolls to (the owner's 2026-12-17
+/// cosmetic round — see the scroll-pin note in [`paint_graph`]): the rect
+/// is INSET by the item spacing on every side — egui's scroll-target
+/// formula adds a spacing term along each axis (scroll_area.rs:
+/// `spacing *= remap(center_factor, 0.0..=1.0, -1.0..=1.0)`), so the
+/// inset cancels it and the alignment lands EXACTLY where the pin
+/// intends:
+/// - `Pin::Node`: the row's top at the viewport's top edge;
+/// - `Pin::End` top-down (`Align::Max`): the whole content's bottom edge —
+///   the reserve included — which is also where `stick_to_bottom`
+///   re-engages;
+/// - `Pin::End` bottom-up (`Align::Min`): the content's top edge.
+///
+/// The X range spans the VIEWPORT width, inset the same way, so the
+/// horizontal delta always lands at offset 0 — the tend-left default —
+/// instead of egui's default both-axis `scroll_to_me`, which applied the
+/// SAME align to X as to Y and threw the viewport hard right on every
+/// top-down End pin (the owner's "everything is shifted right and the
+/// node dots are invisible"). `None` for a `Pin::Node` id outside the
+/// display rows — the view keeps its position (the old miss behavior).
+fn pin_target_rect(
+    pin: Pin,
+    direction: Direction,
+    rows: &[Row],
+    rects: &[Rect],
+    content: Rect,
+    clip_width: f32,
+    spacing: Vec2,
+) -> Option<(Align, Rect)> {
+    let x_range = (content.min.x + spacing.x)..=(content.min.x + clip_width - spacing.x);
+    let (align, y_range) = match pin {
+        Pin::End => (
+            match direction {
+                Direction::TopDown => Align::Max,
+                Direction::BottomUp => Align::Min,
+            },
+            (content.min.y + spacing.y)..=(content.max.y - spacing.y),
+        ),
+        Pin::Node(id) => {
+            let (_, rect) = rows
+                .iter()
+                .zip(rects.iter())
+                .find(|(row, _)| row.id == id)?;
+            (
+                Align::Min,
+                (rect.top() + spacing.y)..=(rect.bottom() - spacing.y),
+            )
+        }
+    };
+    Some((align, Rect::from_x_y_ranges(x_range, y_range)))
+}
 
 /// Everything the graph painter needs besides the rows themselves.
 pub(super) struct GraphMetrics<'a> {
@@ -150,8 +237,10 @@ fn row_swatch(node: &TreeNode) -> bool {
 /// there), the label (the seven icon rows draw the TOOL'S icon or the
 /// shape kind's preview — owner requests 2026-11-21 and 2026-12-03) and
 /// the single color swatch (chipless rows: Start, resize, eraser — see
-/// [`row_swatch`]). Returns the id
-/// of the node whose dot was clicked this frame, if any.
+/// [`row_swatch`]). Returns the id of the node whose dot was clicked this
+/// frame, if any, plus the CONTENT width the rows span (the widest row or
+/// the gutter — the parent module's horizontal tend-left keys on its
+/// growth; see `tree_content`).
 ///
 /// Geometry (owner request 2026-11-13): all rails and dots live inside a
 /// gutter of `lanes * LANE_STEP` pixels; every connector is a straight
@@ -170,10 +259,10 @@ pub(super) fn paint_graph(
     pin: Option<Pin>,
     window_id: Id,
     canvas_subject: bool,
-) -> Option<NodeId> {
+) -> (Option<NodeId>, f32) {
     if rows.is_empty() {
         ui.weak("No actions yet.");
-        return None;
+        return (None, 0.0);
     }
     // The row lookups read the SUBJECT's tree (owner request 2026-12-17
     // fix): a canvas-subject window's rows are CANVAS-tree nodes — the
@@ -250,13 +339,17 @@ pub(super) fn paint_graph(
             label_offset(row.branch) + width + chip + 8.0
         })
         .fold(gutter_end, f32::max);
-    let row_width = content_width.max(ui.available_width());
+    // The viewport width, captured before any row consumes the available
+    // rect — the bottom reserve's bar condition compares THIS against the
+    // content width exactly like egui's own `content_is_too_large.x`.
+    let viewport_width = ui.available_width();
+    let row_width = content_width.max(viewport_width);
 
-    // Pass 1: allocate the rows (content size + scroll pins).
+    // Pass 1: allocate the rows (content size; the trailing reserve
+    // follows below).
     let mut rects: Vec<Rect> = Vec::with_capacity(rows.len());
-    let animation = egui::style::ScrollAnimation::none();
-    for row in rows {
-        let (rect, response) =
+    for _row in rows {
+        let (rect, _response) =
             ui.allocate_exact_size(egui::vec2(row_width, row_height), Sense::hover());
         rects.push(rect);
         // The rows sit BACK-TO-BACK: the row height already IS the pitch —
@@ -264,23 +357,43 @@ pub(super) fn paint_graph(
         // (owner request 2026-11-21: «0.0625rem») — so egui's default
         // inter-item spacing is canceled after every row.
         ui.add_space(-ui.spacing().item_spacing.y);
-        // Scroll pins: the graph's end is the HEAD row — bottom edge in
-        // top-down mode, top edge in bottom-up mode.
-        if let Some(target) = pin {
-            let (hit, align) = match target {
-                Pin::End => (
-                    app.layers.head() == Some(row.id),
-                    match direction {
-                        Direction::TopDown => Align::Max,
-                        Direction::BottomUp => Align::Min,
-                    },
-                ),
-                Pin::Node(id) => (row.id == id, Align::Min),
-            };
-            if hit {
-                response.scroll_to_me_animation(Some(align), animation);
-            }
-        }
+    }
+
+    // The bottom reserve against the floating horizontal scrollbar (owner
+    // report 2026-12-17: with the bar visible its thumb covered the
+    // bottom-most node — egui paints floating bars ON TOP of the
+    // content). When this graph is wider than the viewport — the same
+    // condition egui's own bar visibility uses ([`needs_bottom_reserve`])
+    // — a trailing spacer of exactly the bar's covered zone
+    // ([`floating_bar_zone`]) pushes the last allocated row above it.
+    // Both reading directions win: the content's bottom edge is the last
+    // allocated row either way, and `stick_to_bottom` / the end-follow
+    // land the head row just above the zone; with the y `auto_shrink` the
+    // window simply grows the pad when the graph is short. A solid-bar
+    // style reserves nothing (its bars allocate their own space).
+    if needs_bottom_reserve(viewport_width, row_width) {
+        ui.add_space(floating_bar_zone(&ui.spacing().scroll));
+    }
+
+    // Scroll pins (the owner's 2026-12-17 cosmetic round — the target
+    // rect's geometry is [`pin_target_rect`]; the short version: the Y
+    // lands where the old align-based pin did, the X ALWAYS lands at
+    // offset 0 — the tend-left default — and the jump rides egui's own
+    // timing, the delta applied in the pass's end, no blank intermediate
+    // frame. The dots hug the LEFT edge today (see `lane_x`); when a
+    // right-dots layout ever lands, this X landing must follow the dots).
+    if let Some(target) = pin
+        && let Some((align, rect)) = pin_target_rect(
+            target,
+            direction,
+            rows,
+            &rects,
+            ui.min_rect(),
+            ui.clip_rect().width(),
+            ui.spacing().item_spacing,
+        )
+    {
+        ui.scroll_to_rect_animation(rect, Some(align), egui::style::ScrollAnimation::none());
     }
 
     // Creation row -> display row (BottomUp reverses the list).
@@ -510,7 +623,7 @@ pub(super) fn paint_graph(
         }
     }
 
-    clicked
+    (clicked, content_width)
 }
 
 #[cfg(test)]

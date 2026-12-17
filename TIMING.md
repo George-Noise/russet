@@ -20,6 +20,8 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-17 | this round's gates warm-up (`cargo clippy --profile gates --all-targets` — the FIRST compile of the fresh sandbox; rustup + the pinned 1.99.1 installed just before) | **1m 25s** | the warm-up log |
+| 2026-12-17 | this round's `cargo build --features mcp` (the dev lane's mcp binary for the Xvfb driver; the dev lane COLD — from zero `target/`) | **2m 25s** | the background build log ≈ |
 | 2026-12-17 | this round's first `cargo check` (the dev lane's dependency graph + the crate, from zero `target/`; rustup + the pinned 1.99.1 installed just before) | **1m 34s** | `time` print |
 | 2026-12-17 | this round's `cargo build --features mcp` (the dev lane's mcp binary for the Xvfb driver; the dev lane already checked) | **1m 39s** | tail of the build log |
 | 2026-12-17 | this round's first FULL gate (rules + fmt + clippy default/mcp/fill-bench + cargo test 549 default / 562 mcp) — the gates lane COLD on a fresh sandbox | **1m 51s** (verify.sh print: 111 s) | verify.sh + `time` print |
@@ -27,6 +29,8 @@
 | 2026-12-16 | this round's gates warm-up (`cargo clippy --profile gates --all-targets` + `cargo test --profile gates --no-run`) — the gates lane COLD on a fresh sandbox (rustup + the pinned 1.99.1 installed just before) | clippy **1m 33s**, test --no-run **1m 40s** | background logs ≈ |
 
 ## Hot
+| 2026-12-17 | this round's full gate after the scroll-cosmetics round (rules + fmt + clippy default/mcp/fill-bench + cargo test 557 default / 570 mcp, +7 tests, 1 ignored) — the gates lane warmed by the round's warm-up + test runs | verify.sh **55 s** (first pass; the final green pass similar) | verify.sh print |
+| 2026-12-17 | this round's DIRECT test-count re-runs (`cargo test --profile gates` default + `--features mcp`, right after the gate) | **16 s + 32 s** | cargo print |
 | 2026-12-17 | this round's final full gate after the canvas-row-label fix (rules + fmt + clippy default/mcp/fill-bench + cargo test 550 default / 563 mcp, +5 tests, 1 ignored) — the gates lane warm | verify.sh **40 s** | verify.sh print |
 | 2026-12-17 | this round's DIRECT test-count re-runs (`cargo test --profile gates` twice, default + `--features mcp`, right after the gate) | **15 s + 15 s** | cargo print |
 | 2026-12-16 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 532 default / 545 mcp, +8 canvas-row tests, 1 ignored) — the gates lane warmed by the session-start `--warm` warm-up | verify.sh **48 s** | verify.sh print |

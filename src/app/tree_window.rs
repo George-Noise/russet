@@ -60,6 +60,17 @@
 //!   stays with it. When a node is deleted (debug "-" button), windows
 //!   pinned to it jump to the nearest action FORWARD (backward as last
 //!   resort) — or keep following the end if they were at the end.
+//! - Horizontal scroll cosmetics (owner request 2026-12-17): the pins
+//!   never touch the horizontal axis except to TEND LEFT — egui's
+//!   `Response::scroll_to_me_animation` applies ONE align to BOTH scroll
+//!   axes, so the old in-pass pin threw the viewport hard right on every
+//!   switch, past the node dots; the pins now ride the ScrollArea
+//!   builder's per-axis offset setters, the vertical one only, and the
+//!   horizontal axis snaps to the left edge on every pin and every
+//!   content-width growth (the dots hug the left — see the owner's mark
+//!   in `tree_content` for a future right-dots layout). A floating
+//!   horizontal scrollbar's bottom zone is reserved inside the content
+//!   (paint.rs), so the bar never covers the bottom-most node.
 
 use eframe::egui::{self, Align2, Context, FontId, Id, Pos2, TextStyle};
 
@@ -145,6 +156,14 @@ pub(super) struct TreeView {
     prev_offset: Option<f32>,
     pin: Option<Pin>,
     seen_generation: u64,
+    /// One-shot horizontal tend-left: the scroll area's content grew
+    /// WIDER last frame (owner request 2026-12-17) — the next frame snaps
+    /// the horizontal scroll to the left edge once.
+    snap_x_left: bool,
+    /// The content width the graph painted last frame (the tend-left
+    /// growth detector's baseline; cleared whenever the window's whole
+    /// content swaps — a subject or layer switch).
+    prev_content_width: Option<f32>,
     /// First-open cascade offset from the main window's spot (clones only).
     cascade: f32,
     placement: WindowPlacement,
@@ -164,6 +183,8 @@ impl TreeView {
             prev_offset: None,
             pin: None,
             seen_generation: 0,
+            snap_x_left: false,
+            prev_content_width: None,
             cascade: 0.0,
             // First-open spot (0.5rem from the right edge, just below the
             // menu bar): those gaps are dropped gaps — kept on resizes even
@@ -425,6 +446,8 @@ impl App {
             view.anchor = Anchor::End;
             view.pin = Some(Pin::End);
             view.seen_generation = generation;
+            // The whole graph swaps — the tend-left width baseline restarts.
+            view.prev_content_width = None;
         }
     }
 
@@ -455,6 +478,8 @@ impl App {
             main.pin = Some(Pin::End);
             main.prev_offset = None;
             main.seen_generation = self.layers.canvas_generation();
+            // The whole graph swaps — the tend-left width baseline restarts.
+            main.prev_content_width = None;
         }
     }
 
@@ -474,12 +499,23 @@ impl App {
             view.anchor = Anchor::End;
             view.pin = Some(Pin::End);
             view.prev_offset = None;
+            // The whole graph swaps — the tend-left width baseline restarts.
+            view.prev_content_width = None;
             view.seen_generation = match view.subject {
                 TreeSubject::ActiveLayer => generation,
                 TreeSubject::Canvas => self.layers.canvas_generation(),
             };
         }
     }
+}
+
+/// Did the scrollable content grow WIDER than the previous frame (the
+/// owner's 2026-12-17 tend-left trigger)? Half a point of slack keeps
+/// float jitter (font-rasterized label widths, zoom rounding) from
+/// re-snapping the scroll every frame; a shrink and a first frame (no
+/// baseline) never snap.
+fn content_grew(prev: Option<f32>, next: f32) -> bool {
+    prev.is_some_and(|prev| next > prev + 0.5)
 }
 
 /// Window content: toolbar (layers, direction, clone, debug remove) plus
@@ -603,32 +639,62 @@ fn tree_content(app: &mut App, ui: &mut egui::Ui, view: &mut TreeView, request: 
         body_font,
         text_color,
     };
-    // Horizontal scrolling (owner request 2026-11-13): deep branch trees
-    // grow to the right, the viewport follows on demand. A dot click comes
-    // back as the painter's return value and lands in the request.
-    let out = egui::ScrollArea::both()
+
+    // ---- scroll pins + the horizontal tend-left (owner's 2026-12-17
+    // cosmetic round) ----
+    // The pin itself is built inside the graph's pass (paint.rs,
+    // `pin_target_rect`): egui's Response::scroll_to_me_animation applies
+    // ONE align to BOTH scroll axes, so the old pin dragged the horizontal
+    // scroll along — every Pin::End in the default top-down direction
+    // (Align::Max) threw the viewport hard RIGHT, out of the graph gutter
+    // — the owner's "everything is shifted right and the node dots are
+    // invisible, you have to jerk the scrollbar". The pin's target rect
+    // now spans the VIEWPORT width on X (the delta lands at offset 0 —
+    // tend left) and the pinned row / the whole content on Y (the exact
+    // old landing, reserve included). The ScrollArea builder below
+    // carries only the WIDTH-GROWTH snap (the one-shot `snap_x_left` — a
+    // wider graph pulls the scroll back to the left edge next frame): a
+    // begin-time offset of 0 is always valid — no clamp, no blank frame.
+    let mut scroll = egui::ScrollArea::both()
         .id_salt(view.id.with("scroll"))
         .max_height(TREE_MAX_HEIGHT)
         .auto_shrink([false, true])
         // Top-down: following the end means following the bottom edge.
-        .stick_to_bottom(direction == Direction::TopDown)
-        .show(ui, |ui| {
-            let clicked = paint_graph(
-                app,
-                ui,
-                &rows,
-                direction,
-                &metrics,
-                pin,
-                view.id,
-                // The row lookups follow the SUBJECT (owner request
-                // 2026-12-17 fix): canvas rows read the canvas tree.
-                view.subject == TreeSubject::Canvas,
-            );
-            if clicked.is_some() {
-                request.jump = clicked;
-            }
-        });
+        .stick_to_bottom(direction == Direction::TopDown);
+    if view.snap_x_left {
+        // TEND LEFT (owner request 2026-12-17): a wider graph must land on
+        // the LEFT edge — the node dots hug the left (the gutter's lane 0,
+        // paint.rs `lane_x`), so the dots stay visible without jerking the
+        // scrollbar.
+        //
+        // OWNER'S MARK (2026-12-17): maybe some day the graph MIRRORS and
+        // the node dots move to the RIGHT side — when that feature lands,
+        // this default must follow the dots (tend RIGHT), and the pin's
+        // X landing in paint.rs must re-aim with it.
+        scroll = scroll.horizontal_scroll_offset(0.0);
+        view.snap_x_left = false;
+    }
+    // Horizontal scrolling (owner request 2026-11-13): deep branch trees
+    // grow to the right, the viewport follows on demand. A dot click comes
+    // back as the painter's return value and lands in the request.
+    let out = scroll.show(ui, |ui| {
+        paint_graph(
+            app,
+            ui,
+            &rows,
+            direction,
+            &metrics,
+            pin,
+            view.id,
+            // The row lookups follow the SUBJECT (owner request
+            // 2026-12-17 fix): canvas rows read the canvas tree.
+            view.subject == TreeSubject::Canvas,
+        )
+    });
+    let (clicked, content_width) = out.inner;
+    if let Some(id) = clicked {
+        request.jump = Some(id);
+    }
 
     // ---- scroll bookkeeping (after the layout pass) ----
     let offset = out.state.clamped_offset().y;
@@ -658,6 +724,20 @@ fn tree_content(app: &mut App, ui: &mut egui::Ui, view: &mut TreeView, request: 
     }
     view.prev_offset = Some(offset);
     view.at_end = at_end;
+
+    // TEND LEFT when the scrollable graph GROWS WIDER (owner request
+    // 2026-12-17): a newly appended wider row or a fresh side lane must
+    // never drag the viewport rightward — the next frame snaps the
+    // horizontal scroll back to the left edge, where the node dots live
+    // (see the tend-left note and the owner's right-dots mark above). A
+    // pin frame already reset the offset this frame; the user's own
+    // horizontal position survives when nothing grows. The dots' side is
+    // a paint.rs layout fact (`lane_x` grows rightward from the gutter's
+    // left edge); if that ever flips, flip this rule with it.
+    if pin.is_none() && content_grew(view.prev_content_width, content_width) {
+        view.snap_x_left = true;
+    }
+    view.prev_content_width = Some(content_width);
 }
 
 #[cfg(test)]

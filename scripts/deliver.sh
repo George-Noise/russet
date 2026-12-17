@@ -13,6 +13,14 @@
 # Exit 0 only when every byte-compare matched; any mismatch exits 1 and the
 # artifacts in out-dir are NOT to be sent.
 set -euo pipefail
+# The MODE-COMPARE determinism guard (same family as the 2026-12-07
+# mode-churn report): the patched-base copy below is extracted with
+# `git archive | tar -xf`, and GNU tar applies the CALLER'S umask to the
+# extracted modes — a group-writable sandbox umask (002) turned every
+# 0644 file into 664 and failed the mode-compare against the worktree on
+# CONTENT-UNCHANGED files. Pin the delivery's own umask so the compares
+# see the recorded modes everywhere.
+umask 022
 cd "$(dirname "$0")/.."
 
 BASE="${1:-origin/master}"
