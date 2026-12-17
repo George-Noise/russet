@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Debts: the bookkeeping round — V119–V129 verified in one chat batch (owner 2026-12-17) | done — docs-only gate (rules.sh HARD-green, delivery byte-compares green; no cargo per the docs-only shortcut) | The eleven rows left DEBTS-verification.md's open table for the Resolved list in the same edit (one batch note groups them). The open table keeps V106 (nix build after the winresource/resvg lock bump) and V80 (the permission-locked fill/wand bench) + the verified V32 anchor row; DEBTS-functional.md untouched — F26..F5 all open. The 4-newest ask: V106, V80, F26, F24. |
 | Feat: the still-drawable layer row reads a SECONDARY highlight — while the canvas-size pseudo-row holds the selection the paint-active row paints a dimmed selection tint (owner request 2026-12-17) | done — full gate green (559 default / 572 mcp, +2 tests); the Xvfb visual-driver pass green through the real mcp binary | The exclusive selection left the paint-active row PLAIN while the pseudo-row held it — the "I can still draw on this layer" state was invisible. Now the active row reads `row_paint::drawable_row_fill`: the theme's selection fill at HALF its alpha — a different, secondary color, the same hue family (no hand-picked constant to chase theme changes), visible in BOTH themes (the selection fills are opaque, so the halved one reads as a tinted strip against the window fill and stays distinct from the dragged row's pressed gray). The activeness reaches `layer_row` HONEST again (the call site passes `index == active`); the fill decision branches inside: the primary fill normally, the secondary tint while `canvas_row_selected`, the pressed fill for a dragged row, the window fill elsewhere. The pseudo-row keeps the primary fill, so the two highlights never read as the same state. SPEC §3.6 amended; V129 born. |
 | Fix: the History Tree's horizontal scroll — the pins jump only vertically and tend left, a wider graph snaps back left, the floating thumb reserves its zone so it never covers the bottom node (owner report 2026-12-17) | done — full gate green (557 default / 570 mcp, +7 tests); the Xvfb visual-driver pass green through the real mcp binary | THE SHIFT-RIGHT BUG: egui's `Response::scroll_to_me_animation` applies ONE align to BOTH scroll axes — every Pin::End in the default top-down direction (Align::Max) threw the viewport hard right, past the node dots, on every switch/clone/reset. The pins now scroll through `Ui::scroll_to_rect_animation` with an INSET target rect (`paint.rs::pin_target_rect`) whose X spans the VIEWPORT width (the X delta lands at offset 0 — TEND LEFT, the dots hug the left gutter) and whose Y lands exactly where the old align did — the tree's TRUE end on End pins (the old Align::Max aimed the HEAD row's bottom, above the end whenever a redo chain hangs below). THE THUMB-OVER-NODE BUG: egui paints floating bars ON TOP of the content — `paint_graph` appends a trailing spacer of exactly the bar's covered zone (`floating_bar_zone` = `bar_outer_margin + bar_width`, 10 pt on the floating defaults) whenever the graph overflows the viewport — egui's own bar-visibility condition (`needs_bottom_reserve`, the ceiled viewport vs the content) — both directions. TEND LEFT ON GROWTH: content wider than last frame by >0.5 pt → the next frame snaps X to 0 (`TreeView::snap_x_left` one-shot → `horizontal_scroll_offset(0)`); the user's own X survives otherwise; the width baseline clears on wholesale swaps. The OWNER'S right-dots mark lives in the code (paint.rs + tree_window.rs). V128 born. |
 | Feat: the canvas-size pseudo-row is SELECTABLE — the click highlights it like a layer, the MAIN History Tree window follows to the canvas's resize-only tree and undo/redo step the canvas tree (owner request 2026-12-17) | done — full gate green (550 default / 563 mcp, +5 tests); the Xvfb visual-driver pass green + an xdotool pass: the click moved the highlight onto the pinned row (the layer row lost it), the main tree window turned to "Canvas: W × H", the 800×600→1000×800 resize landed rows "start" + "resize canvas 800×600→1000×800" with their own labels, Ctrl+Z returned 800×600 and Ctrl+Y the 1000×800 — no layer recalculated | `App::canvas_row_selected` + `LayerRequest::select_canvas` → `App::select_canvas_row` (the main window's subject flips, the scroll resets); the row paints the SAME selection fill, EXCLUSIVE; undo/redo gates `can_undo_now`/`can_redo_now` + the branch inside `undo`/`redo` (`layers::canvas_undo/redo` wrappers; `canvas_head_moved` — the shared jump/removal/undo follow-up); F2 a no-op on the row; New/Open reset. BUG FIX: canvas tree windows read their row nodes through the SUBJECT's tree (the "action" fallback never fires). V127 born, V124 amended. |
@@ -81,8 +82,31 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted TEN times 2026-12-15..17;
-## the tenth moved the canvas-size-pseudo-row entry).
+## older entries live in PROGRESS-archive.md (compacted ELEVEN times 2026-12-15..17;
+## the eleventh moved the size-model rework entry).
+
+### 2026-12-17 — `Debts:` V119–V129 verified in one chat batch — the open table keeps V106, V80 (+ the V32 anchor)
+
+- **What:** the owner verified ELEVEN open checks in one chat message; their rows left the
+  open table of DEBTS-verification.md for the Resolved list in the same edit (one batch
+  note groups them: the canvas-size pseudo-row family V124/V127/V129, the size-model
+  rework + the anchor grid V125/V126, the tree-scroll cosmetics V128, the Layers
+  window's first-open position V123, the Tool Log hidden-by-default pass V122, the web
+  passes V120/V121 and the post-split smoke V119). The open table now holds V106 (nix
+  build after the winresource/resvg lock bump), V80 (the permission-locked fill/wand
+  bench) and the verified V32 anchor row. DEBTS-functional.md untouched — F26..F5 all
+  stay open; the 4-newest ask becomes V106, V80, F26, F24.
+- **Files:** DEBTS-verification.md, PROGRESS.md (this entry + the snapshot row + the
+  ELEVENTH compaction — the 2026-12-16 size-model entry moved verbatim to
+  PROGRESS-archive.md).
+- **Dependencies:** none added, none changed.
+- **Verified:** docs-only round — the diff touches only `.md` files, so the done-gate is
+  `scripts/rules.sh` ALONE (HARD RULES GREEN; no cargo ran — no fmt/clippy/test, the
+  cold toolchain install skipped per the docs-only shortcut) plus the delivery
+  byte-compares (worktree vs patched base vs unpacked zip, via `scripts/deliver.sh`).
+- **Owner-checks:** none new. The live open checks are V106 and V80; V80 stays
+  permission-locked (the agent runs the bench only on the owner's explicit instruction).
+- **Commit title:** `Debts: V119-V129 verified in one chat batch — the open table keeps V106, V80 (+ the V32 anchor)`
 
 ### 2026-12-17 — `Feat:` the still-drawable layer row reads a SECONDARY highlight — while the canvas-size pseudo-row holds the selection the paint-active row paints a dimmed selection tint, so the drawable state stays visible (owner request in chat)
 
@@ -152,40 +176,3 @@
 - **Owner-checks:** V126 born (the anchor restoration's Windows click-through); V125 amended in
   place (its clause (a) — "shows NO anchor grid" — is superseded: the grid is back).
 - **Commit title:** `Feat: the 3×3 anchor grid returns to the Canvas-mode resize — the canvas rect repositions over the layers' plane (the layers' pixels never move; node clicks restore size and placement), the lazy fit re-anchors onto the moved rect`
-
-### 2026-12-16 — `Refactor:` the size model — the canvas lives its own life: a standalone size state with a resize-only personal history, node jumps that recalculate no layer, the lazy per-draw fit, the pseudo-row pinned after the scroll (owner request 2026-12-16, the §3.6 Sizes law of 2026-11-17 REPEALED)
-
-- **What:** the owner repealed the bottom-layer-owns-the-canvas law. (1) `layers.rs::CanvasState`
-  owns the size: an initial size + a `LayerTree` carrying ONLY resizes (a crop's canvas side
-  records as one too); the CURRENT size derives from the tree's head — never a layer's.
-  (2) Canvas-mode resize = the canvas size + ONE canvas-tree node (the 3×3 anchor grid and
-  the base-choice "Canvas Size Source" dialog die with the law; `ResizeAnchor` deleted);
-  Image mode keeps the filter and rescales every layer (`rescale_all_layers`, per-layer
-  nodes). (3) The pseudo-row moved OUT of the scroll (always visible; the layers-window
-  tests read it through a STABLE `interact` response id, and a wheel test pins the row
-  against the list's scroll); its "History Tree" menu item opens the canvas-subject window
-  (`tree_window.rs::TreeSubject::Canvas`, "Canvas History Tree") — a dot click jumps the
-  CANVAS SIZE and recalculates NO layer. (4) THE LAZY FIT: every active-layer write path
-  (stroke press, Fill, Line/Shape/Text commits, Cut, Paste, the move lift, the MCP stroke)
-  runs the draw gate `fit_active_layer_to_canvas` — a mismatched layer top-left crop/pads
-  FIRST, changing NOTHING visually (byte-equality composite test), records ONE `resize`
-  node in THAT LAYER's tree, the gesture's node lands on top; undo twice restores the
-  layer's native size, never the canvas. The durable facts live in SPEC §3.6/§3.8 and the
-  module docs; the below-scroll reserve (row + toolbar) replaced the toolbar-only one.
-- **Files:** src/layers.rs (CanvasState + the canvas-tree API + fit/rescale/crop; the old
-  resize trio removed), src/layers/{resize,snapshot,composite}.rs, src/history_tree.rs
-  (the anchor removed), src/app.rs (apply_resize, jump_canvas_node, remove_canvas_last_
-  action, the draw-gate wrapper), src/app/dialogs.rs, src/app/document.rs, src/app/
-  layers_window{,/row_paint,/toolbar}.rs, src/app/tree_window.rs + NEW tree_window/tests.rs,
-  the gate call sites (input/stroke, input/pick_fill, preview/commit, text_tool,
-  selection/ops, selection/move_drag, mcp/tools/edits) + queries.rs, SPEC.md (§3.6, §3.8,
-  §3.7, §7), DEBTS-verification.md (V124 amended, V125 born), DEBTS-functional.md (F23
-  note), PROGRESS.md (this entry + the snapshot + the eighth compaction).
-- **Dependencies:** none added, none changed.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 38 s hot (rules + fmt + clippy
-  default/mcp/fill-bench + cargo test 537 default / 550 mcp, +6 tests, 1 ignored);
-  `cargo check --target wasm32-unknown-unknown` green; the SANDBOX.md Xvfb lane: ALL
-  VISUAL-DRIVER SCENARIOS GREEN (mcp build) + a frame grab eyeballed the pinned row.
-- **Owner-checks:** V125 born (the rework's Windows click-through); V124 amended in place
-  (the row's new position + the menu's second item). Nothing else moved.
-- **Commit title:** `Refactor: the canvas size lives its own life — a standalone size state with a resize-only personal history tree (node jumps recalculate no layer), the lazy visually-neutral per-draw fit, and the pseudo-row pinned after the scroll; the 3×3 anchor and the base-choice dialog die with the repealed law`

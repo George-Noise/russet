@@ -1,5 +1,42 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-16 — `Refactor:` the size model — the canvas lives its own life: a standalone size state with a resize-only personal history, node jumps that recalculate no layer, the lazy per-draw fit, the pseudo-row pinned after the scroll (owner request 2026-12-16, the §3.6 Sizes law of 2026-11-17 REPEALED)
+
+- **What:** the owner repealed the bottom-layer-owns-the-canvas law. (1) `layers.rs::CanvasState`
+  owns the size: an initial size + a `LayerTree` carrying ONLY resizes (a crop's canvas side
+  records as one too); the CURRENT size derives from the tree's head — never a layer's.
+  (2) Canvas-mode resize = the canvas size + ONE canvas-tree node (the 3×3 anchor grid and
+  the base-choice "Canvas Size Source" dialog die with the law; `ResizeAnchor` deleted);
+  Image mode keeps the filter and rescales every layer (`rescale_all_layers`, per-layer
+  nodes). (3) The pseudo-row moved OUT of the scroll (always visible; the layers-window
+  tests read it through a STABLE `interact` response id, and a wheel test pins the row
+  against the list's scroll); its "History Tree" menu item opens the canvas-subject window
+  (`tree_window.rs::TreeSubject::Canvas`, "Canvas History Tree") — a dot click jumps the
+  CANVAS SIZE and recalculates NO layer. (4) THE LAZY FIT: every active-layer write path
+  (stroke press, Fill, Line/Shape/Text commits, Cut, Paste, the move lift, the MCP stroke)
+  runs the draw gate `fit_active_layer_to_canvas` — a mismatched layer top-left crop/pads
+  FIRST, changing NOTHING visually (byte-equality composite test), records ONE `resize`
+  node in THAT LAYER's tree, the gesture's node lands on top; undo twice restores the
+  layer's native size, never the canvas. The durable facts live in SPEC §3.6/§3.8 and the
+  module docs; the below-scroll reserve (row + toolbar) replaced the toolbar-only one.
+- **Files:** src/layers.rs (CanvasState + the canvas-tree API + fit/rescale/crop; the old
+  resize trio removed), src/layers/{resize,snapshot,composite}.rs, src/history_tree.rs
+  (the anchor removed), src/app.rs (apply_resize, jump_canvas_node, remove_canvas_last_
+  action, the draw-gate wrapper), src/app/dialogs.rs, src/app/document.rs, src/app/
+  layers_window{,/row_paint,/toolbar}.rs, src/app/tree_window.rs + NEW tree_window/tests.rs,
+  the gate call sites (input/stroke, input/pick_fill, preview/commit, text_tool,
+  selection/ops, selection/move_drag, mcp/tools/edits) + queries.rs, SPEC.md (§3.6, §3.8,
+  §3.7, §7), DEBTS-verification.md (V124 amended, V125 born), DEBTS-functional.md (F23
+  note), PROGRESS.md (this entry + the snapshot + the eighth compaction).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 38 s hot (rules + fmt + clippy
+  default/mcp/fill-bench + cargo test 537 default / 550 mcp, +6 tests, 1 ignored);
+  `cargo check --target wasm32-unknown-unknown` green; the SANDBOX.md Xvfb lane: ALL
+  VISUAL-DRIVER SCENARIOS GREEN (mcp build) + a frame grab eyeballed the pinned row.
+- **Owner-checks:** V125 born (the rework's Windows click-through); V124 amended in place
+  (the row's new position + the menu's second item). Nothing else moved.
+- **Commit title:** `Refactor: the canvas size lives its own life — a standalone size state with a resize-only personal history tree (node jumps recalculate no layer), the lazy visually-neutral per-draw fit, and the pseudo-row pinned after the scroll; the 3×3 anchor and the base-choice dialog die with the repealed law`
+
 ### 2026-12-16 — `Feat:` the Layers window's canvas-size pseudo-row — a pinned, text-only bottom row whose double-click and one-item RMB menu open the same Resize Canvas dialog (owner request 2026-12-16)
 
 - **What:** the canvas size decouples from the bottom layer's ROW in the Layers list: the list ends
