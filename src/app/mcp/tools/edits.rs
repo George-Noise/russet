@@ -51,10 +51,9 @@ pub(super) fn add_stroke(app: &mut App, args: &Value) -> Result<Value, String> {
         // the gesture's start).
         app.fit_active_layer_to_canvas();
         let clip = app.selection_clip();
-        let (pixmap, tree) = app.layers.active_parts();
+        let target = app.layers.active_parts();
         apply_stroke(
-            pixmap,
-            tree,
+            target,
             &mut app.action_log,
             next_id,
             &points,
@@ -85,14 +84,14 @@ pub(super) fn add_stroke(app: &mut App, args: &Value) -> Result<Value, String> {
 /// downstream (undo, the tree, forks after undo). The caller composites
 /// the layer into the display buffer and consumes the node id.
 pub(super) fn apply_stroke(
-    pixmap: &mut Pixmap,
-    tree: &mut LayerTree,
+    target: (&mut Pixmap, &mut LayerTree, (i64, i64)),
     log: &mut ActionLog,
     next_id: NodeId,
     points: &[Pos2],
     color: Color32,
     clip: Option<&crate::selection::Mask>,
 ) -> Option<NodeId> {
+    let (pixmap, tree, pos) = target;
     let &first = points.first()?;
     log.push("Pencil stroke (MCP)");
     let mut last = first;
@@ -104,7 +103,7 @@ pub(super) fn apply_stroke(
         }
     }
     let snapshot = encode_snapshot(pixmap);
-    tree.record_action(next_id, ActionKind::Pencil, color, None, snapshot);
+    tree.record_action(next_id, ActionKind::Pencil, color, None, snapshot, pos);
     Some(next_id)
 }
 

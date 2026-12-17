@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: the 3×3 anchor grid returns to the Canvas-mode resize — the canvas rect repositions over the layers' plane, the layers' pixels never move (owner request 2026-12-16) | done — full gate green (545 default / 558 mcp, +8 tests); the Xvfb visual-driver pass green + an xdotool-driven dialog pass grabbed the grid, moved the content per the BottomRight anchor (+200,+200 with the +200,+200 growth) and eyeballed the fit node in the layer's tree | `history_tree.rs::ResizeAnchor` restored, `ResizeInfo.anchor` + `TreeNode.pos` (the commit-time plane placement) ride every node; `Layer::pos` + the composite read the moved rect; `reanchored_origin`/`scaled_origin` resolve the placement; the canvas ORIGIN derives from the canvas tree's head pos — a node click restores size AND placement, no layer recalculated; the lazy fit re-anchors onto the moved rect (size AND placement gate), visually neutral. Default anchor CENTER (agent decision). V126 born, V125's clause (a) amended. |
 | Refactor: the size model — the canvas lives its own life (owner request 2026-12-16, the §3.6 Sizes law repealed) | done — full gate green (537 default / 550 mcp, +6 tests); wasm check green; the Xvfb visual-driver pass green + a frame grab eyeballed the pinned row | `layers.rs::CanvasState` owns the size (a resize-only personal tree; the size derives from the head). Canvas-mode resize = the size + ONE canvas-tree node, layers untouched; Image mode adds the per-layer rescale nodes; the 3×3 anchor and the base-choice dialog are GONE. The pseudo-row sits AFTER the scroll; its "History Tree" item opens the canvas-subject window — a node click jumps the size and touches no layer. THE LAZY FIT: every write path first crop/pads a mismatched layer top-left (visually nothing changes — composite byte-equality test), ONE `resize` node in THAT LAYER's tree, the gesture's node on top. V125 born, V124 amended. |
 | Feat: the Layers window's canvas-size pseudo-row — the canvas becomes the list's pinned, text-only bottom row whose double-click and one-item RMB menu open the same Resize Canvas dialog (owner request 2026-12-16) | done — full gate green (532 default / 545 mcp, +8 tests); wasm check green; the Xvfb visual-driver pass green + a frame grab eyeballed the row | The canvas size decouples from the bottom layer's ROW in the Layers list: the list ends UNDER the bottom layer with one PINNED pseudo-row (36 pt = about 2/3 of the 56-pt layer row, `CANVAS_ROW_HEIGHT` — no thumbnail to house, never cramped) that carries NO eye and NO thumbnail, only the label "Canvas size: <width> × <height>" reading the LIVE canvas (`canvas_row_label`; it follows every resize). The text starts at the row's CONTENT column (`THUMB_LEFT_INSET` — the same x the previews start at, the eye/thumb offsets became shared EYE_* constants) and is CENTERED vertically. The row is inert toward the stack: its rect never joins `layer_row_rects` (the drag's row mapping cannot see it — unmovable, no insertion line lands inside it), a click never selects, it never becomes ACTIVE (so F2 rename cannot reach it), and no rename path exists. A double-click and its ONE-item context menu ("Resize Canvas…") both open the SAME dialog the Canvas menu opens (`LayerRequest::resize_canvas` → `open_resize_dialog`). The size MODEL untouched — the bottom layer still owns the canvas (SPEC §3.6 Sizes law); the pseudo-row is the list's display of it plus the resize entry point. SPEC §3.6 Layers bullet; V124 born |
 | UX: the Layers window's first-open position drops to the zoom % label's breathing room — the gap above the label equals its inset below (owner request 2026-12-16) | done — full gate green (524 default / 537 mcp, +1 test); the Xvfb pixel probe green (9 px below the label vs 10 px above) | The static 36-pt bottom gap (0.5rem + 1.75rem, owner request 2026-11-10) becomes LABEL-DERIVED: `layers_first_open_lift` reads the label's painted galley rect (`App::zoom_label_rect` — `draw_canvas` stores it before the windows render) and pins the window's bottom edge exactly one `ZOOM_LABEL_INSET_BOTTOM` (6 pt) above the label's top edge — symmetric breathing room, font-change-proof; the static 1.75rem stays as the None-fallback; the label's font/insets became shared constants (the two literal call sites could drift before). First-open bottom gap 36 → 28 pt; the smartphone flush-0 rule and every §3.11 mechanic untouched. SPEC §3.11 "First-open positions" paragraph; V123 born |
@@ -68,7 +69,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 537 green (± `--features mcp` → 550; 1 ignored) — 2026-12-16, the size-model rework round. Wasm check green; the Xvfb visual-driver pass green.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 545 green (± `--features mcp` → 558; 1 ignored) — 2026-12-16, the anchor-restoration round. The Xvfb visual-driver pass + the xdotool dialog pass green.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -77,11 +78,52 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted EIGHT times 2026-12-15..16:
-## the four pre-2026-12-14 entries, the two 2026-12-14/15 Layers entries, the Layers
-## follow-up entry, then the six-biggest-files split entry, the second-split entry,
-## the png-compression entry, the WebGL-explainer entry, and the favicon-minification
-## entry; the eighth moved the favicon entry).
+## older entries live in PROGRESS-archive.md (compacted NINE times 2026-12-15..16;
+## the ninth moved the zoom-label-lift entry, the tool-log-hidden entry, the
+## favicon-minification entry, the WebGL-explainer entry, the png-compression entry
+## and the two split entries).
+
+### 2026-12-16 — `Feat:` the 3×3 anchor grid returns to the Canvas-mode resize — the canvas rect repositions over the layers' content plane, the layers' pixels never move (owner request in chat: the grid is basic resize functionality)
+
+- **What:** the same-day size-model rework had dropped the anchor with the repealed law; the owner
+  asked it back ("базовый функционал любого уважающего себя paint"). (1) `history_tree.rs::
+  ResizeAnchor` is back (label/code/axes), `ResizeInfo` carries `anchor` again, and `TreeNode`
+  gained `pos: (i64, i64)` — the commit-time PLANE position of the buffer (a layer's placement;
+  the CANVAS tree's node pos = the canvas rect's plane top-left). (2) THE ANCHOR'S SEMANTICS
+  (agent decision, to verify): the canvas rect repositions over the content plane so the
+  content's point AT the anchor keeps its canvas position — the layers' PIXELS NEVER MOVE and a
+  Canvas-mode resize still touches no layer; `layers::reanchored_origin` resolves the placement
+  (halves truncate toward zero), `LayerStack::canvas_origin` derives it from the head node's pos,
+  so a node click restores size AND placement while recalculating no layer; Image mode scales the
+  origin with the plane (`scaled_origin`, a fitted layer stays glued to the rect); a crop lands
+  the origin on the rect's plane corner. (3) `Layer::pos` + the composite reads each layer against
+  the moved rect; the lazy fit RE-ANCHORS a mismatched or aged buffer onto the canvas rect (the
+  gate checks size AND placement) and stays visually neutral (the byte-equality test extended to a
+  moved origin); restores bring the node's commit-time pos back. (4) The dialog: the grid +
+  "Anchor — the part that stays in place" + the lazy-fit note; the default CENTER (the Paint.NET
+  convention and the pre-rework default — agent decision); the action log names the anchor.
+- **Files:** src/history_tree.rs (ResizeAnchor + ResizeInfo.anchor + TreeNode.pos + the record
+  fns' pos param), src/layers.rs (Layer.pos, canvas_origin, the resize/crop/fit/record updates,
+  the helpers' re-export), src/layers/resize.rs (reanchored_origin/scaled_origin),
+  src/layers/composite.rs (the per-layer origin offset), src/app.rs (resize_anchor field,
+  apply_resize's origin math, restore-with-pos, the composite callers), src/app/dialogs.rs
+  (anchor_grid + the wiring), src/app/mcp/tools/edits.rs (+tests, the pos through apply_stroke),
+  src/layers/tests/anchor.rs NEW (+8 tests), src/layers/tests/{resize,snapshot,composite}.rs and
+  the tree/canvas-row test callers updated, SPEC.md (§3.6 Sizes/history/fit/resize bullets,
+  §3.8 dialog), TIMING.md, DEBTS-verification.md (V126 born, V125 amended), PROGRESS.md (this
+  entry + the snapshot + the stamp + the ninth compaction).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (rules + fmt + clippy default/mcp/
+  fill-bench + cargo test 545 default / 558 mcp, +8 tests, 1 ignored); the SANDBOX.md Xvfb lane:
+  ALL VISUAL-DRIVER SCENARIOS GREEN (mcp build) + an xdotool-driven pass: the dialog's grid
+  renders (center default), a BottomRight 800×600→1000×800 resize moved the content +200,+200
+  relative to the canvas (the vacated corner shows the checker; the strokes moved +200,+200 on
+  screen against the re-centered rect), the pseudo-row read "Canvas size: 1000 × 800", and
+  drawing in the vacated corner fired ONE "resize canvas 800×600→1000×800" node in THAT LAYER's
+  tree with the stroke row on top — visually nothing moved.
+- **Owner-checks:** V126 born (the anchor restoration's Windows click-through); V125 amended in
+  place (its clause (a) — "shows NO anchor grid" — is superseded: the grid is back).
+- **Commit title:** `Feat: the 3×3 anchor grid returns to the Canvas-mode resize — the canvas rect repositions over the layers' plane (the layers' pixels never move; node clicks restore size and placement), the lazy fit re-anchors onto the moved rect`
 
 ### 2026-12-16 — `Refactor:` the size model — the canvas lives its own life: a standalone size state with a resize-only personal history, node jumps that recalculate no layer, the lazy per-draw fit, the pseudo-row pinned after the scroll (owner request 2026-12-16, the §3.6 Sizes law of 2026-11-17 REPEALED)
 
@@ -154,57 +196,3 @@
 - **Owner-checks:** V124 (the Windows click-through) born in DEBTS-verification.md — nothing else
   moved; the V-items below stay as-is, the agent's session-start ask covered V123/V122/V121/V120.
 - **Commit title:** `Feat: the Layers window's canvas-size pseudo-row — a pinned text-only bottom row (no thumbnail, no eye, no rename) whose double-click and one-item menu open the same Resize Canvas dialog`
-
-### 2026-12-16 — `UX:` the Layers window's first-open lift derives from the zoom % label's painted rect — the label's breathing room is symmetric (owner request 2026-12-16)
-
-- **What:** the owner's request — lower the Layers window a bit so the distance from the zoom % label
-  to the screen edge ≈ the distance from the label's top edge to the window. The static 36-pt bottom
-  gap (0.5rem + 1.75rem, owner request 2026-11-10) becomes LABEL-DERIVED:
-  `placement::layers_first_open_lift` reads the label's painted galley rect (`App::zoom_label_rect`,
-  stored by `draw_canvas` — the canvas paints before the windows, so the same-frame rect is in) and
-  pins the window's bottom edge exactly one `ZOOM_LABEL_INSET_BOTTOM` (6 pt) above the label's TOP
-  edge — the breathing room is symmetric above/below and survives any font change; the static 1.75rem
-  stays as the None-fallback. The label's font size/insets became named constants shared by
-  `draw_canvas` and the lift (the two literal call sites could drift before). First-open bottom gap
-  36 → 28 pt with the default fonts; the smartphone flush-0 rule and every §3.11 mechanic untouched.
-- **Files:** src/app.rs (the ZOOM_LABEL_* constants, the `zoom_label_rect` field, the paint call),
-  src/app/placement.rs (the derived lift + the LAYERS_FIRST_OPEN_LIFT_FALLBACK rename),
-  src/app/layers_window.rs (the call + docs), src/app/placement/tests/first_open.rs (+1 test — the
-  above-gap == inset-below relation at three synthetic label heights; the flush-zero test extended;
-  the two anchor tests re-pinned to the 28-pt sample), SPEC.md (§3.11 "First-open positions" + the
-  smartphone wording), TIMING.md, PROGRESS.md (this entry + the snapshot row + the stamp),
-  DEBTS-verification.md (V123 born).
-- **Dependencies:** none added, none changed.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 104 s cold (rules + fmt + clippy default/mcp/
-  fill-bench + cargo test 524 default / 537 mcp, 1 ignored); the SANDBOX.md Xvfb lane + an AGENT-SIDE
-  pixel probe (a PIL measurement of the x11grab frame — NOT part of the repo) over the app's
-  1196×800 OS window: the label's glyph gap 9 px BELOW (to the panel edge) vs 10 px ABOVE (to the
-  window's bottom edge) — visually equal, the owner's ask.
-- **Owner-checks:** V123 born (Windows `cargo run`, FRESH launch: the Layers window opens with the
-  label's breathing room symmetric; a drag + a main-window resize still anchor and follow per §3.11).
-- **Commit title:** `UX: the Layers window's first-open lift derives from the zoom % label's painted rect — the label's breathing room is symmetric above/below (36 → 28 pt bottom gap)`
-
-### 2026-12-16 — `UX:` the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever
-
-- **What:** the owner's request — hide the Tool Log window by default, the View item still able to
-  enable it. The `history_window_open` default flips to FALSE in `App::build` (every platform and
-  viewport — the smartphone-only compact rule of 2026-11-26 made the GLOBAL default); the phone
-  branch of `latch_smartphone_session` is GONE (it forced the flag false on a latched phone — now
-  redundant), the latch itself STAYS: the frozen verdict still drives the compact first-open
-  flush-0 gaps (SPEC §3.11) and nothing toggles on its own. Everything else unchanged: View ▸
-  Tool Log stays LIVE (the user's only lever), the window's ✕ closes it back, the ActionLog keeps
-  recording every row underneath while the window is closed.
-- **Files:** src/app.rs (the default + the latch simplification + the field/latch docs),
-  src/app/tool_log.rs + src/app/menu.rs (docs), src/app/tests.rs (the smartphone-latch test
-  updated for the new semantics; +1 test: a fresh headless app starts with ONLY the Tool Log
-  closed, the log records a theme row while closed, the View toggle re-opens it), SPEC.md (§3.1
-  View row, §3.6 log bullet, §3.11 smartphone paragraph), TIMING.md (2 cold + 1 hot rows),
-  PROGRESS.md (this entry + the snapshot row + the stamp), DEBTS-verification.md (V122 born).
-- **Dependencies:** none added, none changed (the crate's manifests and the flake untouched).
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 46 s (rules + fmt + clippy default/mcp/
-  fill-bench + cargo test 523 default / 536 mcp, 1 ignored — the two window tests re-run green),
-  a warm re-run 27 s. No web-facing change — no wasm/trunk run (AGENTS.md wasm-check economy).
-- **Owner-checks:** V122 born (Windows `cargo run`: the Tool Log closed at startup while the other
-  windows stay open; View ▸ Tool Log opens and ✕ closes; the log shows the actions done while it
-  was closed; the web build on desktop AND phone-width viewports behaves the same).
-- **Commit title:** `UX: the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever, the log keeps recording underneath`

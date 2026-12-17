@@ -7,7 +7,8 @@
 //!
 //! What this module owns:
 //! - [`Layer`]: name, visibility, the pixel buffer (`tiny_skia::Pixmap`,
-//!   the layer's OWN size) and its tree.
+//!   the layer's OWN size), the buffer's PLANE POSITION ([`Layer::pos`])
+//!   and its tree.
 //! - [`CanvasState`]: the canvas's OWN history — the size pseudo-layer's
 //!   personal tree, whose nodes are ONLY resizes (owner request
 //!   2026-12-16).
@@ -22,31 +23,40 @@
 //!   helper `fit_copy`), [`composite`] (premultiplied src-over blending
 //!   of the visible layers into the display buffer, region-based so
 //!   strokes stay cheap) and [`resize`] (the `image`-backed resampling
-//!   filters and the per-layer proportional target size of an Image-mode
-//!   rescale). All are re-exported or imported here, so every consumer
-//!   keeps the stable `layers::` paths.
+//!   filters, the per-layer proportional target size of an Image-mode
+//!   rescale and the ANCHOR's placement math — `reanchored_origin` /
+//!   `scaled_origin`). All are re-exported or imported here, so every
+//!   consumer keeps the stable `layers::` paths.
 //!
 //! SIZE MODEL (owner request 2026-12-16, the §3.6 Sizes law of 2026-11-17
-//! REPEALED): the canvas size is STANDALONE document state — no layer owns
-//! it. Every layer (the bottom one included) keeps its own pixmap size,
-//! and the composite draws them at (0,0), clipped to the canvas (mixed
-//! sizes are legal and NORMAL). The canvas lives its own life:
+//! REPEALED; the 3×3 anchor RESTORED the same day by owner request —
+//! "сетка 3×3-якорей очень даже нужна при resize"): the canvas size is
+//! STANDALONE document state — no layer owns it. Layers are pixmaps PINNED
+//! to a content plane: a layer's buffer covers the plane rect starting at
+//! its [`Layer::pos`] (normally (0,0); a lazy fit moves the buffer onto
+//! the canvas rect, so a fitted layer's pos IS the canvas rect's plane
+//! corner). The canvas rect's plane top-left is the canvas's ORIGIN
+//! ([`LayerStack::canvas_origin`], derived from its tree's head node
+//! `pos`) — a Canvas-mode resize repositions THAT rect over the plane per
+//! the dialog's 3×3 anchor and the layers' pixels never move:
 //! - A Canvas-mode Resize-dialog commit changes ONLY the canvas size and
-//!   records ONE `resize` node in the CANVAS's own tree
+//!   origin and records ONE `resize` node in the CANVAS's own tree
 //!   ([`CanvasState`]); the layers are NOT recalculated.
 //! - An Image-mode commit rescales every layer proportionally (the
 //!   per-layer `resize` nodes carry the filter) AND resizes the canvas
-//!   (one node there too).
-//! - A node click in a canvas tree window jumps the canvas size to that
-//!   node's size and touches NO layer.
-//! - The LAZY FIT (the owner's mechanism): when a layer whose size differs
-//!   from the canvas is about to receive a drawing gesture, it is fitted
-//!   FIRST — a top-left crop/pad ([`snapshot::fit_copy`]) that changes
-//!   NOTHING visually (the composite already clipped/padded it at (0,0)),
-//!   recorded as ONE `resize` node in THAT LAYER's tree — the gesture's
-//!   own node lands on top of it ([`LayerStack::fit_active_to_canvas`]).
-//!   Restoring an old node restores its NATIVE size — the canvas size is
-//!   never touched by a layer restore.
+//!   (one node there too; the origin scales with the plane).
+//! - A node click in a canvas tree window jumps the canvas size AND
+//!   placement to that node's state and touches NO layer.
+//! - The LAZY FIT (the owner's mechanism): when a layer that does not
+//!   already cover the canvas rect (a different size OR an older
+//!   placement) is about to receive a drawing gesture, its buffer is
+//!   re-anchored onto the canvas rect — a crop/pad that changes NOTHING
+//!   visually (the composite already clipped/padded it at the layer's
+//!   plane position), recorded as ONE `resize` node in THAT LAYER's tree
+//!   — the gesture's own node lands on top of it
+//!   ([`LayerStack::fit_active_to_canvas`]). Restoring an old node
+//!   restores its NATIVE size and placement — the canvas size is never
+//!   touched by a layer restore.
 //!
 //! Neighbours: `canvas.rs` holds the display buffer the composite writes
 //! into (its size mirrors the canvas size — the caller resizes both on
@@ -58,27 +68,35 @@ mod resize;
 mod snapshot;
 
 pub use composite::composite;
+pub use resize::{reanchored_origin, scaled_origin};
 pub use snapshot::{decode_snapshot, encode_snapshot};
 
 use resize::{fit_copy_at, rescale, scaled_layer_size};
-use snapshot::{fit_copy, pixmap_of};
+use snapshot::pixmap_of;
 
 use eframe::egui::Color32;
 use tiny_skia::Pixmap;
 
 use crate::history_tree::{
-    ActionKind, Change, CropInfo, LayerTree, NodeId, Removal, ResizeFilter, ResizeInfo, ResizeMode,
-    TreeLayout, TreeNode,
+    ActionKind, Change, CropInfo, LayerTree, NodeId, Removal, ResizeAnchor, ResizeFilter,
+    ResizeInfo, ResizeMode, TreeLayout, TreeNode,
 };
 
 /// One layer: a pixel buffer plus its own history. The pixmap keeps the
-/// layer's OWN size — the canvas size is [`CanvasState`]'s business, and
-/// the composite clips/pads at (0,0) (mixed sizes are legal). Node
-/// snapshots carry their own size and restore as-is.
+/// layer's OWN size and sits at [`Layer::pos`] on the content plane — the
+/// canvas size and placement are [`CanvasState`]'s business, and the
+/// composite clips/pads each layer against the canvas rect (mixed sizes
+/// are legal). Node snapshots carry their own size AND placement
+/// ([`TreeNode::pos`](crate::history_tree::TreeNode::pos)) and restore
+/// as-is.
 pub struct Layer {
     name: String,
     visible: bool,
     pixmap: Pixmap,
+    /// The content-plane position of the buffer's (0,0) — normally (0,0);
+    /// the lazy fit re-anchors a drawn-on layer ONTO the canvas rect, so a
+    /// fitted layer's pos is the canvas rect's plane corner.
+    pos: (i64, i64),
     tree: LayerTree,
 }
 
@@ -97,6 +115,17 @@ impl Layer {
 
     pub fn pixmap_mut(&mut self) -> &mut Pixmap {
         &mut self.pixmap
+    }
+
+    /// The content-plane position of the buffer's (0,0) (see [`Layer`]).
+    pub fn pos(&self) -> (i64, i64) {
+        self.pos
+    }
+
+    /// Replaces the plane position (the snapshot-restore path restores the
+    /// node's commit-time placement together with the buffer).
+    pub fn set_pos(&mut self, pos: (i64, i64)) {
+        self.pos = pos;
     }
 
     /// Replaces the buffer (the snapshot-restore path keeps the node's
@@ -185,6 +214,7 @@ impl LayerStack {
                 name: "Layer 1".to_string(),
                 visible: true,
                 pixmap,
+                pos: (0, 0),
                 tree,
             }],
             active: 0,
@@ -227,12 +257,14 @@ impl LayerStack {
         &mut self.layers[self.active]
     }
 
-    /// Split borrow of the active layer's buffer and tree (the MCP stroke
-    /// helper needs both at once).
+    /// Split borrow of the active layer's buffer, tree and PLANE POSITION
+    /// (the MCP stroke helper needs all three at once: the pixels land on
+    /// the buffer, the node stamps the layer's commit-time placement).
     #[cfg_attr(not(feature = "mcp"), allow(dead_code))]
-    pub fn active_parts(&mut self) -> (&mut Pixmap, &mut LayerTree) {
+    pub fn active_parts(&mut self) -> (&mut Pixmap, &mut LayerTree, (i64, i64)) {
         let layer = &mut self.layers[self.active];
-        (&mut layer.pixmap, &mut layer.tree)
+        let pos = layer.pos;
+        (&mut layer.pixmap, &mut layer.tree, pos)
     }
 
     pub fn active_layer_name(&self) -> &str {
@@ -320,9 +352,10 @@ impl LayerStack {
         let snapshot = encode_snapshot(&self.layers[self.active].pixmap);
         let id = self.next_node_id;
         self.next_node_id += 1;
+        let pos = self.layers[self.active].pos;
         self.layers[self.active]
             .tree
-            .record_action(id, kind, color, color2, snapshot);
+            .record_action(id, kind, color, color2, snapshot, pos);
         Ok(id)
     }
 
@@ -373,6 +406,7 @@ impl LayerStack {
             name,
             visible: true,
             pixmap,
+            pos: (0, 0),
             tree,
         });
         self.active = self.layers.len() - 1;
@@ -445,6 +479,23 @@ impl LayerStack {
         }
     }
 
+    /// The canvas rect's PLANE top-left (2026-12-16, the anchor
+    /// restoration): the plane point the canvas pixel (0,0) shows. Derived
+    /// from the canvas tree's head node `pos` — every canvas resize node
+    /// carries the placement its anchor resolved to — so a node jump
+    /// restores the size AND the placement while touching no layer.
+    pub fn canvas_origin(&self) -> (i64, i64) {
+        match self.canvas.tree.head() {
+            Some(head) => self
+                .canvas
+                .tree
+                .node(head)
+                .map(|node| node.pos)
+                .unwrap_or((0, 0)),
+            None => (0, 0),
+        }
+    }
+
     /// The document's INITIAL canvas size (the canvas tree's Start root).
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn canvas_initial_size(&self) -> (u32, u32) {
@@ -499,15 +550,23 @@ impl LayerStack {
     }
 
     /// Records ONE `resize` node in the CANVAS's own history: the canvas's
-    /// before/after sizes plus the operation's mode/filter. `to` is the
-    /// new size; the from sizes are read HERE (the canvas's current ones).
-    /// Returns the recorded `(from_w, from_h)` — an Image-mode caller
-    /// needs the old canvas size as its rescale factor's base.
+    /// before/after sizes, the operation's mode/filter/anchor and the
+    /// RESOLVED placement (`origin` — the new canvas rect's plane top-left;
+    /// the node's `pos`, so a jump restores it). `to` is the new size; the
+    /// from sizes are read HERE (the canvas's current ones). Returns the
+    /// recorded `(from_w, from_h)` — an Image-mode caller needs the old
+    /// canvas size as its rescale factor's base. The anchor rides for the
+    /// node's row summary only (the resolved origin is the operative
+    /// state); the placement helpers are [`reanchored_origin`] (Canvas
+    /// mode) and [`scaled_origin`] (Image mode); a crop passes its rect's
+    /// plane corner directly.
     pub fn record_canvas_resize(
         &mut self,
         to: (u32, u32),
+        origin: (i64, i64),
         mode: ResizeMode,
         filter: Option<ResizeFilter>,
+        anchor: Option<ResizeAnchor>,
     ) -> (u32, u32) {
         let (from_w, from_h) = self.canvas_size();
         let info = ResizeInfo {
@@ -516,13 +575,14 @@ impl LayerStack {
             from_h,
             to_w: to.0,
             to_h: to.1,
+            anchor,
             filter,
         };
         let id = self.next_node_id;
         self.next_node_id += 1;
         self.canvas
             .tree
-            .record_resize(id, info, canvas_placeholder_snapshot());
+            .record_resize(id, info, canvas_placeholder_snapshot(), origin);
         (from_w, from_h)
     }
 
@@ -554,71 +614,105 @@ impl LayerStack {
             let (new_layer_w, new_layer_h) =
                 scaled_layer_size(from.0, from.1, old_w, old_h, new_w, new_h);
             let next = rescale(&layer.pixmap, filter, new_layer_w, new_layer_h);
+            // The plane scales with the picture: a layer's placement moves
+            // by the SAME canvas factor as its buffer, so a fitted layer
+            // stays glued to the canvas rect (its pos keeps equalling the
+            // canvas origin, which scales too).
+            let pos = scaled_origin(layer.pos, (old_w, old_h), (new_w, new_h));
             let info = ResizeInfo {
                 mode: ResizeMode::Image,
                 from_w: from.0,
                 from_h: from.1,
                 to_w: next.width(),
                 to_h: next.height(),
+                anchor: None,
                 filter: Some(filter),
             };
             let snapshot = encode_snapshot(&next);
             let id = self.next_node_id;
             self.next_node_id += 1;
-            layer.tree.record_resize(id, info, snapshot);
+            layer.tree.record_resize(id, info, snapshot, pos);
             layer.pixmap = next;
+            layer.pos = pos;
         }
     }
 
     /// THE LAZY FIT (owner request 2026-12-16, the size model's draw gate):
-    /// when the ACTIVE layer's size differs from the canvas, it crop/pads
-    /// to the canvas size TOP-LEFT first — the fit changes NOTHING visually
-    /// (the composite draws layers at (0,0): a bigger layer's pixels past
-    /// the canvas were clipped, a smaller one's padding is transparent), so
-    /// no composite/texture refresh belongs here. The fit is a real change
-    /// of the layer's buffer, so it records ONE `resize` node in THAT
-    /// LAYER's tree (Canvas mode, top-left) — the gesture's own node lands
-    /// on top of it, and undoing the gesture then the fit brings the
-    /// layer's native size back. Returns whether a fit happened.
+    /// when the ACTIVE layer's buffer does not already cover the canvas
+    /// rect (a different size OR an older placement — the canvas moved per
+    /// the anchor since the last fit), it is re-anchored ONTO the canvas
+    /// rect first: every destination pixel keeps showing what it showed
+    /// (the fit is a crop/pad against the layer's plane position), so the
+    /// fit changes NOTHING visually and no composite/texture refresh
+    /// belongs here. The fit is a real change of the layer's buffer, so it
+    /// records ONE `resize` node in THAT LAYER's tree (Canvas mode,
+    /// anchorless; the node's `pos` carries the new placement) — the
+    /// gesture's own node lands on top of it, and undoing the gesture then
+    /// the fit brings the layer's native size and placement back. Returns
+    /// whether a fit happened.
     pub fn fit_active_to_canvas(&mut self) -> bool {
         let (width, height) = self.canvas_size();
+        let origin = self.canvas_origin();
         let layer = &mut self.layers[self.active];
         let from = (layer.pixmap.width(), layer.pixmap.height());
-        if from == (width, height) {
+        if from == (width, height) && layer.pos == origin {
             return false;
         }
-        let next = fit_copy(&layer.pixmap, width, height);
+        // `fit_copy_at`'s dst (x, y) shows src (x − ox, y − oy): with
+        // ox = pos − origin the destination shows the plane point the
+        // canvas rect covers, whatever the old placement was.
+        let next = fit_copy_at(
+            &layer.pixmap,
+            width,
+            height,
+            layer.pos.0 - origin.0,
+            layer.pos.1 - origin.1,
+        );
         let info = ResizeInfo {
             mode: ResizeMode::Canvas,
             from_w: from.0,
             from_h: from.1,
             to_w: next.width(),
             to_h: next.height(),
+            anchor: None,
             filter: None,
         };
         let snapshot = encode_snapshot(&next);
         let id = self.next_node_id;
         self.next_node_id += 1;
-        layer.tree.record_resize(id, info, snapshot);
+        layer.tree.record_resize(id, info, snapshot, origin);
         layer.pixmap = next;
+        layer.pos = origin;
         true
     }
 
     /// One crop-to-selection commit (owner request 2026-11-20): EVERY layer
     /// crops to the same CANVAS-SPACE rect (the selection's pixel bounds) —
-    /// the generalized top-left crop/pad of the Resize machinery
-    /// (`fit_copy_at`, negative offsets = crop from the left/top) reused
-    /// with no dialog: the anchor is the rect's own top-left corner. ONE
-    /// `crop` node per layer carries the geometry, exactly like a resize
-    /// commit records its choices. The CANVAS is the rect's size after the
-    /// crop, and its own history records that as a resize node (the canvas
-    /// IS its size — owner request 2026-12-16). The caller rebuilds the
+    /// the generalized crop/pad of the Resize machinery (`fit_copy_at`)
+    /// reused with no dialog. ONE `crop` node per layer carries the
+    /// geometry, exactly like a resize commit records its choices; the
+    /// node's `pos` carries the layer's new placement (the rect's plane
+    /// corner). The CANVAS is the rect's size after the crop, and its own
+    /// history records that as a resize node whose `pos` moves the canvas
+    /// ORIGIN onto the rect's plane corner (the canvas IS its size and
+    /// placement — owner request 2026-12-16). The caller rebuilds the
     /// display buffer and clears the selection (its bounds shift
     /// off-canvas).
     pub fn crop_all(&mut self, x: i64, y: i64, width: u32, height: u32) {
+        let (origin_x, origin_y) = self.canvas_origin();
+        // The rect's plane corner: the canvas origin plus the canvas-space
+        // rect offset. Every layer re-anchors onto it; the canvas origin
+        // lands on it too.
+        let corner = (origin_x + x, origin_y + y);
         for layer in &mut self.layers {
             let from = (layer.pixmap.width(), layer.pixmap.height());
-            let next = fit_copy_at(&layer.pixmap, width, height, -x, -y);
+            let next = fit_copy_at(
+                &layer.pixmap,
+                width,
+                height,
+                layer.pos.0 - corner.0,
+                layer.pos.1 - corner.1,
+            );
             let info = CropInfo {
                 x,
                 y,
@@ -630,13 +724,14 @@ impl LayerStack {
             let snapshot = encode_snapshot(&next);
             let id = self.next_node_id;
             self.next_node_id += 1;
-            layer.tree.record_crop(id, info, snapshot);
+            layer.tree.record_crop(id, info, snapshot, corner);
             layer.pixmap = next;
+            layer.pos = corner;
         }
-        // The canvas's own record: a crop resizes the canvas to the rect.
-        // No filter — the crop's geometry lives in the layers' crop nodes;
-        // the canvas node carries the size change.
-        self.record_canvas_resize((width, height), ResizeMode::Canvas, None);
+        // The canvas's own record: a crop resizes the canvas to the rect
+        // and moves its origin onto it. No filter/anchor — the crop's
+        // geometry lives in the layers' crop nodes.
+        self.record_canvas_resize((width, height), corner, ResizeMode::Canvas, None, None);
     }
 }
 

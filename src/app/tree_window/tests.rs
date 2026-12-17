@@ -93,12 +93,14 @@ fn a_canvas_node_jump_moves_the_size_and_touches_no_layer() {
         crate::history_tree::ResizeMode::Canvas,
         1000,
         800,
+        crate::history_tree::ResizeAnchor::Center,
         crate::history_tree::ResizeFilter::Bicubic,
     );
     app.apply_resize(
         crate::history_tree::ResizeMode::Canvas,
         1200,
         900,
+        crate::history_tree::ResizeAnchor::Center,
         crate::history_tree::ResizeFilter::Bicubic,
     );
     let layer_head_before = app.layers.head();
@@ -160,6 +162,7 @@ fn the_canvas_debug_removal_follows_the_size_to_the_new_head() {
         crate::history_tree::ResizeMode::Canvas,
         1000,
         800,
+        crate::history_tree::ResizeAnchor::Center,
         crate::history_tree::ResizeFilter::Bicubic,
     );
     assert!(app.layers.canvas_can_remove_last());

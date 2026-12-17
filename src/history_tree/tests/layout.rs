@@ -17,6 +17,7 @@ fn stroke(tree: &mut LayerTree, next_id: NodeId) -> NodeId {
         Color32::BLACK,
         None,
         Vec::new(),
+        (0, 0),
     );
     next_id
 }

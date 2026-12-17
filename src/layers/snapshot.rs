@@ -65,6 +65,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<Pixmap, String> {
 /// the canvas fits first — the composite never shifts, because every
 /// layer sits at (0,0)) and the zero-offset case of
 /// `resize::fit_copy_at`.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn fit_copy(src: &Pixmap, width: u32, height: u32) -> Pixmap {
     if src.width() == width && src.height() == height {
         return src.clone();

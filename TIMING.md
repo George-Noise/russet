@@ -27,6 +27,7 @@
 | 2026-12-16 | the zoom-label round's cold `cargo build` (the dev binary for the Xvfb pixel probe; the dev lane already checked) | **1m 38s** | `time` print |
 
 ## Hot
+| 2026-12-16 | this round's DIRECT `cargo test --profile gates --features mcp` in the agent shell — NOT via verify.sh: the open pipe stdin hangs the mcp suite (SANDBOX.md's rule), KILLED at the 600 s tool timeout | **600 s, killed** | tool timeout print |
 | 2026-12-16 | this round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 532 default / 545 mcp, +8 canvas-row tests, 1 ignored) — the gates lane warmed by the session-start `--warm` warm-up | verify.sh **48 s** | verify.sh print |
 | 2026-12-16 | the tool-log round's full gate (rules + fmt + clippy default/mcp/fill-bench + cargo test default/mcp; 523 default / 536 mcp, +1 tool-log-hidden test, 1 ignored) — the gates lane warmed by the round's warm-up | verify.sh **46 s**; a warm re-run **27 s** | verify.sh print |
 | 2026-12-16 | `trunk build --release` (the release web lane, warm — incl. wasm-opt and the svgmin post_build hook's first helper compile) | **3m 24s** | `time` print |

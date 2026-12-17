@@ -97,7 +97,8 @@ fn a_canvas_resize_records_one_node_in_the_canvas_tree_only() {
     let mut stack = LayerStack::new(20, 10);
     stack.add_layer(20, 10);
 
-    let (from_w, from_h) = stack.record_canvas_resize((30, 15), ResizeMode::Canvas, None);
+    let (from_w, from_h) =
+        stack.record_canvas_resize((30, 15), (0, 0), ResizeMode::Canvas, None, None);
 
     assert_eq!((from_w, from_h), (20, 10), "the record reads the old size");
     assert_eq!(stack.canvas_size(), (30, 15), "the size IS the head's");
@@ -135,8 +136,8 @@ fn a_canvas_resize_records_one_node_in_the_canvas_tree_only() {
 fn the_canvas_size_derives_from_the_head_and_a_jump_follows_the_node() {
     let mut stack = LayerStack::new(20, 10);
 
-    stack.record_canvas_resize((30, 15), ResizeMode::Canvas, None);
-    stack.record_canvas_resize((50, 25), ResizeMode::Canvas, None);
+    stack.record_canvas_resize((30, 15), (0, 0), ResizeMode::Canvas, None, None);
+    stack.record_canvas_resize((50, 25), (0, 0), ResizeMode::Canvas, None, None);
     assert_eq!(stack.canvas_size(), (50, 25));
 
     // Jumping back to the FIRST resize node: the canvas is 30×15 again —
@@ -169,8 +170,13 @@ fn an_image_mode_rescale_scales_every_layer_and_names_the_filter() {
     let added = stack.add_layer(20, 10);
 
     // The canvas's own node first (the caller's order), then the layers.
-    let (old_w, old_h) =
-        stack.record_canvas_resize((40, 20), ResizeMode::Image, Some(ResizeFilter::Nearest));
+    let (old_w, old_h) = stack.record_canvas_resize(
+        (40, 20),
+        (0, 0),
+        ResizeMode::Image,
+        Some(ResizeFilter::Nearest),
+        None,
+    );
     stack.rescale_all_layers(old_w, old_h, 40, 20, ResizeFilter::Nearest);
 
     // A layer at the canvas size lands exactly on the target.
@@ -203,7 +209,7 @@ fn a_layer_restore_moves_the_layer_only_the_canvas_stays() {
     stack
         .record_action(ActionKind::Pencil, Color32::BLACK, None)
         .expect("encoded");
-    stack.record_canvas_resize((40, 20), ResizeMode::Canvas, None);
+    stack.record_canvas_resize((40, 20), (0, 0), ResizeMode::Canvas, None, None);
 
     assert!(stack.undo(), "the layer's undo reaches its own Start root");
     assert_eq!(
@@ -276,12 +282,12 @@ fn the_lazy_fit_never_changes_a_visible_pixel() {
     stack.active_mut().set_pixmap(small);
     // The display buffer: the PRE-fit composite.
     let mut before = Pixmap::new(20, 10).expect("test pixmap");
-    composite(stack.stack(), &mut before, 0, 0, 20, 10);
+    composite(stack.stack(), &mut before, 0, 0, 20, 10, (0, 0));
 
     assert!(stack.fit_active_to_canvas());
 
     let mut after = Pixmap::new(20, 10).expect("test pixmap");
-    composite(stack.stack(), &mut after, 0, 0, 20, 10);
+    composite(stack.stack(), &mut after, 0, 0, 20, 10, (0, 0));
     assert_eq!(
         after.data(),
         before.data(),

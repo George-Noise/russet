@@ -23,6 +23,7 @@ fn node(kind: ActionKind) -> TreeNode {
         kind,
         color: Color32::WHITE,
         color2: None,
+        pos: (0, 0),
         resize: None,
         crop: None,
         snapshot: Vec::new(),
@@ -70,6 +71,7 @@ fn resize_and_crop_rows_keep_their_summary() {
         from_h: 600,
         to_w: 1000,
         to_h: 800,
+        anchor: None,
         filter: Some(ResizeFilter::Bicubic),
     });
     assert_eq!(
@@ -157,6 +159,7 @@ fn the_eraser_row_paints_no_swatch() {
         from_h: 600,
         to_w: 1000,
         to_h: 800,
+        anchor: None,
         filter: None,
     });
     assert!(!row_swatch(&resize));

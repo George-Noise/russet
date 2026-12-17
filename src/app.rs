@@ -82,7 +82,7 @@ use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, Sense, Vec2};
 use crate::canvas::Canvas;
 use crate::file_io::{FileTask, SaveFormat};
 use crate::history::ActionLog;
-use crate::history_tree::{ActionKind, NodeId, ResizeFilter, ResizeMode};
+use crate::history_tree::{ActionKind, NodeId, ResizeAnchor, ResizeFilter, ResizeMode};
 use crate::layers::LayerStack;
 use crate::tools::{PencilTrail, SmoothStroke, StrokeWet, Tool, ToolState};
 
@@ -465,12 +465,14 @@ pub struct App {
     /// Resize-dialog choices that outlive the open dialog (owner request
     /// 2026-11-17): the mode (Canvas / Image), the resampling filter of
     /// the Image mode and the Image mode's aspect-ratio lock. Defaults
-    /// are (re)set on every open. The Canvas mode's former 3×3 anchor is
-    /// GONE with the 2026-12-16 size model: a Canvas-mode resize changes
-    /// only the canvas size and the layers keep their pixels where they
-    /// are (the composite draws at (0,0)), so there is no anchor left to
-    /// choose.
+    /// are (re)set on every open. The Canvas mode's 3×3 anchor is BACK
+    /// (owner request 2026-12-16: "сетка 3×3-якорей очень даже нужна при
+    /// resize" — the same-day restoration after the size model's rework
+    /// had dropped it): it decides where the canvas rect sits over the
+    /// content plane; the layers' pixels never move. Default center, the
+    /// Paint.NET convention and the pre-rework default.
     resize_mode: ResizeMode,
+    resize_anchor: ResizeAnchor,
     resize_filter: ResizeFilter,
     resize_aspect: bool,
     /// "Save Image" dialog state (owner request 2026-11-19; dialog in
@@ -717,6 +719,7 @@ impl App {
             resize_width: NEW_WIDTH as f32,
             resize_height: NEW_HEIGHT as f32,
             resize_mode: ResizeMode::Canvas,
+            resize_anchor: ResizeAnchor::Center,
             resize_filter: ResizeFilter::Bicubic,
             resize_aspect: true,
             show_save_dialog: false,
@@ -865,23 +868,32 @@ impl App {
     }
 
     /// Decodes the active layer's head snapshot and restores it at its
-    /// NATIVE size (owner request 2026-11-17: nodes keep the size at commit
-    /// time). The layer just becomes smaller/larger than the canvas and
-    /// the composite clips it at (0,0) — the CANVAS size is the size
-    /// pseudo-layer's own state and no layer restore ever touches it
-    /// (owner request 2026-12-16: the former bottom-layer-owns-the-canvas
-    /// rule is repealed). Called after every successful undo / redo /
-    /// jump / debug removal.
+    /// NATIVE size AND PLACEMENT (owner request 2026-11-17: nodes keep the
+    /// size at commit time; the 2026-12-16 anchor restoration adds the
+    /// commit-time plane position — a layer fitted onto a moved canvas
+    /// rect returns to the rect it covered when the node was made). The
+    /// layer just becomes smaller/larger than the canvas and the composite
+    /// clips/pads it at the layer's plane position — the CANVAS size and
+    /// placement are the size pseudo-layer's own state and no layer
+    /// restore ever touches them (owner request 2026-12-16: the former
+    /// bottom-layer-owns-the-canvas rule is repealed). Called after every
+    /// successful undo / redo / jump / debug removal.
     pub(super) fn restore_active_layer_state(&mut self) {
         let Some(head) = self.layers.head() else {
             return;
         };
-        let Some(bytes) = self.layers.node(head).map(|node| node.snapshot.clone()) else {
+        let Some((bytes, pos)) = self
+            .layers
+            .node(head)
+            .map(|node| (node.snapshot.clone(), node.pos))
+        else {
             return;
         };
         match crate::layers::decode_snapshot(&bytes) {
             Ok(pixmap) => {
-                self.layers.active_mut().set_pixmap(pixmap);
+                let layer = self.layers.active_mut();
+                layer.set_pixmap(pixmap);
+                layer.set_pos(pos);
                 self.refresh_composite();
             }
             Err(error) => self.error_popup = Some(error),
@@ -889,24 +901,29 @@ impl App {
     }
 
     /// One Resize-dialog commit (owner request 2026-11-17; the size
-    /// model's 2026-12-16 rework): the CANVAS's own half always records
-    /// ONE `resize` node in the canvas's tree ([`LayerStack::
-    /// record_canvas_resize`]) and resizes the display buffer. The layers:
+    /// model's 2026-12-16 rework, the 3×3 anchor restored the same day):
+    /// the CANVAS's own half always records ONE `resize` node in the
+    /// canvas's tree ([`LayerStack::record_canvas_resize`]) and resizes
+    /// the display buffer. The layers:
     /// Canvas mode — NOT recalculated at all (the size pseudo-layer lives
-    /// its own life; a mismatched layer fits lazily when drawn on); Image
-    /// mode — every layer rescales proportionally by the canvas factor
-    /// with the chosen filter, one `resize` node per layer. Pending
-    /// gestures whose canvas coordinates may no longer be meaningful drop,
-    /// and the selection clears (its bounds shift off-canvas). Zoom and
-    /// pan do not change (SPEC §3.8). A Canvas-mode request that would
-    /// change nothing (the size already matches) is a silent no-op — no
-    /// nodes, no dirty; Image mode additionally requires every layer to
-    /// already sit at its scaled target.
+    /// its own life; a mismatched layer fits lazily when drawn on); the
+    /// ANCHOR repositions the canvas rect over the content plane (the
+    /// resolved placement rides the node's `pos`, so a history jump
+    /// restores it). Image mode — every layer rescales proportionally by
+    /// the canvas factor with the chosen filter, one `resize` node per
+    /// layer, and the origin scales with the plane. Pending gestures
+    /// whose canvas coordinates may no longer be meaningful drop, and the
+    /// selection clears (its bounds shift off-canvas). Zoom and pan do
+    /// not change (SPEC §3.8). A Canvas-mode request that would change
+    /// nothing (the size already matches) is a silent no-op — no nodes,
+    /// no dirty; Image mode additionally requires every layer to already
+    /// sit at its scaled target.
     pub(super) fn apply_resize(
         &mut self,
         mode: ResizeMode,
         width: u32,
         height: u32,
+        anchor: ResizeAnchor,
         filter: ResizeFilter,
     ) {
         let width = width.clamp(MIN_CANVAS, MAX_CANVAS);
@@ -930,14 +947,28 @@ impl App {
         self.cancel_select_gesture();
         self.selection.clear();
         // The canvas node first: the record reads the CURRENT size as its
-        // `from`, and an Image-mode rescale needs the old size back.
+        // `from`, and an Image-mode rescale needs the old size back. The
+        // Canvas anchor resolves the NEW placement here; the Image origin
+        // scales with the plane.
         let (from_w, from_h) = match mode {
-            ResizeMode::Canvas => self
-                .layers
-                .record_canvas_resize((width, height), mode, None),
-            ResizeMode::Image => {
+            ResizeMode::Canvas => {
+                let origin = crate::layers::reanchored_origin(
+                    self.layers.canvas_origin(),
+                    (old_w, old_h),
+                    (width, height),
+                    anchor,
+                );
                 self.layers
-                    .record_canvas_resize((width, height), mode, Some(filter))
+                    .record_canvas_resize((width, height), origin, mode, None, Some(anchor))
+            }
+            ResizeMode::Image => {
+                let origin = crate::layers::scaled_origin(
+                    self.layers.canvas_origin(),
+                    (old_w, old_h),
+                    (width, height),
+                );
+                self.layers
+                    .record_canvas_resize((width, height), origin, mode, Some(filter), None)
             }
         };
         if mode == ResizeMode::Image {
@@ -948,17 +979,12 @@ impl App {
         self.refresh_composite();
         self.dirty = true;
         let detail = match mode {
-            ResizeMode::Canvas => String::new(),
+            ResizeMode::Canvas => anchor.label().to_string(),
             ResizeMode::Image => filter.label().to_string(),
         };
-        let suffix = if detail.is_empty() {
-            String::new()
-        } else {
-            format!(" ({detail})")
-        };
         self.action_log.push(format!(
-            "{} resized to {width}×{height}{suffix}",
-            mode.label()
+            "{} resized to {width}×{height} ({detail})",
+            mode.label(),
         ));
     }
 
@@ -983,6 +1009,7 @@ impl App {
     /// undo/redo/jumps, layer ops and document resets.
     pub(super) fn refresh_composite(&mut self) {
         let (width, height) = (self.canvas.width, self.canvas.height);
+        let origin = self.layers.canvas_origin();
         crate::layers::composite(
             self.layers.stack(),
             self.canvas.pixmap_mut(),
@@ -990,6 +1017,7 @@ impl App {
             0,
             width,
             height,
+            origin,
         );
         self.repaint_full();
     }
@@ -997,7 +1025,16 @@ impl App {
     /// Re-blends ONLY the stroke's dirty region into the display buffer —
     /// the per-segment hot path of the freehand tools.
     pub(super) fn composite_dirty(&mut self, x: u32, y: u32, w: u32, h: u32) {
-        crate::layers::composite(self.layers.stack(), self.canvas.pixmap_mut(), x, y, w, h);
+        let origin = self.layers.canvas_origin();
+        crate::layers::composite(
+            self.layers.stack(),
+            self.canvas.pixmap_mut(),
+            x,
+            y,
+            w,
+            h,
+            origin,
+        );
     }
 
     /// Dirty-rect texture update, called from [`input`] after each

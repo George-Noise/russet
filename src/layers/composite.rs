@@ -15,11 +15,22 @@ use super::Layer;
 
 /// Blends the visible layers (bottom first) over the region `x, y, w, h`
 /// of `dst` (the display buffer): clears the region, then premultiplied
-/// src-over per layer. Layers composite at (0,0) — a layer smaller than
-/// `dst` only contributes its overlap, a larger one is clipped to the
-/// region (mixed-size layers are legal AND NORMAL since the 2026-12-16
-/// size model — the canvas size is the size pseudo-layer's own state).
-pub fn composite(layers: &[Layer], dst: &mut Pixmap, x: u32, y: u32, w: u32, h: u32) {
+/// src-over per layer. `origin` is the canvas rect's PLANE top-left
+/// (2026-12-16, the anchor restoration): dst pixel `(px, py)` shows each
+/// layer's pixel `(px + origin.0 − layer.pos.0, py + origin.1 −
+/// layer.pos.1)` — a layer smaller than the canvas rect only contributes
+/// its overlap, a larger (or displaced) one is clipped (mixed sizes and
+/// placements are legal AND NORMAL since the 2026-12-16 size model — the
+/// canvas size and placement are the size pseudo-layer's own state).
+pub fn composite(
+    layers: &[Layer],
+    dst: &mut Pixmap,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    origin: (i64, i64),
+) {
     let dst_w = dst.width();
     let dst_h = dst.height();
     let x0 = x.min(dst_w);
@@ -34,7 +45,11 @@ pub fn composite(layers: &[Layer], dst: &mut Pixmap, x: u32, y: u32, w: u32, h: 
         if !layer.visible() {
             continue;
         }
-        blend_region(layer.pixmap(), dst, x0, y0, x1 - x0, y1 - y0);
+        // dst (px, py) shows layer pixel (px + dx, py + dy) with
+        // (dx, dy) = origin − pos: the canvas rect's plane point minus
+        // the buffer's own plane corner.
+        let offset = (origin.0 - layer.pos().0, origin.1 - layer.pos().1);
+        blend_region(layer.pixmap(), dst, x0, y0, x1 - x0, y1 - y0, offset);
     }
 }
 
@@ -53,30 +68,46 @@ fn clear_region(dst: &mut Pixmap, x: u32, y: u32, w: u32, h: u32) {
 /// channel `out = src + dst * (255 - src_alpha) / 255` (rounded). With
 /// premultiplied data this is exact over-blending for all four channels at
 /// once; the alpha-0 and alpha-255 shortcuts keep flat areas bit-exact.
-/// The layer's pixmap may be ANY size (mixed sizes are legal since the
-/// 2026-11-17 resize model): the region is clipped to the layer's bounds —
-/// rows and columns outside it are skipped, never read.
-fn blend_region(src_pixmap: &Pixmap, dst: &mut Pixmap, x: u32, y: u32, w: u32, h: u32) {
-    // Clip the region to BOTH pixmaps: `dst` is the canvas (already
-    // clamped by `composite`), the layer may be smaller (or larger — then
-    // the region is inside its bounds by definition of the clip below).
-    let src_w = src_pixmap.width();
-    let src_h = src_pixmap.height();
-    if x >= src_w || y >= src_h {
+/// The layer's pixmap may be ANY size at ANY plane position (mixed sizes
+/// and placements are legal since the 2026-12-16 size model): dst pixel
+/// `(px, py)` reads the layer's pixel `(px + dx, py + dy)` — only the
+/// overlap of the dst region with the layer's shifted rect is read, rows
+/// and columns outside it are skipped, never read.
+fn blend_region(
+    src_pixmap: &Pixmap,
+    dst: &mut Pixmap,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    offset: (i64, i64),
+) {
+    let (dx, dy) = offset;
+    let src_w = src_pixmap.width() as i64;
+    let src_h = src_pixmap.height() as i64;
+    // The region's dst rect is [x, x+w) × [y, y+h). Its overlap with the
+    // layer's shifted rect: src columns [x+dx, x+w+dx) ∩ [0, src_w), and
+    // the matching dst columns are sx − dx (never negative: sx ≥ x+dx).
+    let sx0 = (i64::from(x) + dx).max(0);
+    let sx1 = (i64::from(x) + i64::from(w) + dx).min(src_w);
+    let sy0 = (i64::from(y) + dy).max(0);
+    let sy1 = (i64::from(y) + i64::from(h) + dy).min(src_h);
+    if sx1 <= sx0 || sy1 <= sy0 {
         return; // the layer does not even reach the region
     }
-    let w = w.min(src_w - x);
-    let h = h.min(src_h - y);
+    let copy_width = (sx1 - sx0) as usize;
+    let copy_height = (sy1 - sy0) as usize;
+    let dst_x = (sx0 - dx) as usize;
+    let dst_y = (sy0 - dy) as usize;
     let src_stride = src_pixmap.width() as usize * 4;
     let dst_stride = dst.width() as usize * 4;
-    let copy_width = w as usize;
-    let copy_height = h as usize;
     let src = src_pixmap.data();
     let dst_data = dst.data_mut();
     for row in 0..copy_height {
-        let src_row = y as usize + row;
-        let src_start = src_row * src_stride + x as usize * 4;
-        let dst_start = src_row * dst_stride + x as usize * 4;
+        let src_row = (sy0 as usize) + row;
+        let dst_row = dst_y + row;
+        let src_start = src_row * src_stride + (sx0 as usize) * 4;
+        let dst_start = dst_row * dst_stride + dst_x * 4;
         for px in 0..copy_width {
             let s = src_start + px * 4;
             let d = dst_start + px * 4;

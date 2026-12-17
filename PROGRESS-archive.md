@@ -1,5 +1,59 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-16 — `UX:` the Layers window's first-open lift derives from the zoom % label's painted rect — the label's breathing room is symmetric (owner request 2026-12-16)
+
+- **What:** the owner's request — lower the Layers window a bit so the distance from the zoom % label
+  to the screen edge ≈ the distance from the label's top edge to the window. The static 36-pt bottom
+  gap (0.5rem + 1.75rem, owner request 2026-11-10) becomes LABEL-DERIVED:
+  `placement::layers_first_open_lift` reads the label's painted galley rect (`App::zoom_label_rect`,
+  stored by `draw_canvas` — the canvas paints before the windows, so the same-frame rect is in) and
+  pins the window's bottom edge exactly one `ZOOM_LABEL_INSET_BOTTOM` (6 pt) above the label's TOP
+  edge — the breathing room is symmetric above/below and survives any font change; the static 1.75rem
+  stays as the None-fallback. The label's font size/insets became named constants shared by
+  `draw_canvas` and the lift (the two literal call sites could drift before). First-open bottom gap
+  36 → 28 pt with the default fonts; the smartphone flush-0 rule and every §3.11 mechanic untouched.
+- **Files:** src/app.rs (the ZOOM_LABEL_* constants, the `zoom_label_rect` field, the paint call),
+  src/app/placement.rs (the derived lift + the LAYERS_FIRST_OPEN_LIFT_FALLBACK rename),
+  src/app/layers_window.rs (the call + docs), src/app/placement/tests/first_open.rs (+1 test — the
+  above-gap == inset-below relation at three synthetic label heights; the flush-zero test extended;
+  the two anchor tests re-pinned to the 28-pt sample), SPEC.md (§3.11 "First-open positions" + the
+  smartphone wording), TIMING.md, PROGRESS.md (this entry + the snapshot row + the stamp),
+  DEBTS-verification.md (V123 born).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 104 s cold (rules + fmt + clippy default/mcp/
+  fill-bench + cargo test 524 default / 537 mcp, 1 ignored); the SANDBOX.md Xvfb lane + an AGENT-SIDE
+  pixel probe (a PIL measurement of the x11grab frame — NOT part of the repo) over the app's
+  1196×800 OS window: the label's glyph gap 9 px BELOW (to the panel edge) vs 10 px ABOVE (to the
+  window's bottom edge) — visually equal, the owner's ask.
+- **Owner-checks:** V123 born (Windows `cargo run`, FRESH launch: the Layers window opens with the
+  label's breathing room symmetric; a drag + a main-window resize still anchor and follow per §3.11).
+- **Commit title:** `UX: the Layers window's first-open lift derives from the zoom % label's painted rect — the label's breathing room is symmetric above/below (36 → 28 pt bottom gap)`
+
+### 2026-12-16 — `UX:` the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever
+
+- **What:** the owner's request — hide the Tool Log window by default, the View item still able to
+  enable it. The `history_window_open` default flips to FALSE in `App::build` (every platform and
+  viewport — the smartphone-only compact rule of 2026-11-26 made the GLOBAL default); the phone
+  branch of `latch_smartphone_session` is GONE (it forced the flag false on a latched phone — now
+  redundant), the latch itself STAYS: the frozen verdict still drives the compact first-open
+  flush-0 gaps (SPEC §3.11) and nothing toggles on its own. Everything else unchanged: View ▸
+  Tool Log stays LIVE (the user's only lever), the window's ✕ closes it back, the ActionLog keeps
+  recording every row underneath while the window is closed.
+- **Files:** src/app.rs (the default + the latch simplification + the field/latch docs),
+  src/app/tool_log.rs + src/app/menu.rs (docs), src/app/tests.rs (the smartphone-latch test
+  updated for the new semantics; +1 test: a fresh headless app starts with ONLY the Tool Log
+  closed, the log records a theme row while closed, the View toggle re-opens it), SPEC.md (§3.1
+  View row, §3.6 log bullet, §3.11 smartphone paragraph), TIMING.md (2 cold + 1 hot rows),
+  PROGRESS.md (this entry + the snapshot row + the stamp), DEBTS-verification.md (V122 born).
+- **Dependencies:** none added, none changed (the crate's manifests and the flake untouched).
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 46 s (rules + fmt + clippy default/mcp/
+  fill-bench + cargo test 523 default / 536 mcp, 1 ignored — the two window tests re-run green),
+  a warm re-run 27 s. No web-facing change — no wasm/trunk run (AGENTS.md wasm-check economy).
+- **Owner-checks:** V122 born (Windows `cargo run`: the Tool Log closed at startup while the other
+  windows stay open; View ▸ Tool Log opens and ✕ closes; the log shows the actions done while it
+  was closed; the web build on desktop AND phone-width viewports behaves the same).
+- **Commit title:** `UX: the Tool Log window starts hidden by default on every platform — View ▸ Tool Log stays the lever, the log keeps recording underneath`
+
 ### 2026-12-16 — `Fix:` the web build explains a missing WebGL instead of reporting a crash
 
 - **What:** the owner's screenshot pair (webgl disabled in the browser): the page showed the old

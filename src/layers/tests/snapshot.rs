@@ -5,6 +5,7 @@
 //! 2026-11-17: restores keep the node's native size).
 
 use super::*;
+use crate::layers::snapshot::fit_copy;
 
 use tiny_skia::Color;
 

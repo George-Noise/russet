@@ -24,7 +24,7 @@
 
 use tiny_skia::Pixmap;
 
-use crate::history_tree::ResizeFilter;
+use crate::history_tree::{ResizeAnchor, ResizeFilter};
 
 /// Generalized top-left crop/pad: the destination pixel `(x, y)` shows the
 /// source pixel `(x - ox, y - oy)` when that source pixel exists; the rest
@@ -108,5 +108,52 @@ pub fn scaled_layer_size(
     (
         scale(layer_w, old_canvas_w, new_canvas_w),
         scale(layer_h, old_canvas_h, new_canvas_h),
+    )
+}
+
+/// One axis of [`scaled_layer_size`]'s rounding, applied to a SIGNED plane
+/// coordinate: the plane scales symmetrically, so a negative coordinate
+/// scales by the same rounded magnitude (round-half-up of |v|·new/old,
+/// sign kept). Zero stays zero (a layer pinned at the plane origin stays
+/// pinned).
+fn scaled_axis(v: i64, old: u32, new: u32) -> i64 {
+    if old == 0 || v == 0 {
+        return v;
+    }
+    let magnitude =
+        ((v.unsigned_abs() * 2 * u64::from(new)) + u64::from(old)) / (u64::from(old) * 2);
+    let magnitude = magnitude.min(i64::MAX as u64) as i64;
+    if v < 0 { -magnitude } else { magnitude }
+}
+
+/// The Image-mode placement scaling: the whole content plane scales by the
+/// canvas factor, so the canvas ORIGIN moves with it — the scaled canvas
+/// rect keeps showing the same (scaled) content. Per-axis rounding, the
+/// same integer formula as [`scaled_layer_size`], symmetric for negatives.
+pub fn scaled_origin(current: (i64, i64), from: (u32, u32), to: (u32, u32)) -> (i64, i64) {
+    (
+        scaled_axis(current.0, from.0, to.0),
+        scaled_axis(current.1, from.1, to.1),
+    )
+}
+
+/// The Canvas-mode ANCHOR's placement math (owner request 2026-12-16, the
+/// restored 3×3 grid): the new canvas rect sits over the content plane so
+/// that the CONTENT's point at the anchor keeps its canvas position — the
+/// rect's plane top-left moves by the anchor's fraction of the size delta.
+/// Top-left keeps the current origin; center halves the delta (integer
+/// truncation toward zero); bottom-right takes it whole.
+pub fn reanchored_origin(
+    current: (i64, i64),
+    from: (u32, u32),
+    to: (u32, u32),
+    anchor: ResizeAnchor,
+) -> (i64, i64) {
+    let (ax, ay) = anchor.axes();
+    let dw = i64::from(from.0) - i64::from(to.0);
+    let dh = i64::from(from.1) - i64::from(to.1);
+    (
+        current.0 + i64::from(ax) * dw / 2,
+        current.1 + i64::from(ay) * dh / 2,
     )
 }

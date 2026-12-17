@@ -21,6 +21,7 @@ fn layer(name: &str, pixmap: Pixmap) -> Layer {
         name: name.to_string(),
         visible: true,
         pixmap,
+        pos: (0, 0),
         tree: LayerTree::new(1, Vec::new()),
     }
 }
@@ -40,7 +41,7 @@ fn composite_blends_visible_layers_bottom_up() {
     ];
 
     let mut dst = pixmap(8, 8);
-    composite(&layers, &mut dst, 0, 0, 8, 8);
+    composite(&layers, &mut dst, 0, 0, 8, 8, (0, 0));
     let pixel = dst.pixel(4, 4).expect("in bounds").demultiply();
     // src-over: blue stays (128 premultiplied), red is dimmed to
     // 255 * (255-128) / 255 ≈ 127, alpha reaches 255.
@@ -52,13 +53,13 @@ fn composite_blends_visible_layers_bottom_up() {
     // Hiding the top layer reveals the bottom unchanged.
     layers[1].visible = false;
     let mut dst = pixmap(8, 8);
-    composite(&layers, &mut dst, 0, 0, 8, 8);
+    composite(&layers, &mut dst, 0, 0, 8, 8, (0, 0));
     let pixel = dst.pixel(4, 4).expect("in bounds").demultiply();
     assert_eq!((pixel.red(), pixel.green(), pixel.blue()), (255, 0, 0));
 
     // The composite is local: a region outside the drawn area stays empty.
     let mut dst = pixmap(8, 8);
-    composite(&layers, &mut dst, 4, 4, 4, 4);
+    composite(&layers, &mut dst, 4, 4, 4, 4, (0, 0));
     assert!(dst.pixel(0, 0).is_some_and(|p| p.alpha() == 0));
 }
 
@@ -71,7 +72,7 @@ fn composite_fills_the_cleared_region_only() {
     let mut dst = pixmap(16, 16);
     dst.data_mut().fill(0x11);
 
-    composite(std::slice::from_ref(&layer), &mut dst, 4, 4, 8, 8);
+    composite(std::slice::from_ref(&layer), &mut dst, 4, 4, 8, 8, (0, 0));
 
     let inside = dst.pixel(8, 8).expect("in bounds").demultiply();
     assert_eq!((inside.red(), inside.green(), inside.blue()), (10, 20, 30));

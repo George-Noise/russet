@@ -93,8 +93,7 @@ fn apply_stroke_records_node_pixels_and_snapshot() {
     let mut log = ActionLog::new();
 
     let node = apply_stroke(
-        &mut pixmap,
-        &mut tree,
+        (&mut pixmap, &mut tree, (0, 0)),
         &mut log,
         2,
         &[Pos2::new(10.0, 10.0), Pos2::new(50.0, 50.0)],
@@ -129,8 +128,7 @@ fn apply_stroke_after_undo_forks_like_a_hand_gesture() {
     let mut log = ActionLog::new();
 
     apply_stroke(
-        &mut pixmap,
-        &mut tree,
+        (&mut pixmap, &mut tree, (0, 0)),
         &mut log,
         2,
         &[Pos2::new(10.0, 10.0), Pos2::new(20.0, 10.0)],
@@ -139,8 +137,7 @@ fn apply_stroke_after_undo_forks_like_a_hand_gesture() {
     )
     .expect("first node");
     apply_stroke(
-        &mut pixmap,
-        &mut tree,
+        (&mut pixmap, &mut tree, (0, 0)),
         &mut log,
         3,
         &[Pos2::new(30.0, 10.0), Pos2::new(40.0, 10.0)],
@@ -155,8 +152,7 @@ fn apply_stroke_after_undo_forks_like_a_hand_gesture() {
     tree.undo();
 
     let third = apply_stroke(
-        &mut pixmap,
-        &mut tree,
+        (&mut pixmap, &mut tree, (0, 0)),
         &mut log,
         4,
         &[Pos2::new(25.0, 50.0), Pos2::new(28.0, 50.0)],

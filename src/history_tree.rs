@@ -78,8 +78,8 @@ pub enum ActionKind {
     /// [`ResizeInfo`], owner request 2026-12-16) plus, in Image mode, one
     /// node PER LAYER for its rescale; the layers' LAZY FITS (the draw
     /// gate of the size model — a layer drawn on while smaller/larger than
-    /// the canvas crop/pads top-left first) record here in the LAYER's
-    /// tree.
+    /// the canvas re-anchors its buffer onto the canvas rect first,
+    /// visually neutral) record here in the LAYER's tree.
     Resize,
     /// A crop-to-selection commit (owner request 2026-11-20): one node PER
     /// LAYER (the same per-layer shape as a Canvas-mode resize — every
@@ -170,7 +170,7 @@ impl ResizeFilter {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResizeMode {
     /// The canvas size itself changes; the layers keep their own sizes
-    /// (the composite clips/pads at (0,0), and a mismatched layer fits
+    /// (each sits at its plane position, and a mismatched layer fits
     /// lazily when it is next drawn on — owner request 2026-12-16).
     Canvas,
     /// Rescale every layer's content to the new size with a resampling
@@ -184,6 +184,78 @@ impl ResizeMode {
         match self {
             ResizeMode::Canvas => "canvas",
             ResizeMode::Image => "image",
+        }
+    }
+}
+
+/// The Paint.NET-style 3×3 anchor of a Canvas-mode resize (owner request
+/// 2026-11-17; RESTORED 2026-12-16 by owner request — "сетка 3×3-якорей
+/// очень даже нужна при resize, это базовый функционал любого уважающего
+/// себя paint" — after the size model's same-day rework had dropped it).
+/// It decides where the canvas rect sits over the layers' content plane:
+/// the content's point AT the anchor keeps its canvas position, the rest
+/// of the canvas grows/shrinks around it. The layers' PIXELS never move —
+/// the anchor rides the canvas's own state (its tree nodes' `pos`), so a
+/// canvas-node jump restores the placement without touching any layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResizeAnchor {
+    TopLeft,
+    TopCenter,
+    TopRight,
+    MiddleLeft,
+    Center,
+    MiddleRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+impl ResizeAnchor {
+    /// Full label for the action log and the dialog's cell hover texts.
+    pub fn label(self) -> &'static str {
+        match self {
+            ResizeAnchor::TopLeft => "top-left",
+            ResizeAnchor::TopCenter => "top-center",
+            ResizeAnchor::TopRight => "top-right",
+            ResizeAnchor::MiddleLeft => "middle-left",
+            ResizeAnchor::Center => "center",
+            ResizeAnchor::MiddleRight => "middle-right",
+            ResizeAnchor::BottomLeft => "bottom-left",
+            ResizeAnchor::BottomCenter => "bottom-center",
+            ResizeAnchor::BottomRight => "bottom-right",
+        }
+    }
+
+    /// Two-letter code of the tree-node row summary ("canvas
+    /// 800×600→1000×800 (TL)").
+    pub fn code(self) -> &'static str {
+        match self {
+            ResizeAnchor::TopLeft => "TL",
+            ResizeAnchor::TopCenter => "TC",
+            ResizeAnchor::TopRight => "TR",
+            ResizeAnchor::MiddleLeft => "ML",
+            ResizeAnchor::Center => "C",
+            ResizeAnchor::MiddleRight => "MR",
+            ResizeAnchor::BottomLeft => "BL",
+            ResizeAnchor::BottomCenter => "BC",
+            ResizeAnchor::BottomRight => "BR",
+        }
+    }
+
+    /// The anchor's per-axis fraction as (0, 1, 2): edge / middle / edge.
+    /// The placement math multiplies the size delta by `axis / 2` — 1 (the
+    /// middle) halves it with integer truncation toward zero.
+    pub fn axes(self) -> (u32, u32) {
+        match self {
+            ResizeAnchor::TopLeft => (0, 0),
+            ResizeAnchor::TopCenter => (1, 0),
+            ResizeAnchor::TopRight => (2, 0),
+            ResizeAnchor::MiddleLeft => (0, 1),
+            ResizeAnchor::Center => (1, 1),
+            ResizeAnchor::MiddleRight => (2, 1),
+            ResizeAnchor::BottomLeft => (0, 2),
+            ResizeAnchor::BottomCenter => (1, 2),
+            ResizeAnchor::BottomRight => (2, 2),
         }
     }
 }
@@ -205,23 +277,34 @@ pub struct ResizeInfo {
     pub from_h: u32,
     pub to_w: u32,
     pub to_h: u32,
-    /// Image mode only. A Canvas-mode resize carries no parameter anymore:
-    /// it changes only the canvas size, and the layers' pixels keep their
-    /// (0,0)-anchored positions — there is no anchor to choose (the
-    /// former 3×3 grid died with the 2026-12-16 size model), and the lazy
-    /// fit's neutral top-left geometry lives in the module docs.
+    /// The Canvas-mode anchor choice (the 2026-12-16 restoration — owner
+    /// request in chat). `None` on Image-mode nodes (an Image resize has
+    /// no anchor — the whole picture scales), on the lazy-fit nodes and on
+    /// the crop's canvas node (the crop's geometry lives in the crop
+    /// nodes).
+    pub anchor: Option<ResizeAnchor>,
+    /// Image mode only. A Canvas-mode resize carries no filter: the
+    /// layers' pixels are never resampled — the canvas rect repositions
+    /// over the content plane and a mismatched layer fits lazily when
+    /// drawn on.
     pub filter: Option<ResizeFilter>,
 }
 
 impl ResizeInfo {
-    /// Compact one-line summary for the tree row ("canvas 800×600→1000×800",
-    /// "image 800×600→1000×800 (bicubic)"); the filter's label is the only
-    /// detail an Image-mode node carries.
+    /// Compact one-line summary for the tree row ("canvas 800×600→1000×800 (C)",
+    /// "image 800×600→1000×800 (bicubic)"). The anchor code is the
+    /// Canvas-mode detail, the filter's label the Image-mode one.
     pub fn summary(&self) -> String {
-        let suffix = self
-            .filter
-            .map(|filter| format!(" ({})", filter.label()))
-            .unwrap_or_default();
+        let detail = match (self.anchor, self.filter) {
+            (Some(anchor), _) => anchor.code().to_string(),
+            (None, Some(filter)) => filter.label().to_string(),
+            (None, None) => String::new(),
+        };
+        let suffix = if detail.is_empty() {
+            String::new()
+        } else {
+            format!(" ({detail})")
+        };
         format!(
             "{} {}×{}→{}×{}{suffix}",
             self.mode.label(),
@@ -281,12 +364,22 @@ pub struct TreeNode {
     /// PNGs keep the layer's size AT COMMIT TIME — a resize commits its own
     /// node, and restoring an older node restores that node's NATIVE size
     /// (the layer just becomes smaller/larger than the canvas and the
-    /// composite clips it at (0,0) — the canvas size is the size
-    /// pseudo-layer's own state, owner request 2026-12-16). The CANVAS
-    /// tree's nodes carry a 1×1 placeholder here instead — the canvas has
-    /// no pixels; its state rides in [`TreeNode::resize`] and
+    /// composite clips/pads it at the layer's plane position — the canvas
+    /// size is the size pseudo-layer's own state, owner request
+    /// 2026-12-16). The CANVAS tree's nodes carry a 1×1 placeholder here
+    /// instead — the canvas has no pixels; its state rides in
+    /// [`TreeNode::resize`], [`TreeNode::pos`] and
     /// [`crate::layers::CanvasState`].
     pub snapshot: Vec<u8>,
+    /// The plane position the buffer's (0,0) occupied at commit time, in
+    /// the document's content plane (2026-12-16, the anchor restoration).
+    /// For a LAYER tree it is the layer's placement: a lazy fit moves the
+    /// buffer onto the canvas rect (its top-left corner), everything else
+    /// keeps the position it had. For the CANVAS's own tree it is the
+    /// canvas rect's plane top-left — the ANCHOR's resolved state, so a
+    /// node click restores size AND placement while recalculating no
+    /// layer. (0,0) everywhere before the first anchored resize.
+    pub pos: (i64, i64),
     /// The Resize-dialog choices, `Some` ONLY on [`ActionKind::Resize`]
     /// nodes (owner request 2026-11-17). Everything else carries `None`.
     pub resize: Option<ResizeInfo>,
@@ -351,6 +444,7 @@ impl LayerTree {
                 kind: ActionKind::Start,
                 color: Color32::WHITE,
                 color2: None,
+                pos: (0, 0),
                 resize: None,
                 crop: None,
                 snapshot: root_snapshot,
@@ -433,6 +527,7 @@ impl LayerTree {
         color: Color32,
         color2: Option<Color32>,
         snapshot: Vec<u8>,
+        pos: (i64, i64),
     ) {
         let parent = self.head;
         self.nodes.push(TreeNode {
@@ -441,6 +536,7 @@ impl LayerTree {
             kind,
             color,
             color2,
+            pos,
             resize: None,
             crop: None,
             snapshot,
@@ -457,7 +553,13 @@ impl LayerTree {
     /// [`ActionKind::Resize`] carrying the full [`ResizeInfo`]. No gesture
     /// color exists — the node stays colorless (the row paints no swatch,
     /// like the Start root). Appends at the head like every action.
-    pub fn record_resize(&mut self, id: NodeId, info: ResizeInfo, snapshot: Vec<u8>) {
+    pub fn record_resize(
+        &mut self,
+        id: NodeId,
+        info: ResizeInfo,
+        snapshot: Vec<u8>,
+        pos: (i64, i64),
+    ) {
         let parent = self.head;
         self.nodes.push(TreeNode {
             id,
@@ -465,6 +567,7 @@ impl LayerTree {
             kind: ActionKind::Resize,
             color: Color32::WHITE,
             color2: None,
+            pos,
             resize: Some(info),
             crop: None,
             snapshot,
@@ -481,7 +584,7 @@ impl LayerTree {
     /// [`ActionKind::Crop`] carrying the [`CropInfo`] of the canvas-space
     /// rect every layer cropped to. No gesture color exists — the node
     /// stays colorless like the resize row. Appends at the head.
-    pub fn record_crop(&mut self, id: NodeId, info: CropInfo, snapshot: Vec<u8>) {
+    pub fn record_crop(&mut self, id: NodeId, info: CropInfo, snapshot: Vec<u8>, pos: (i64, i64)) {
         let parent = self.head;
         self.nodes.push(TreeNode {
             id,
@@ -489,6 +592,7 @@ impl LayerTree {
             kind: ActionKind::Crop,
             color: Color32::WHITE,
             color2: None,
+            pos,
             resize: None,
             crop: Some(info),
             snapshot,

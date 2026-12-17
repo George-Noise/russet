@@ -110,7 +110,13 @@ fn the_painted_label_reads_the_model_and_follows_a_resize() {
 
     // After a resize the row states the NEW size (the canvas decoupled
     // from the bottom row's stale reading — the label reads the model).
-    app.apply_resize(ResizeMode::Canvas, 1000, 800, ResizeFilter::Bicubic);
+    app.apply_resize(
+        ResizeMode::Canvas,
+        1000,
+        800,
+        crate::history_tree::ResizeAnchor::Center,
+        ResizeFilter::Bicubic,
+    );
     output = layers_pass_output(&ctx, vec![], &mut app);
     found = text_rects(&output, "Canvas size: 1000 × 800");
     assert!(

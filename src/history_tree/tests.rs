@@ -18,6 +18,7 @@ fn stroke(tree: &mut LayerTree, next_id: NodeId) -> NodeId {
         Color32::BLACK,
         None,
         Vec::new(),
+        (0, 0),
     );
     next_id
 }
@@ -49,9 +50,10 @@ fn a_resize_node_carries_the_dialog_choices_and_resets_the_redo_hint() {
         from_h: 600,
         to_w: 400,
         to_h: 300,
+        anchor: None,
         filter: Some(ResizeFilter::Lanczos3),
     };
-    tree.record_resize(3, info, Vec::new());
+    tree.record_resize(3, info, Vec::new(), (0, 0));
 
     let node = tree.node(3).expect("recorded");
     assert_eq!(node.kind, ActionKind::Resize);
@@ -291,6 +293,7 @@ fn single_color_nodes_carry_one_color_and_two_color_ones_both() {
         Color32::from_rgb(0x12, 0x34, 0x56),
         None,
         Vec::new(),
+        (0, 0),
     );
     let node = tree.node(2).expect("recorded node");
     assert_eq!(node.color, Color32::from_rgb(0x12, 0x34, 0x56));
@@ -311,6 +314,7 @@ fn single_color_nodes_carry_one_color_and_two_color_ones_both() {
         Color32::from_rgb(0xaa, 0x00, 0x00),
         Some(Color32::from_rgb(0x00, 0x00, 0xbb)),
         Vec::new(),
+        (0, 0),
     );
     let node = tree.node(3).expect("recorded node");
     assert_eq!(node.color, Color32::from_rgb(0xaa, 0x00, 0x00));

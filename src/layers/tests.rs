@@ -5,6 +5,7 @@ use tiny_skia::Color;
 
 // The snapshot-codec, composite and resize assertions live in their own
 // topic files (the ~300-line test guard).
+mod anchor;
 mod composite;
 mod resize;
 mod snapshot;
