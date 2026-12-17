@@ -1,11 +1,13 @@
 //! Shared helpers of the Layers-window test topics: the headless pass
 //! runner (the exact frame-flow call), the pointer-event maker, the
-//! painted-text collector and the stack reader. `use super::super::*` —
-//! the layers_window namespace (App, the request struct, the private
-//! helpers); the tests are descendants and touch private items directly.
+//! painted-text collector, the stack reader and the painted-fill
+//! collector (the row-highlight checks count RECT shapes by fill color).
+//! `use super::super::*` — the layers_window namespace (App, the request
+//! struct, the private helpers); the tests are descendants and touch
+//! private items directly.
 use super::super::*;
 
-use eframe::egui::{self, PointerButton, Pos2};
+use eframe::egui::{self, Color32, PointerButton, Pos2};
 
 /// One headless pass that shows the Layers window exactly as the frame
 /// flow does (a fresh headless App has `layers_window_open` = true).
@@ -61,6 +63,32 @@ fn collect_shape(shape: &egui::Shape, out: &mut Vec<String>) {
         egui::Shape::Vec(nested) => {
             for shape in nested {
                 collect_shape(shape, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every painted RECT shape whose fill equals `color`, flattened out of
+/// the pass shapes (recursing into nests) — the row-highlight checks
+/// count fills and match the rects against the row strips.
+pub(super) fn count_rect_fills(
+    shapes: &[egui::epaint::ClippedShape],
+    color: Color32,
+) -> Vec<egui::Rect> {
+    let mut rects = Vec::new();
+    for clipped in shapes {
+        collect_shape_fill(&clipped.shape, color, &mut rects);
+    }
+    rects
+}
+
+fn collect_shape_fill(shape: &egui::Shape, color: Color32, out: &mut Vec<egui::Rect>) {
+    match shape {
+        egui::Shape::Rect(rect) if rect.fill == color => out.push(rect.rect),
+        egui::Shape::Vec(nested) => {
+            for shape in nested {
+                collect_shape_fill(shape, color, out);
             }
         }
         _ => {}

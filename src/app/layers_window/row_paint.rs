@@ -4,7 +4,9 @@
 //! 2026-12-16 — a pinned, text-only, unmovable row that opens the same
 //! "Resize Canvas" dialog as the Canvas menu; selectable since owner
 //! request 2026-12-17 — a single LMB click highlights the row like a
-//! layer and hands the history machinery to the canvas) and the drag's
+//! layer and hands the history machinery to the canvas, while the
+//! paint-active layer's row reads the SECONDARY still-drawable fill so
+//! the "can still draw on it" state stays visible) and the drag's
 //! paint-only insertion indicator (the hovered row's top edge plus the
 //! dragged row's bottom edge — the clamp pair, owner request 2026-12-14).
 //! Pure code motion out of the parent (the file-guard split).
@@ -70,6 +72,28 @@ pub(super) fn canvas_row_label(width: u32, height: u32) -> String {
     format!("Canvas size: {width} × {height}")
 }
 
+/// The STILL-DRAWABLE fill of the paint-active layer's row while the
+/// canvas-size pseudo-row holds the Layers window's selection (owner
+/// request 2026-12-17: "сделаем его явно видимым что он всё ещё доступен
+/// для рисования, но нужно сделать это другим цветом, каким нибудь
+/// второстепенным цветом") — the selection fill at HALF its alpha: the
+/// same hue family (a secondary weight of the theme's own selection
+/// color, no hand-picked constant to carry through theme changes),
+/// clearly DIFFERENT from the primary fill the pseudo-row paints, and
+/// still clearly visible in BOTH themes — egui's selection fills are
+/// opaque, so the halved one reads as a tinted strip against the plain
+/// window fill (dark: the teal over the gray window; light: the light
+/// blue over the near-white one) and stays distinct from the dragged
+/// row's pressed gray too. Pure — testable without a UI.
+pub(super) fn drawable_row_fill(selection: Color32) -> Color32 {
+    Color32::from_rgba_unmultiplied(
+        selection.r(),
+        selection.g(),
+        selection.b(),
+        selection.a() / 2,
+    )
+}
+
 /// Stable response id of the canvas-size pseudo-row's strip: the row's
 /// interaction response is a TWIN ([`egui::Ui::interact`]) over the strip's
 /// allocated rect so the id stays deterministic across frames — the tests
@@ -129,12 +153,19 @@ impl App {
                 );
                 rects.push(rect);
 
-                // The row background: the selection fill for the active
-                // layer, the pressed fill for the row being dragged (it
-                // may not be active), the plain window fill elsewhere —
-                // the same color the thumbnail's corner cutters blend into
-                // (see [`App::layer_thumbnail`]).
-                let row_fill = if is_active {
+                // The row background: the SELECTION fill for the active
+                // layer — or the SECONDARY still-drawable fill while the
+                // canvas-size pseudo-row holds the selection (owner request
+                // 2026-12-17: the paint-active layer keeps writing, and its
+                // row makes that state visible in a dimmed selection tint
+                // instead of losing the highlight entirely) — the pressed
+                // fill for the row being dragged (it may not be active),
+                // the plain window fill elsewhere — the same color the
+                // thumbnail's corner cutters blend into (see
+                // [`App::layer_thumbnail`]).
+                let row_fill = if is_active && self.canvas_row_selected {
+                    drawable_row_fill(ui.style().visuals.selection.bg_fill)
+                } else if is_active {
                     ui.style().visuals.selection.bg_fill
                 } else if self
                     .layer_drag
@@ -146,8 +177,7 @@ impl App {
                     ui.style().visuals.window_fill
                 };
                 if is_active {
-                    ui.painter()
-                        .rect_filled(rect, 3.0, ui.style().visuals.selection.bg_fill);
+                    ui.painter().rect_filled(rect, 3.0, row_fill);
                 } else if self
                     .layer_drag
                     .as_ref()
@@ -333,11 +363,14 @@ impl App {
     /// and it can never become the ACTIVE layer, so F2 §3.9 cannot reach
     /// it either). Since owner request 2026-12-17 a single left-click
     /// SELECTS the row (the selection is exclusive: the fill covers the
-    /// strip and the active layer's row loses its fill while the row
-    /// holds the selection — [`App::canvas_row_selected`]; the paint-active
-    /// layer itself stays untouched, and any layer-row click hands the
-    /// selection back). While selected the row reads "like a layer" the
-    /// same fill the active layer's row paints. A double-click opens the
+    /// strip and the active layer's row loses the PRIMARY fill while the
+    /// row holds the selection — [`App::canvas_row_selected`]; the
+    /// paint-active layer itself stays untouched, and any layer-row click
+    /// hands the selection back). While selected the row reads "like a
+    /// layer" the same primary fill, and the still-drawable active
+    /// layer's row reads the SECONDARY [`drawable_row_fill`] tint instead
+    /// — owner request 2026-12-17 keeps the "can still draw here" state
+    /// visible. A double-click opens the
     /// SAME Resize Canvas dialog the Canvas menu opens (§3.8,
     /// [`App::open_resize_dialog`]) — and selects the row too, exactly
     /// like a layer row's double-click selects first; the context menu's

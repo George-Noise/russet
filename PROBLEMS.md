@@ -1,3 +1,20 @@
+### 2026-12-17 — re-running the gate lanes back-to-back after verify.sh cost a 300 s timeout for nothing
+
+- What happened: after `verify.sh` finished ALL GATES GREEN (41 s, both test lanes hot), the
+  agent re-ran `cargo test --profile gates` and then `cargo test --profile gates --features mcp`
+  in one shell command just to READ the exact pass counts for the PROGRESS.md entry (the
+  tail of verify.sh's output had scrolled past the default lane's line). The first lane
+  flipped the feature fingerprints, so the mcp lane went into a recompile, and the whole
+  command was killed at the 300 s tool timeout with nothing to show.
+- Expected vs actual: expected — counts for free (the lanes were just run); actual — a
+  5-minute black hole and a killed process, then the counts recovered from arithmetic
+  instead (the filtered run's "63 passed; 497 filtered" + the mcp tail = 559/572, which the
+  delta +2 against the previous round's 557/570 confirmed).
+- Cost: ~5 minutes of wall time, one wasted kill; nothing else material (no state corrupted).
+- What could improve: verify.sh could print a final `counts: default N / mcp M` summary line
+  at the very end of its output (after all lanes), so the tail always carries the numbers the
+  PROGRESS entry needs — no lane re-runs, no arithmetic. One-off for now; no fix applied.
+
 ### 2026-12-17 — the xdotool GUI pass: two blind clicks on the dialog's OK missed
 
 - Expected vs actual: the Resize Canvas dialog pass (the pseudo-row round) typed 1000×800 fine, but

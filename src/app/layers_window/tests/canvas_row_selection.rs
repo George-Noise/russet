@@ -8,7 +8,9 @@
 //! The click semantics themselves live in [`super::canvas_row_menu`].
 
 use super::super::*;
-use super::common::{button, canvas_row_rect, collect_texts, layers_pass, layers_pass_output};
+use super::common::{
+    button, canvas_row_rect, collect_texts, count_rect_fills, layers_pass, layers_pass_output,
+};
 use crate::history_tree::{ResizeAnchor, ResizeFilter, ResizeMode};
 
 use eframe::egui::{self, Color32, PointerButton};
@@ -99,33 +101,11 @@ fn the_selection_fill_follows_the_canvas_row_like_a_layer_row() {
 }
 
 /// Flattens every painted RECT shape whose fill equals `color` out of the
-/// pass shapes, as (count, rects).
+/// pass shapes, as (count, rects) — a thin wrapper over the shared
+/// [`count_rect_fills`] (the local checks keep the (count, where_) pair).
 fn count_selection_fills(output: &egui::FullOutput, color: Color32) -> (usize, Vec<egui::Rect>) {
-    let mut rects = Vec::new();
-    collect_rect_fills(&output.shapes, color, &mut rects);
+    let rects = count_rect_fills(&output.shapes, color);
     (rects.len(), rects)
-}
-
-fn collect_rect_fills(
-    shapes: &[egui::epaint::ClippedShape],
-    color: Color32,
-    out: &mut Vec<egui::Rect>,
-) {
-    for clipped in shapes {
-        collect_shape_fill(&clipped.shape, color, out);
-    }
-}
-
-fn collect_shape_fill(shape: &egui::Shape, color: Color32, out: &mut Vec<egui::Rect>) {
-    match shape {
-        egui::Shape::Rect(rect) if rect.fill == color => out.push(rect.rect),
-        egui::Shape::Vec(nested) => {
-            for shape in nested {
-                collect_shape_fill(shape, color, out);
-            }
-        }
-        _ => {}
-    }
 }
 
 #[test]

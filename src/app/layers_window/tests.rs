@@ -9,11 +9,14 @@
 //! autoscroll, [`row_interactions`] the click/double-click/context-menu
 //! row semantics, [`toolbar`] the bottom-toolbar requests, [`resize`] the
 //! window's height resize, [`canvas_row`] the canvas-size pseudo-row's
-//! geometry + label, [`canvas_row_menu`] its interaction semantics and
+//! geometry + label, [`canvas_row_menu`] its interaction semantics,
 //! [`canvas_row_selection`] the click-selection's follow-through (the
-//! highlight fill, the main tree window's subject, the undo/redo target).
+//! main tree window's subject, the undo/redo target) and
+//! [`canvas_row_drawable_fill`] the selection's SECONDARY highlight (the
+//! still-drawable active row's dimmed fill).
 
 mod canvas_row;
+mod canvas_row_drawable_fill;
 mod canvas_row_menu;
 mod canvas_row_selection;
 mod common;

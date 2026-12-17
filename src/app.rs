@@ -312,6 +312,10 @@ pub struct App {
     /// untouched (the row can never become one — a drawing gesture keeps
     /// writing the layer that was active before the click), and any
     /// layer-row click ([`App::switch_active_layer`]) clears the flag.
+    /// While the flag holds, the active layer's row paints the SECONDARY
+    /// still-drawable fill ([`layers_window::row_paint::drawable_row_fill`]
+    /// — the selection fill at half alpha, owner request 2026-12-17) so
+    /// the "still drawable" state stays visible.
     canvas_row_selected: bool,
     /// In-flight left-button drag of a Layers-window row ([`layers_window`],
     /// owner request 2026-12-11): the dragged layer's CURRENT stack index

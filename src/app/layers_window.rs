@@ -43,8 +43,11 @@
 //! canvas's personal, resize-only History Tree window
 //! ([`super::tree_window`]). Since owner request 2026-12-17 the row is
 //! also SELECTABLE: a single left-click highlights it like a layer row
-//! (the selection is exclusive — the active layer's row loses its fill
-//! while the pseudo-row holds it), the MAIN History Tree window turns to
+//! (the selection is exclusive — the active layer's row loses the
+//! PRIMARY fill while the pseudo-row holds it and reads the SECONDARY
+//! still-drawable tint instead, owner request 2026-12-17: the layer
+//! keeps being drawable and the row says so), the MAIN History Tree
+//! window turns to
 //! the canvas's resize-only tree, and undo/redo (hotkeys, Edit menu,
 //! Mouse4/Mouse5) step the CANVAS tree; the paint-active layer and the
 //! toolbar stay untouched. A plain floating window that since
@@ -387,13 +390,17 @@ impl App {
                                 index,
                                 name,
                                 *visible,
-                                // The selection highlight: the ACTIVE layer
-                                // holds it — unless the canvas-size
-                                // pseudo-row does (owner request 2026-12-17:
-                                // the selection is exclusive; the paint-active
-                                // layer stays the same, its row just loses
-                                // the fill while the pseudo-row holds it).
-                                index == active && !self.canvas_row_selected,
+                                // The ACTIVENESS is honest here: the ACTIVE
+                                // layer holds it, always. The FILL decides
+                                // inside [`Self::layer_row`] — the primary
+                                // selection fill normally, the SECONDARY
+                                // still-drawable fill while the canvas-size
+                                // pseudo-row holds the selection (owner
+                                // request 2026-12-17: the paint-active layer
+                                // stays the same and its row keeps painting
+                                // a highlight so "can still draw here" is
+                                // visible at a glance).
+                                index == active,
                                 count,
                                 row_w,
                                 &mut request,

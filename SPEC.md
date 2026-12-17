@@ -559,12 +559,19 @@ and the canvas's own resize-only tree; `history_tree.rs` the DAG); the prototype
   reach it because it is never the active layer — while the row holds the selection F2
   is a silent no-op). **Since owner request 2026-12-17 a single left-click SELECTS the
   row — it highlights like a layer row (the same selection fill; the selection is
-  EXCLUSIVE: the active layer's row loses its fill while the row holds the selection,
-  and any layer-row click hands the selection back), the MAIN History Tree window
+  EXCLUSIVE: the active layer's row loses the PRIMARY fill while the row holds the
+  selection, and any layer-row click hands the selection back), the MAIN History Tree window
   turns to the canvas's resize-only tree, and undo/redo step the CANVAS tree (the
   bullets above). The PAINT-ACTIVE layer is deliberately untouched: the row can never
   become one, so a drawing gesture keeps writing the layer that was active before the
-  click, the toolbar keeps acting on it, and the MCP tools never see the selection.**
+  click, the toolbar keeps acting on it, and the MCP tools never see the selection.
+  Same-day follow-up (owner request: the still-drawable state must stay visible): the
+  paint-active layer's row does NOT go plain while the pseudo-row holds the selection —
+  it reads a SECONDARY still-drawable fill, the theme's selection fill at HALF its
+  alpha (`row_paint::drawable_row_fill`): a different color, secondary to the primary
+  one, visible in both themes (the selection fills are opaque, so the halved one reads
+  as a tinted strip against the plain window fill); the pseudo-row keeps the primary
+  fill, so the two highlights never read as the same state.**
   A double-click and the context menu's
   "Resize Canvas…" item open the SAME "Resize Canvas" dialog the Canvas menu
   opens (§3.8 — the same prefill, the same defaults), and the menu's second item,
