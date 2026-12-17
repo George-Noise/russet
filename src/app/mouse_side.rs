@@ -276,12 +276,16 @@ impl App {
             PressOutcome::Inert => {}
             PressOutcome::Ask => self.mouse_side.open_dialog(),
             PressOutcome::Undo => {
-                if self.layers.can_undo() {
+                // The gate follows the Layers window's selection (owner
+                // request 2026-12-17): the canvas tree's stack while the
+                // canvas-size pseudo-row holds it, the active layer's
+                // otherwise.
+                if self.can_undo_now() {
                     self.undo();
                 }
             }
             PressOutcome::Redo => {
-                if self.layers.can_redo() {
+                if self.can_redo_now() {
                     self.redo();
                 }
             }

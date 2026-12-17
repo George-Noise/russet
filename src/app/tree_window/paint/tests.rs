@@ -198,6 +198,7 @@ fn paint_tree_graph(ctx: &egui::Context, app: &App) {
                 &metrics,
                 None,
                 Id::unique("tree_icon_snap_graph"),
+                false,
             );
         });
 }

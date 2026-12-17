@@ -317,3 +317,61 @@ fn a_crop_resizes_the_canvas_and_records_its_own_node() {
     );
     assert_eq!(stack.layer_nodes(0).map(|nodes| nodes.len()), Some(2));
 }
+
+#[test]
+fn canvas_undo_redo_steps_the_resize_only_tree_without_touching_layers() {
+    // The canvas-row undo/redo (owner request 2026-12-17): one node back
+    // and forward on the CANVAS tree only — the size AND the placement
+    // follow the head, no layer's buffer or tree ever moves.
+    let mut stack = LayerStack::new(64, 48);
+    stack.add_layer(64, 48);
+
+    assert!(
+        !stack.canvas_can_undo(),
+        "the Start root has nothing to undo"
+    );
+    assert!(!stack.canvas_can_redo(), "nothing to redo either");
+
+    stack.record_canvas_resize((100, 80), (-18, -16), ResizeMode::Canvas, None, None);
+    stack.record_canvas_resize((200, 160), (-68, -56), ResizeMode::Canvas, None, None);
+    assert_eq!(stack.canvas_size(), (200, 160));
+    assert!(stack.canvas_can_undo());
+
+    assert!(stack.canvas_undo());
+    assert_eq!(stack.canvas_size(), (100, 80), "the size follows the head");
+    assert_eq!(
+        stack.canvas_origin(),
+        (-18, -16),
+        "the placement follows the head too"
+    );
+    assert!(stack.canvas_can_undo(), "one more resize below");
+    assert!(stack.canvas_can_redo());
+
+    assert!(stack.canvas_undo());
+    assert_eq!(stack.canvas_size(), (64, 48), "back at the Start root");
+    assert_eq!(stack.canvas_origin(), (0, 0));
+    assert!(!stack.canvas_can_undo(), "the Start root again");
+    assert!(stack.canvas_can_redo());
+
+    assert!(stack.canvas_redo());
+    assert_eq!(stack.canvas_size(), (100, 80), "the last-left-branch redo");
+    assert_eq!(stack.canvas_origin(), (-18, -16));
+
+    // The layers were NEVER recalculated: both buffers keep their native
+    // size and both trees keep their Start root only.
+    for index in 0..stack.count() {
+        assert_eq!(
+            stack
+                .layer(index)
+                .map(|l| (l.pixmap().width(), l.pixmap().height())),
+            Some((64, 48)),
+            "layer {index} keeps its native buffer"
+        );
+        assert_eq!(stack.layer_nodes(index).map(|nodes| nodes.len()), Some(1));
+    }
+    assert_eq!(
+        stack.canvas_layout().rows.len(),
+        3,
+        "the canvas tree: Start + two resizes"
+    );
+}

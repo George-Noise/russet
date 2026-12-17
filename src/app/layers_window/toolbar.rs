@@ -107,6 +107,13 @@ impl App {
         if let Some(index) = request.select {
             self.switch_active_layer(index);
         }
+        if request.select_canvas {
+            // The canvas-size pseudo-row's single LMB click (owner
+            // request 2026-12-17): the row becomes the selection — the
+            // highlight, the MAIN History Tree window's subject and the
+            // undo/redo target all follow it; the active layer stays.
+            self.select_canvas_row();
+        }
         if let Some(index) = request.toggle {
             self.toggle_layer_visibility(index);
         }

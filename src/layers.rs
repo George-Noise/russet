@@ -530,6 +530,33 @@ impl LayerStack {
         self.canvas.tree.can_remove_last()
     }
 
+    /// Can the canvas tree step one node back (the head has a parent)?
+    /// The canvas-row undo gate (read while the size pseudo-row is the
+    /// Layers window's selection — owner request 2026-12-17).
+    pub fn canvas_can_undo(&self) -> bool {
+        self.canvas.tree.can_undo()
+    }
+
+    /// Can the canvas tree step one node forward (the head has children;
+    /// the "last left branch" rule picks which)? The canvas-row redo gate.
+    pub fn canvas_can_redo(&self) -> bool {
+        self.canvas.tree.can_redo()
+    }
+
+    /// Undo on the CANVAS tree (owner request 2026-12-17): the head steps
+    /// to the parent, and the canvas size AND placement follow it — the
+    /// layers are never recalculated (the caller reads the new head's
+    /// state through [`LayerStack::canvas_size`] / [`LayerStack::canvas_origin`]).
+    pub fn canvas_undo(&mut self) -> bool {
+        self.canvas.tree.undo()
+    }
+
+    /// Redo on the CANVAS tree (the "last left branch" rule). The caller
+    /// follows the head like an undo.
+    pub fn canvas_redo(&mut self) -> bool {
+        self.canvas.tree.redo()
+    }
+
     /// Debug removal of the canvas tree's head node (refused at Start).
     /// The caller follows the canvas size to the new head.
     pub fn canvas_remove_last(&mut self) -> Option<Removal> {

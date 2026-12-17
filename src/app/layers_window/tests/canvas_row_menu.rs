@@ -2,8 +2,13 @@
 //! 2026-12-16): the double-click and the context menu's "Resize Canvas…"
 //! item both open the SAME "Resize Canvas" dialog the Canvas menu opens,
 //! and the menu's "History Tree" item spawns the canvas's personal tree
-//! window — no rename, no selection, no drag session ever rides the row.
-//! The geometry and the label live in [`super::canvas_row`].
+//! window — no rename, no drag session ever rides the row. Since owner
+//! request 2026-12-17 a single left-click SELECTS the row (it never
+//! changes the active layer, never drags; a layer click hands the
+//! selection back). The selection's DOWNSTREAM effects (the highlight
+//! fill, the main tree window's subject, the undo/redo target) live in
+//! [`super::canvas_row_selection`]; the geometry and the label in
+//! [`super::canvas_row`].
 
 use super::super::*;
 use super::common::{button, canvas_row_rect, collect_texts, layers_pass};
@@ -108,7 +113,7 @@ fn a_canvas_row_right_click_opens_a_resize_and_history_menu() {
 }
 
 #[test]
-fn a_canvas_row_click_selects_nothing_and_starts_no_drag() {
+fn a_canvas_row_click_selects_the_row_and_starts_no_drag() {
     let mut app = App::new_headless();
     app.add_layer(); // active = 1
     let ctx = egui::Context::default();
@@ -142,7 +147,9 @@ fn a_canvas_row_click_selects_nothing_and_starts_no_drag() {
         .count();
     assert_eq!(moved, 0, "no reorder ever rode the pseudo-row");
 
-    // A plain click does not select either (the row is not a layer).
+    // A plain click SELECTS the row (owner request 2026-12-17) — but it
+    // is not a layer: the paint-active layer stays untouched, so drawing
+    // keeps writing the layer that was active before the click.
     layers_pass(
         &ctx,
         vec![button(rect.center(), PointerButton::Primary, true)],
@@ -153,9 +160,38 @@ fn a_canvas_row_click_selects_nothing_and_starts_no_drag() {
         vec![button(rect.center(), PointerButton::Primary, false)],
         &mut app,
     );
+    assert!(
+        app.canvas_row_selected,
+        "the click selected the canvas-size pseudo-row"
+    );
     assert_eq!(
         app.layers.active_layer(),
         1,
         "the click never changed the active layer"
     );
+    assert!(
+        app.layer_rename.is_none(),
+        "the pseudo-row never opens a rename editor"
+    );
+
+    // A layer-row click hands the selection back (the selection is
+    // exclusive): the flag clears, the clicked layer becomes active —
+    // display row 1 is the BOTTOM layer (stack index 0), not the one that
+    // was active.
+    let row = app.layer_row_rects[1].center();
+    layers_pass(
+        &ctx,
+        vec![button(row, PointerButton::Primary, true)],
+        &mut app,
+    );
+    layers_pass(
+        &ctx,
+        vec![button(row, PointerButton::Primary, false)],
+        &mut app,
+    );
+    assert!(
+        !app.canvas_row_selected,
+        "the layer click took the selection back"
+    );
+    assert_eq!(app.layers.active_layer(), 0, "the layer click selected it");
 }

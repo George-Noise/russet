@@ -17,8 +17,12 @@
 //! menu spawns one, labeled "Canvas: <width> × <height>". A dot click
 //! there jumps the CANVAS SIZE to that node and recalculates NO layer
 //! (the pseudo-layer lives its own life; its mismatched layers fit
-//! lazily when drawn on). The layer-subject windows (the main one and
-//! its clones) are untouched.
+//! lazily when drawn on). Since owner request 2026-12-17 the subject
+//! also FOLLOWS the Layers window's selection: the canvas-size row is
+//! selectable (a single LMB click — [`App::select_canvas_row`]), and the
+//! MAIN window then shows the canvas's tree until a layer row is clicked
+//! (the main window's subject is the selection's passenger, like its
+//! graph always was).
 //!
 //! Behavior fixed by the owner's answers (2026-11-12, layered 2026-11-13):
 //! - Every window shows the GLOBAL active layer's graph (switched in the
@@ -396,12 +400,23 @@ impl App {
     /// window owns it, and every LAYER-subject History Tree window shows
     /// the new layer's graph from its end. Canvas-subject windows (owner
     /// request 2026-12-16) ignore the switch — the canvas's tree is its
-    /// own.
+    /// own — EXCEPT the MAIN window when the canvas-size row held the
+    /// selection: a layer click is an ordinary layer selection again, so
+    /// the subject flips back FIRST (owner request 2026-12-17) and the
+    /// reset below catches the main window like any layer-subject one.
+    /// Every switch also clears the pseudo-row's selection flag (a layer
+    /// click always selects a layer — [`App::canvas_row_selected`]).
     pub(super) fn switch_active_layer(&mut self, layer: usize) {
         if layer >= self.layers.count() {
             return;
         }
         self.layers.set_active_layer(layer);
+        self.canvas_row_selected = false;
+        if let Some(main) = self.tree_views.first_mut()
+            && main.subject != TreeSubject::ActiveLayer
+        {
+            main.subject = TreeSubject::ActiveLayer;
+        }
         let generation = self.layers.generation();
         for view in &mut self.tree_views {
             if view.subject != TreeSubject::ActiveLayer {
@@ -413,9 +428,47 @@ impl App {
         }
     }
 
+    /// The canvas-size pseudo-row's single LMB click (owner request
+    /// 2026-12-17): the row becomes the Layers window's selection
+    /// ([`App::canvas_row_selected`] — the highlight the row paints), the
+    /// PAINT-active layer stays untouched (the row can never become a
+    /// layer), and the MAIN History Tree window follows the selection:
+    /// its subject flips to the canvas's resize-only tree, read from its
+    /// end — the same "switch resets every window's scroll" rule a layer
+    /// switch follows. Clicking the already-selected row is a no-op (the
+    /// subject stays where it is, no scroll reset). The context menu's
+    /// "History Tree" item still spawns ADDITIONAL canvas-subject windows
+    /// ([`App::open_canvas_tree_window`]) as before; a CLOSED main window
+    /// is not auto-opened — the subject is set for when the user opens it
+    /// (View ▸ History Tree), the same way a layer click retargets a
+    /// closed window.
+    pub(super) fn select_canvas_row(&mut self) {
+        if self.canvas_row_selected {
+            return;
+        }
+        self.canvas_row_selected = true;
+        if let Some(main) = self.tree_views.first_mut()
+            && main.subject != TreeSubject::Canvas
+        {
+            main.subject = TreeSubject::Canvas;
+            main.anchor = Anchor::End;
+            main.pin = Some(Pin::End);
+            main.prev_offset = None;
+            main.seen_generation = self.layers.canvas_generation();
+        }
+    }
+
     /// New / Open dropped the document: follow the (now fresh) end again
     /// — every window, both subjects (the canvas's tree restarted too).
+    /// The MAIN window returns to the layer subject and the pseudo-row's
+    /// selection clears (owner request 2026-12-17): a fresh document has
+    /// no canvas history to show and the fresh stack's single layer is
+    /// the selection again.
     pub(super) fn reset_tree_views(&mut self) {
+        self.canvas_row_selected = false;
+        if let Some(main) = self.tree_views.first_mut() {
+            main.subject = TreeSubject::ActiveLayer;
+        }
         let generation = self.layers.generation();
         for view in &mut self.tree_views {
             view.anchor = Anchor::End;
@@ -560,7 +613,18 @@ fn tree_content(app: &mut App, ui: &mut egui::Ui, view: &mut TreeView, request: 
         // Top-down: following the end means following the bottom edge.
         .stick_to_bottom(direction == Direction::TopDown)
         .show(ui, |ui| {
-            let clicked = paint_graph(app, ui, &rows, direction, &metrics, pin, view.id);
+            let clicked = paint_graph(
+                app,
+                ui,
+                &rows,
+                direction,
+                &metrics,
+                pin,
+                view.id,
+                // The row lookups follow the SUBJECT (owner request
+                // 2026-12-17 fix): canvas rows read the canvas tree.
+                view.subject == TreeSubject::Canvas,
+            );
             if clicked.is_some() {
                 request.jump = clicked;
             }

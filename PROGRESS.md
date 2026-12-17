@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: the canvas-size pseudo-row is SELECTABLE — the click highlights it like a layer, the MAIN History Tree window follows to the canvas's resize-only tree and undo/redo step the canvas tree (owner request 2026-12-17) | done — full gate green (550 default / 563 mcp, +5 tests); the Xvfb visual-driver pass green + an xdotool pass: the click moved the highlight onto the pinned row (the layer row lost it), the main tree window turned to "Canvas: W × H", the 800×600→1000×800 resize landed rows "start" + "resize canvas 800×600→1000×800" with their own labels, Ctrl+Z returned 800×600 and Ctrl+Y the 1000×800 — no layer recalculated | `App::canvas_row_selected` + `LayerRequest::select_canvas` → `App::select_canvas_row` (the main window's subject flips, the scroll resets); the row paints the SAME selection fill, EXCLUSIVE; undo/redo gates `can_undo_now`/`can_redo_now` + the branch inside `undo`/`redo` (`layers::canvas_undo/redo` wrappers; `canvas_head_moved` — the shared jump/removal/undo follow-up); F2 a no-op on the row; New/Open reset. BUG FIX: canvas tree windows read their row nodes through the SUBJECT's tree (the "action" fallback never fires). V127 born, V124 amended. |
 | Feat: the 3×3 anchor grid returns to the Canvas-mode resize — the canvas rect repositions over the layers' plane, the layers' pixels never move (owner request 2026-12-16) | done — full gate green (545 default / 558 mcp, +8 tests); the Xvfb visual-driver pass green + an xdotool-driven dialog pass grabbed the grid, moved the content per the BottomRight anchor (+200,+200 with the +200,+200 growth) and eyeballed the fit node in the layer's tree | `history_tree.rs::ResizeAnchor` restored, `ResizeInfo.anchor` + `TreeNode.pos` (the commit-time plane placement) ride every node; `Layer::pos` + the composite read the moved rect; `reanchored_origin`/`scaled_origin` resolve the placement; the canvas ORIGIN derives from the canvas tree's head pos — a node click restores size AND placement, no layer recalculated; the lazy fit re-anchors onto the moved rect (size AND placement gate), visually neutral. Default anchor CENTER (agent decision). V126 born, V125's clause (a) amended. |
 | Refactor: the size model — the canvas lives its own life (owner request 2026-12-16, the §3.6 Sizes law repealed) | done — full gate green (537 default / 550 mcp, +6 tests); wasm check green; the Xvfb visual-driver pass green + a frame grab eyeballed the pinned row | `layers.rs::CanvasState` owns the size (a resize-only personal tree; the size derives from the head). Canvas-mode resize = the size + ONE canvas-tree node, layers untouched; Image mode adds the per-layer rescale nodes; the 3×3 anchor and the base-choice dialog are GONE. The pseudo-row sits AFTER the scroll; its "History Tree" item opens the canvas-subject window — a node click jumps the size and touches no layer. THE LAZY FIT: every write path first crop/pads a mismatched layer top-left (visually nothing changes — composite byte-equality test), ONE `resize` node in THAT LAYER's tree, the gesture's node on top. V125 born, V124 amended. |
 | Feat: the Layers window's canvas-size pseudo-row — the canvas becomes the list's pinned, text-only bottom row whose double-click and one-item RMB menu open the same Resize Canvas dialog (owner request 2026-12-16) | done — full gate green (532 default / 545 mcp, +8 tests); wasm check green; the Xvfb visual-driver pass green + a frame grab eyeballed the row | The canvas size decouples from the bottom layer's ROW in the Layers list: the list ends UNDER the bottom layer with one PINNED pseudo-row (36 pt = about 2/3 of the 56-pt layer row, `CANVAS_ROW_HEIGHT` — no thumbnail to house, never cramped) that carries NO eye and NO thumbnail, only the label "Canvas size: <width> × <height>" reading the LIVE canvas (`canvas_row_label`; it follows every resize). The text starts at the row's CONTENT column (`THUMB_LEFT_INSET` — the same x the previews start at, the eye/thumb offsets became shared EYE_* constants) and is CENTERED vertically. The row is inert toward the stack: its rect never joins `layer_row_rects` (the drag's row mapping cannot see it — unmovable, no insertion line lands inside it), a click never selects, it never becomes ACTIVE (so F2 rename cannot reach it), and no rename path exists. A double-click and its ONE-item context menu ("Resize Canvas…") both open the SAME dialog the Canvas menu opens (`LayerRequest::resize_canvas` → `open_resize_dialog`). The size MODEL untouched — the bottom layer still owns the canvas (SPEC §3.6 Sizes law); the pseudo-row is the list's display of it plus the resize entry point. SPEC §3.6 Layers bullet; V124 born |
@@ -69,7 +70,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 545 green (± `--features mcp` → 558; 1 ignored) — 2026-12-16, the anchor-restoration round. The Xvfb visual-driver pass + the xdotool dialog pass green.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 550 green (± `--features mcp` → 563; 1 ignored) — 2026-12-17, the pseudo-row-selection round. The Xvfb visual-driver pass + the xdotool selection/undo/redo pass green.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -78,10 +79,17 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted NINE times 2026-12-15..16;
-## the ninth moved the zoom-label-lift entry, the tool-log-hidden entry, the
-## favicon-minification entry, the WebGL-explainer entry, the png-compression entry
-## and the two split entries).
+## older entries live in PROGRESS-archive.md (compacted TEN times 2026-12-15..17;
+## the tenth moved the canvas-size-pseudo-row entry).
+
+### 2026-12-17 — `Feat:` the canvas-size pseudo-row is SELECTABLE — a single LMB click highlights it like a layer, hands the MAIN History Tree window to the canvas's resize-only tree and retargets undo/redo to the canvas tree (owner request in chat)
+
+- **What:** (1) the pinned row's single left-click SELECTS it (`App::canvas_row_selected`, `LayerRequest::select_canvas` → `App::select_canvas_row`): the SAME selection fill the active row paints, the selection EXCLUSIVE (the active layer's row loses the fill while the row holds it); the paint-ACTIVE layer deliberately untouched — drawing keeps writing it, the toolbar keeps acting on it, the MCP tools never see the selection; any layer-row click hands the selection back (`switch_active_layer` clears it — add/delete route through it too); F2 is a silent no-op while the row holds it. (2) The MAIN History Tree window's SUBJECT follows the selection (the main window's subject is dynamic now): the canvas's resize-only tree ("Canvas: W × H") while the row holds it, back to the active layer's graph on a layer click; clones keep their own subjects; a closed main window is retargeted, not auto-opened; New/Open reset the subject + the flag (`reset_tree_views`). (3) Undo/redo (Ctrl+Z/Y/Shift+Z, the Edit menu, Mouse4/Mouse5) follow the selection (`can_undo_now`/`can_redo_now` gates; the branch inside `undo`/`redo`): while the row holds it they step the CANVAS tree (`layers::canvas_undo/redo/can_*` wrappers) — the head moves one resize node, the size AND placement follow (`canvas_head_moved`, the shared follow-up of jump/removal/undo), NO layer's pixels or tree ever move. (4) BUG FIX found by the Xvfb pass: canvas-subject tree windows read their ROW nodes through the ACTIVE layer's tree — every row degraded to the "action" fallback (no "start", no resize summary, no node-aware hover); `paint_graph` now takes the subject and reads the canvas tree for canvas windows.
+- **Files:** src/layers.rs (+canvas undo/redo wrappers + the resize test), src/app.rs (field, the undo/redo branch + gates, canvas_head_moved), src/app/tree_window.rs (select_canvas_row, the switch/reset follow, the paint_graph call), src/app/tree_window/paint.rs (subject-aware node lookups, the +rows test), src/app/layers_window.rs + row_paint.rs + toolbar.rs (the request, the fill, the click, the highlight), src/app/input/hotkeys.rs (gates + F2), src/app/menu.rs, src/app/mouse_side.rs (gates), src/app/layers_window/tests/{canvas_row_menu (updated), canvas_row_selection NEW}, SPEC.md (§3.1/§3.6/§3.9), DEBTS-verification.md (V127 born, V124 amended), TIMING.md, PROGRESS.md (this entry + the snapshot + the stamp).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (rules + fmt + clippy default/mcp/fill-bench + cargo test 550 default / 563 mcp, +5 tests, 1 ignored); the SANDBOX.md Xvfb lane: ALL VISUAL-DRIVER SCENARIOS GREEN + an xdotool pass — the click moved the highlight onto the pinned row (the layer row lost it), the main tree window turned to "Canvas: 800 × 600", the double-click opened the dialog (the grid, Center), the 800×600→1000×800 resize landed "start" + "resize canvas 800×600→1000×800" rows in the main window, Ctrl+Z returned 800×600 (the head back at start, the row reachable) and Ctrl+Y the 1000×800 — no layer recalculated, nothing moved visually.
+- **Owner-checks:** V127 born (the selection's Windows click-through, with the agent's decisions enumerated); V124 amended in place (its "a LEFT-click does nothing (never selects)" clause is superseded).
+- **Commit title:** `Feat: the canvas-size pseudo-row is selectable — the click highlights it like a layer, the MAIN History Tree window follows to the canvas's resize-only tree and undo/redo step the canvas tree (no layer ever recalculated)`
 
 ### 2026-12-16 — `Feat:` the 3×3 anchor grid returns to the Canvas-mode resize — the canvas rect repositions over the layers' content plane, the layers' pixels never move (owner request in chat: the grid is basic resize functionality)
 
@@ -161,38 +169,3 @@
 - **Owner-checks:** V125 born (the rework's Windows click-through); V124 amended in place
   (the row's new position + the menu's second item). Nothing else moved.
 - **Commit title:** `Refactor: the canvas size lives its own life — a standalone size state with a resize-only personal history tree (node jumps recalculate no layer), the lazy visually-neutral per-draw fit, and the pseudo-row pinned after the scroll; the 3×3 anchor and the base-choice dialog die with the repealed law`
-
-### 2026-12-16 — `Feat:` the Layers window's canvas-size pseudo-row — a pinned, text-only bottom row whose double-click and one-item RMB menu open the same Resize Canvas dialog (owner request 2026-12-16)
-
-- **What:** the canvas size decouples from the bottom layer's ROW in the Layers list: the list ends
-  UNDER the bottom layer with ONE pinned pseudo-row (36 pt — about two thirds of the 56-pt layer row,
-  `CANVAS_ROW_HEIGHT`; no thumbnail to house, never cramped) carrying NO eye and NO thumbnail, only
-  the label "Canvas size: <width> × <height>" reading the LIVE canvas (`canvas_row_label`; follows
-  every resize). The text starts at the row's CONTENT column (`THUMB_LEFT_INSET` — the same x the
-  previews start at; the eye/thumb offsets became the shared EYE_* constants) and is CENTERED
-  vertically. The row is inert toward the stack: its rect never joins `layer_row_rects` (the drag's
-  row mapping cannot see it — unmovable, no insertion line lands inside it), a click never selects,
-  it never becomes the ACTIVE layer (F2 cannot reach it), and no rename path exists. A double-click
-  and its ONE-item context menu ("Resize Canvas…") both open the SAME dialog the Canvas menu opens
-  (`LayerRequest::resize_canvas` → `open_resize_dialog` — the same prefill, the same defaults). The
-  size MODEL is untouched — the bottom layer still owns the canvas size (SPEC §3.6 Sizes law).
-- **Files:** src/app/layers_window.rs (CANVAS_ROW_HEIGHT + EYE_*/THUMB_LEFT_INSET constants,
-  LayerRequest::resize_canvas, the row rendered after the layer rows, module doc),
-  src/app/layers_window/row_paint.rs (+`canvas_size_row` +`canvas_row_label`; `layer_row` rides the
-  shared constants), src/app/layers_window/toolbar.rs (apply_layer_request runs open_resize_dialog),
-  src/app/layers_window/tests.rs (+[`canvas_row`] +[`canvas_row_menu`] topics),
-  src/app/layers_window/tests/canvas_row.rs (NEW, the geometry + label: the measured ~1.5× height band
-  + no-cramp margins, the label text + the resize-follow, the thumb-column alignment + vertical
-  centering, the strip outside the drag mapping), src/app/layers_window/tests/canvas_row_menu.rs
-  (NEW, the interactions: the double-click opens the dialog without renaming/activating, the
-  resize-only RMB menu, the no-select/no-drag semantics), SPEC.md (§3.6 Layers bullet), TIMING.md,
-  PROGRESS.md (this entry + the snapshot row + the stamp), DEBTS-verification.md (V124 born).
-- **Dependencies:** none added, none changed.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 48 s hot (rules + fmt + clippy default/mcp/
-  fill-bench + cargo test 532 default / 545 mcp, +8 tests, 1 ignored); `cargo check --target
-  wasm32-unknown-unknown` green 40 s (the shared layers-window UI changed); the SANDBOX.md Xvfb lane:
-  ALL VISUAL-DRIVER SCENARIOS GREEN (mcp build), plus a plain frame grab eyeballed the row in the
-  live app — the text sits at the preview column, vertically centered, under the bottom layer.
-- **Owner-checks:** V124 (the Windows click-through) born in DEBTS-verification.md — nothing else
-  moved; the V-items below stay as-is, the agent's session-start ask covered V123/V122/V121/V120.
-- **Commit title:** `Feat: the Layers window's canvas-size pseudo-row — a pinned text-only bottom row (no thumbnail, no eye, no rename) whose double-click and one-item menu open the same Resize Canvas dialog`

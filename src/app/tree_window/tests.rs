@@ -187,3 +187,46 @@ fn the_canvas_debug_removal_follows_the_size_to_the_new_head() {
         "no layer buffer was resized by the removal"
     );
 }
+
+#[test]
+fn a_canvas_window_rows_read_their_own_kind_words() {
+    // Owner request 2026-12-17 fix: a canvas-subject window's row lookups
+    // read the CANVAS tree — the former lookup went through the ACTIVE
+    // layer's tree, missed every canvas id and degraded every row to the
+    // "action" fallback (no "start", no "resize canvas …" summary, no
+    // node-aware hover).
+    let mut app = App::new_headless();
+    let ctx = egui::Context::default();
+    app.apply_resize(
+        crate::history_tree::ResizeMode::Canvas,
+        1000,
+        800,
+        crate::history_tree::ResizeAnchor::Center,
+        crate::history_tree::ResizeFilter::Bicubic,
+    );
+    app.open_canvas_tree_window();
+
+    let mut texts = Vec::new();
+    for _ in 0..3 {
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            app.tree_windows(ctx);
+        });
+        texts = painted_texts(&output);
+        output.textures_delta.clear();
+    }
+
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("resize canvas 800×600→1000×800")),
+        "the resize row reads its kind word + the choices summary: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t == "start"),
+        "the Start root row reads its kind word: {texts:?}"
+    );
+    assert!(
+        !texts.iter().any(|t| t == "action"),
+        "the unknown-node fallback never fires for canvas rows: {texts:?}"
+    );
+}

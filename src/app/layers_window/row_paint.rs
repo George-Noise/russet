@@ -2,10 +2,12 @@
 //! thumbnail slot, the name, the selection fill, the inline rename), the
 //! canvas-size PSEUDO-ROW at the list's very bottom (owner request
 //! 2026-12-16 — a pinned, text-only, unmovable row that opens the same
-//! "Resize Canvas" dialog as the Canvas menu) and the drag's paint-only
-//! insertion indicator (the hovered row's top edge plus the dragged
-//! row's bottom edge — the clamp pair, owner request 2026-12-14). Pure
-//! code motion out of the parent (the file-guard split).
+//! "Resize Canvas" dialog as the Canvas menu; selectable since owner
+//! request 2026-12-17 — a single LMB click highlights the row like a
+//! layer and hands the history machinery to the canvas) and the drag's
+//! paint-only insertion indicator (the hovered row's top edge plus the
+//! dragged row's bottom edge — the clamp pair, owner request 2026-12-14).
+//! Pure code motion out of the parent (the file-guard split).
 
 use super::super::App;
 use super::viewport::display_row_at;
@@ -325,13 +327,21 @@ impl App {
     /// the CURRENT canvas size, read from the size model), starting at the
     /// row's content column ([`THUMB_LEFT_INSET`] — the same x the
     /// regular rows' previews start at) and CENTERED vertically. The row
-    /// is PINNED and inert toward the stack: it never selects, never
-    /// starts a drag session and cannot be renamed — no rename path exists
-    /// for it (its menu has no Rename item, the double-click opens the
-    /// resize dialog, and it can never become the ACTIVE layer, so F2
-    /// §3.9 cannot reach it either). A double-click and the context
-    /// menu's "Resize Canvas…" item open the SAME dialog the Canvas menu
-    /// opens (§3.8, [`App::open_resize_dialog`]); the menu's "History
+    /// is PINNED and inert toward the stack: it never starts a drag
+    /// session and cannot be renamed — no rename path exists for it (its
+    /// menu has no Rename item, the double-click opens the resize dialog,
+    /// and it can never become the ACTIVE layer, so F2 §3.9 cannot reach
+    /// it either). Since owner request 2026-12-17 a single left-click
+    /// SELECTS the row (the selection is exclusive: the fill covers the
+    /// strip and the active layer's row loses its fill while the row
+    /// holds the selection — [`App::canvas_row_selected`]; the paint-active
+    /// layer itself stays untouched, and any layer-row click hands the
+    /// selection back). While selected the row reads "like a layer" the
+    /// same fill the active layer's row paints. A double-click opens the
+    /// SAME Resize Canvas dialog the Canvas menu opens (§3.8,
+    /// [`App::open_resize_dialog`]) — and selects the row too, exactly
+    /// like a layer row's double-click selects first; the context menu's
+    /// "Resize Canvas…" item opens the same dialog and the "History
     /// Tree" item opens the canvas's personal, resize-only History Tree
     /// window ([`App::open_canvas_tree_window`]).
     pub(super) fn canvas_size_row(
@@ -347,9 +357,14 @@ impl App {
         // hit test, like the rows' eyes do.
         ui.allocate_exact_size(Vec2::new(row_w, CANVAS_ROW_HEIGHT), Sense::click());
         let row = ui.interact(strip_rect, canvas_row_strip_id(), Sense::click());
-        // The plain window fill: never the selection fill (the row
-        // is not a layer and never becomes active), never the
-        // pressed fill (no drag session can ride it).
+        // The row's fill: the SELECTION fill while the row holds the
+        // Layers window's selection (owner request 2026-12-17 — the row
+        // highlights "like a layer"), the plain window fill otherwise;
+        // never the pressed fill (no drag session can ride it).
+        if self.canvas_row_selected {
+            ui.painter()
+                .rect_filled(strip_rect, 3.0, ui.style().visuals.selection.bg_fill);
+        }
         if row.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
         }
@@ -365,6 +380,15 @@ impl App {
             egui::TextStyle::Body.resolve(ui.style()),
             ui.visuals().text_color(),
         );
+        // A single left-click SELECTS the row (owner request 2026-12-17):
+        // the highlight lands here, the MAIN History Tree window turns to
+        // the canvas's tree and undo/redo step the canvas tree. A
+        // double-click ALSO fires the click (like every layer row — the
+        // first click of the pair selects), so the dialog opens onto the
+        // selected row.
+        if row.clicked() {
+            request.select_canvas = true;
+        }
         // Double-click opens the SAME Resize Canvas dialog the
         // Canvas menu opens (owner request 2026-12-16).
         if row.double_clicked() {

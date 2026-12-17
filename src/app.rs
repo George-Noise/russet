@@ -302,6 +302,17 @@ pub struct App {
     /// In-place layer rename ([`layers_window`]): (index, current buffer); the
     /// TextEdit lives in the Layers window rows.
     layer_rename: Option<(usize, String)>,
+    /// The Layers window's selection sits on the canvas-size PSEUDO-ROW
+    /// (owner request 2026-12-17): a single LMB click on the pinned row
+    /// highlights it like a layer row and retargets the history
+    /// machinery — the MAIN History Tree window shows the canvas's
+    /// resize-only tree, and undo/redo ([`App::undo`]/[`App::redo`], the
+    /// hotkeys, the Edit menu, Mouse4/Mouse5) step the CANVAS tree
+    /// instead of the active layer's. The PAINT-active layer is
+    /// untouched (the row can never become one — a drawing gesture keeps
+    /// writing the layer that was active before the click), and any
+    /// layer-row click ([`App::switch_active_layer`]) clears the flag.
+    canvas_row_selected: bool,
     /// In-flight left-button drag of a Layers-window row ([`layers_window`],
     /// owner request 2026-12-11): the dragged layer's CURRENT stack index
     /// (it follows every live reorder) + whether any reorder applied (one
@@ -651,6 +662,7 @@ impl App {
             layers_window_open: true,
             layer_delete_confirm: None,
             layer_rename: None,
+            canvas_row_selected: false,
             layer_drag: None,
             layer_thumbs: Vec::new(),
             layer_row_rects: Vec::new(),
@@ -754,8 +766,20 @@ impl App {
     /// Shared action behind the Edit menu ([`menu`]) and the hotkeys
     /// ([`input`]): one node back on the ACTIVE layer's history tree — the
     /// pixels come from that node's PNG snapshot (owner request 2026-11-13:
-    /// the per-layer trees ARE the history).
+    /// the per-layer trees ARE the history). While the canvas-size
+    /// pseudo-row is the Layers window's selection (owner request
+    /// 2026-12-17) the same action steps the CANVAS tree instead: the head
+    /// moves one resize node back and the canvas size AND placement follow
+    /// it — no layer's pixels are ever recalculated (the size pseudo-layer
+    /// lives its own life).
     pub(super) fn undo(&mut self) {
+        if self.canvas_row_selected {
+            if self.layers.canvas_undo() {
+                self.canvas_head_moved();
+                self.action_log.push("Undo");
+            }
+            return;
+        }
         if self.layers.undo() {
             self.restore_active_layer_state();
             self.dirty = true;
@@ -765,12 +789,43 @@ impl App {
 
     /// Shared action behind the Edit menu ([`menu`]) and the hotkeys
     /// ([`input`]): one node forward on the ACTIVE layer's history tree
-    /// (the "last left branch" rule lives in `LayerTree::redo`).
+    /// (the "last left branch" rule lives in `LayerTree::redo`). While the
+    /// canvas-size pseudo-row is the selection the CANVAS tree steps
+    /// forward instead (owner request 2026-12-17).
     pub(super) fn redo(&mut self) {
+        if self.canvas_row_selected {
+            if self.layers.canvas_redo() {
+                self.canvas_head_moved();
+                self.action_log.push("Redo");
+            }
+            return;
+        }
         if self.layers.redo() {
             self.restore_active_layer_state();
             self.dirty = true;
             self.action_log.push("Redo");
+        }
+    }
+
+    /// Can undo fire right now (owner request 2026-12-17)? The undo
+    /// consumers' gate ([`input`]'s hotkeys, [`menu`]'s Edit items,
+    /// [`mouse_side`]'s Mouse4/Mouse5): the canvas tree's stack while the
+    /// canvas-size pseudo-row is the Layers window's selection, the
+    /// active layer's otherwise — mirroring [`App::undo`]'s own branch.
+    pub(super) fn can_undo_now(&self) -> bool {
+        if self.canvas_row_selected {
+            self.layers.canvas_can_undo()
+        } else {
+            self.layers.can_undo()
+        }
+    }
+
+    /// Can redo fire right now? [`App::can_undo_now`]'s redo twin.
+    pub(super) fn can_redo_now(&self) -> bool {
+        if self.canvas_row_selected {
+            self.layers.canvas_can_redo()
+        } else {
+            self.layers.can_redo()
         }
     }
 
@@ -821,9 +876,25 @@ impl App {
     /// bounds) and the selection clears (its bounds may have shifted
     /// off-canvas).
     pub(super) fn jump_canvas_node(&mut self, id: NodeId) {
-        let Some((width, height)) = self.layers.canvas_jump_to(id) else {
+        if self.layers.canvas_jump_to(id).is_none() {
             return;
-        };
+        }
+        let (width, height) = self.canvas_head_moved();
+        self.action_log
+            .push(format!("Canvas size {width}×{height} (history jump)"));
+    }
+
+    /// The shared follow-up of every CANVAS-tree head move (a history
+    /// jump, a canvas undo/redo, a debug removal — owner request
+    /// 2026-12-17): the display canvas re-rasterizes at the new head's
+    /// size, pending gestures drop (their canvas coordinates may point
+    /// outside the new bounds) and the selection clears (its bounds may
+    /// have shifted off-canvas) — the same resets a dialog resize applies.
+    /// The layers are never recalculated; the composite re-reads them
+    /// against the head's rect (size AND plane position). Returns the
+    /// head's (width, height) for the caller's Tool Log row.
+    fn canvas_head_moved(&mut self) -> (u32, u32) {
+        let (width, height) = self.layers.canvas_size();
         self.cancel_preview();
         self.cancel_text_edit();
         self.cancel_select_gesture();
@@ -831,8 +902,7 @@ impl App {
         self.canvas.resize_canvas(width, height);
         self.refresh_composite();
         self.dirty = true;
-        self.action_log
-            .push(format!("Canvas size {width}×{height} (history jump)"));
+        (width, height)
     }
 
     /// The debug "-" of a canvas-subject History Tree window: remove the
@@ -842,10 +912,7 @@ impl App {
         let Some(removal) = self.layers.canvas_remove_last() else {
             return;
         };
-        let (width, height) = self.layers.canvas_size();
-        self.canvas.resize_canvas(width, height);
-        self.refresh_composite();
-        self.dirty = true;
+        self.canvas_head_moved();
         self.retarget_views_after_removal(&removal);
     }
 

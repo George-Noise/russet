@@ -1,5 +1,40 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-16 — `Feat:` the Layers window's canvas-size pseudo-row — a pinned, text-only bottom row whose double-click and one-item RMB menu open the same Resize Canvas dialog (owner request 2026-12-16)
+
+- **What:** the canvas size decouples from the bottom layer's ROW in the Layers list: the list ends
+  UNDER the bottom layer with ONE pinned pseudo-row (36 pt — about two thirds of the 56-pt layer row,
+  `CANVAS_ROW_HEIGHT`; no thumbnail to house, never cramped) carrying NO eye and NO thumbnail, only
+  the label "Canvas size: <width> × <height>" reading the LIVE canvas (`canvas_row_label`; follows
+  every resize). The text starts at the row's CONTENT column (`THUMB_LEFT_INSET` — the same x the
+  previews start at; the eye/thumb offsets became the shared EYE_* constants) and is CENTERED
+  vertically. The row is inert toward the stack: its rect never joins `layer_row_rects` (the drag's
+  row mapping cannot see it — unmovable, no insertion line lands inside it), a click never selects,
+  it never becomes the ACTIVE layer (F2 cannot reach it), and no rename path exists. A double-click
+  and its ONE-item context menu ("Resize Canvas…") both open the SAME dialog the Canvas menu opens
+  (`LayerRequest::resize_canvas` → `open_resize_dialog` — the same prefill, the same defaults). The
+  size MODEL is untouched — the bottom layer still owns the canvas size (SPEC §3.6 Sizes law).
+- **Files:** src/app/layers_window.rs (CANVAS_ROW_HEIGHT + EYE_*/THUMB_LEFT_INSET constants,
+  LayerRequest::resize_canvas, the row rendered after the layer rows, module doc),
+  src/app/layers_window/row_paint.rs (+`canvas_size_row` +`canvas_row_label`; `layer_row` rides the
+  shared constants), src/app/layers_window/toolbar.rs (apply_layer_request runs open_resize_dialog),
+  src/app/layers_window/tests.rs (+[`canvas_row`] +[`canvas_row_menu`] topics),
+  src/app/layers_window/tests/canvas_row.rs (NEW, the geometry + label: the measured ~1.5× height band
+  + no-cramp margins, the label text + the resize-follow, the thumb-column alignment + vertical
+  centering, the strip outside the drag mapping), src/app/layers_window/tests/canvas_row_menu.rs
+  (NEW, the interactions: the double-click opens the dialog without renaming/activating, the
+  resize-only RMB menu, the no-select/no-drag semantics), SPEC.md (§3.6 Layers bullet), TIMING.md,
+  PROGRESS.md (this entry + the snapshot row + the stamp), DEBTS-verification.md (V124 born).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 48 s hot (rules + fmt + clippy default/mcp/
+  fill-bench + cargo test 532 default / 545 mcp, +8 tests, 1 ignored); `cargo check --target
+  wasm32-unknown-unknown` green 40 s (the shared layers-window UI changed); the SANDBOX.md Xvfb lane:
+  ALL VISUAL-DRIVER SCENARIOS GREEN (mcp build), plus a plain frame grab eyeballed the row in the
+  live app — the text sits at the preview column, vertically centered, under the bottom layer.
+- **Owner-checks:** V124 (the Windows click-through) born in DEBTS-verification.md — nothing else
+  moved; the V-items below stay as-is, the agent's session-start ask covered V123/V122/V121/V120.
+- **Commit title:** `Feat: the Layers window's canvas-size pseudo-row — a pinned text-only bottom row (no thumbnail, no eye, no rename) whose double-click and one-item menu open the same Resize Canvas dialog`
+
 ### 2026-12-16 — `UX:` the Layers window's first-open lift derives from the zoom % label's painted rect — the label's breathing room is symmetric (owner request 2026-12-16)
 
 - **What:** the owner's request — lower the Layers window a bit so the distance from the zoom % label

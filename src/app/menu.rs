@@ -64,7 +64,11 @@ impl App {
                 });
 
                 ui.menu_button("Edit", |ui| {
-                    let can_undo = self.layers.can_undo();
+                    // The undo/redo gates follow the Layers window's
+                    // selection (owner request 2026-12-17): the canvas
+                    // tree's stack while the canvas-size pseudo-row holds
+                    // it, the active layer's otherwise.
+                    let can_undo = self.can_undo_now();
                     if ui
                         .add_enabled(can_undo, egui::Button::new("Undo (Ctrl+Z)"))
                         .clicked()
@@ -72,7 +76,7 @@ impl App {
                         self.undo();
                         ui.close();
                     }
-                    let can_redo = self.layers.can_redo();
+                    let can_redo = self.can_redo_now();
                     if ui
                         .add_enabled(can_redo, egui::Button::new("Redo (Ctrl+Y)"))
                         .clicked()

@@ -69,12 +69,17 @@ impl App {
         // F2 renames the ACTIVE layer (owner request 2026-12-14): the
         // inline editor opens in the Layers window's row — the same editor
         // the row's double-click starts, so the window must be open; a
-        // live drag session or an editor already open keeps it out. The
-        // key is consumed unconditionally (no other meaning anywhere —
-        // the redo-keys convention); a focused text field never sees it
-        // (the wants-keyboard gate above).
+        // live drag session or an editor already open keeps it out. While
+        // the canvas-size pseudo-row holds the Layers window's selection
+        // (owner request 2026-12-17) the key is a no-op: the row cannot
+        // be renamed and the still-active layer is not the highlighted
+        // one — an editor opening there would rename a row the user does
+        // not see selected. The key is consumed unconditionally (no other
+        // meaning anywhere — the redo-keys convention); a focused text
+        // field never sees it (the wants-keyboard gate above).
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F2))
             && self.layers_window_open
+            && !self.canvas_row_selected
             && self.layer_rename.is_none()
             && self.layer_drag.is_none()
         {
@@ -198,10 +203,10 @@ impl App {
             let y = i.consume_key(Modifiers::COMMAND, Key::Y);
             shift_z || y
         });
-        if redo_pressed && self.layers.can_redo() {
+        if redo_pressed && self.can_redo_now() {
             self.redo();
         }
-        if self.layers.can_undo() && ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
+        if self.can_undo_now() && ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
             self.undo();
         }
     }

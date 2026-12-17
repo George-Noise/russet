@@ -36,12 +36,18 @@
 //! follow-up): the canvas is no longer read through the bottom layer's
 //! row — a dedicated, PINNED text-only row sits AFTER the scroll (always
 //! on screen, so a resize is one click away however long the list is; no
-//! thumbnail, no eye, never movable, never selectable, never renamable)
-//! that states the current canvas size (read from the size model) and
-//! opens the SAME "Resize Canvas" dialog as the Canvas menu (§3.8) on a
-//! double-click or its context menu; the menu's second item, "History
-//! Tree", spawns the canvas's personal, resize-only History Tree window
-//! ([`super::tree_window`]). A plain floating window that since
+//! thumbnail, no eye, never movable, never renamable) that states the
+//! current canvas size (read from the size model) and opens the SAME
+//! "Resize Canvas" dialog as the Canvas menu (§3.8) on a double-click or
+//! its context menu; the menu's second item, "History Tree", spawns the
+//! canvas's personal, resize-only History Tree window
+//! ([`super::tree_window`]). Since owner request 2026-12-17 the row is
+//! also SELECTABLE: a single left-click highlights it like a layer row
+//! (the selection is exclusive — the active layer's row loses its fill
+//! while the pseudo-row holds it), the MAIN History Tree window turns to
+//! the canvas's resize-only tree, and undo/redo (hotkeys, Edit menu,
+//! Mouse4/Mouse5) step the CANVAS tree; the paint-active layer and the
+//! toolbar stay untouched. A plain floating window that since
 //! the owner request 2026-11-11 follows the same §3.11 placement as
 //! "Tools" and "Palette" (drop-time edge anchoring + resize repositioning,
 //! via [`place_floating_window`]); its FIRST-open position stays the
@@ -205,6 +211,12 @@ struct LayerRequest {
     /// (owner request 2026-12-16): the canvas's personal, resize-only
     /// tree (the row's context menu's second item).
     canvas_history: bool,
+    /// The canvas-size pseudo-row was single-left-CLICKED (owner request
+    /// 2026-12-17): the row becomes the Layers window's selection — the
+    /// highlight moves onto it, the MAIN History Tree window shows the
+    /// canvas's resize-only tree, and undo/redo step the canvas tree. The
+    /// paint-active layer is untouched.
+    select_canvas: bool,
     /// The drag session ended (a pointer button came up).
     drag_end: bool,
 }
@@ -375,7 +387,13 @@ impl App {
                                 index,
                                 name,
                                 *visible,
-                                index == active,
+                                // The selection highlight: the ACTIVE layer
+                                // holds it — unless the canvas-size
+                                // pseudo-row does (owner request 2026-12-17:
+                                // the selection is exclusive; the paint-active
+                                // layer stays the same, its row just loses
+                                // the fill while the pseudo-row holds it).
+                                index == active && !self.canvas_row_selected,
                                 count,
                                 row_w,
                                 &mut request,

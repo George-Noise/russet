@@ -1,3 +1,17 @@
+### 2026-12-17 — the xdotool GUI pass: two blind clicks on the dialog's OK missed
+
+- Expected vs actual: the Resize Canvas dialog pass (the pseudo-row round) typed 1000×800 fine, but
+  the first OK click at an ESTIMATED coordinate (offset from the field row) landed right of the
+  button — the dialog stayed open and the "resize applied" screenshot showed the old size. A second
+  attempt with a fresh frame grab found the real button rect; the retry cost ~2 minutes and one
+  extra screenshot round.
+- How it showed up: only in the post-click screenshot (the row still read 800 × 600) — no tool
+  error, the click simply hit dead space.
+- What could improve: crop-and-read the dialog's OWN screenshot before every scripted click on a
+  dialog's buttons (the same crop-then-act loop the Layers row pass used) instead of deriving
+  coordinates from a neighboring widget's rect — dialogs center on the main window, so their rects
+  shift with the content height.
+
 ### 2026-12-16 — recycled sandbox wiped the toolchain + the GUI lane before the zoom-label round
 
 - Expected: unpack the delivered .zip, run the baseline, start editing within minutes.

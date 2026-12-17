@@ -160,6 +160,7 @@ fn row_swatch(node: &TreeNode) -> bool {
 /// may overlap — not a problem). Branches never merge, so rails are ONE
 /// segment each — no per-row stubs, no seams, nothing crossing the
 /// parent's row. Labels hug their own node with an opaque backdrop.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn paint_graph(
     app: &App,
     ui: &mut egui::Ui,
@@ -168,11 +169,25 @@ pub(super) fn paint_graph(
     metrics: &GraphMetrics<'_>,
     pin: Option<Pin>,
     window_id: Id,
+    canvas_subject: bool,
 ) -> Option<NodeId> {
     if rows.is_empty() {
         ui.weak("No actions yet.");
         return None;
     }
+    // The row lookups read the SUBJECT's tree (owner request 2026-12-17
+    // fix): a canvas-subject window's rows are CANVAS-tree nodes — the
+    // former lookup went through the ACTIVE layer's tree, missed every
+    // canvas id and degraded every row to the "action" fallback (no kind
+    // word, no resize summary, no icon/chip decision). The layer-subject
+    // windows read the active layer's tree as before.
+    let node_of = |id: NodeId| -> Option<&TreeNode> {
+        if canvas_subject {
+            app.layers.canvas_node(id)
+        } else {
+            app.layers.node(id)
+        }
+    };
 
     let row_height = metrics.row_height;
     let text_color = metrics.text_color;
@@ -188,7 +203,7 @@ pub(super) fn paint_graph(
     let labels: Vec<(String, f32)> = rows
         .iter()
         .map(|row| {
-            let node = app.layers.node(row.id);
+            let node = node_of(row.id);
             let icon_row = node.is_some_and(|node| row_icon(node).is_some());
             let text = node.map_or_else(|| "action".to_string(), row_label);
             let width = if icon_row {
@@ -220,7 +235,7 @@ pub(super) fn paint_graph(
         .iter()
         .zip(&labels)
         .map(|(row, (_, width))| {
-            let node = app.layers.node(row.id);
+            let node = node_of(row.id);
             let icon_row = node.is_some_and(|node| row_icon(node).is_some());
             // Only rows that PAINT the chip reserve its room: word rows
             // the word gap, icon rows the tightened one (owner request
@@ -378,7 +393,7 @@ pub(super) fn paint_graph(
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             ui.ctx().request_repaint();
         }
-        let node = app.layers.node(row.id);
+        let node = node_of(row.id);
         // The hover text is node-aware: a resize or crop node explains what
         // that commit did to THIS layer (mode/sizes/anchor/filter, or the
         // crop rect).
