@@ -14,6 +14,13 @@
 //! missing end cap, the miter corners). The vertex/handle markers and the
 //! diameter guides draw on top as egui shapes: they are UI affordances,
 //! not paint.
+//!
+//! The pending paint's TEXTURES draw with the ACTIVE layer's opacity
+//! ([`App::preview_tint`], owner request 2026-12-18): the tint is the
+//! composite's own display alpha ([`crate::layers::display_alpha`]), so
+//! the in-flight ink shows the same transparency the committed pixels
+//! will and the release never changes the look. The affordances stay
+//! full-color.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, pos2};
 
@@ -267,12 +274,33 @@ impl App {
         }
     }
 
+    /// The tint EVERY preview texture draws with (owner request
+    /// 2026-12-18): the ACTIVE layer's opacity scaled into a white
+    /// premultiplied tint — [`crate::layers::display_alpha`], the
+    /// composite's own display alpha of an opaque pixel — so the in-flight
+    /// ink shows the transparency the committed pixels will have and the
+    /// release never changes the look. The GPU multiplies all four
+    /// premultiplied channels of the texture by the tint, the composite's
+    /// own scaling law (the premultiplied invariant survives); opacity 100
+    /// keeps the byte-exact former `Color32::WHITE`, 0 hides the pending
+    /// paint like the composite hides the layer. Read live every frame:
+    /// the gesture commits to whichever layer is active at the release.
+    /// `pub(super)`: the multi-calque preview's frozen layers ride the
+    /// same tint. The UI affordances (the anchor dots, the handle guides,
+    /// the diameter guides) stay full-color — markers, not paint.
+    pub(super) fn preview_tint(&self) -> Color32 {
+        let a = crate::layers::display_alpha(self.layers.active().opacity());
+        Color32::from_rgba_premultiplied(a, a, a, a)
+    }
+
     /// Paints a preview scratch as a texture: the commit's own raster
     /// (owner request 2026-12-05) at the canvas position — the same
     /// canvas→screen mapping the canvas texture itself uses, so the
     /// preview lands exactly where the commit will. `None` (nothing to
     /// draw — e.g. a both-caps-off dot) draws nothing. `pub(super)`: the
-    /// multi-calque preview's tail rides the same upload.
+    /// multi-calque preview's tail rides the same upload. The tint is the
+    /// active layer's opacity ([`App::preview_tint`], owner request
+    /// 2026-12-18).
     pub(super) fn paint_stroke_preview(
         &mut self,
         painter: &egui::Painter,
@@ -298,7 +326,7 @@ impl App {
             self.preview_stroke_tex.id(),
             rect,
             Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-            Color32::WHITE,
+            self.preview_tint(),
         );
     }
 }

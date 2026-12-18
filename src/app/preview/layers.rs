@@ -337,6 +337,8 @@ impl App {
 
     /// Draws a frozen layer's cached texture at its canvas rect — no
     /// re-render, no re-upload (the pixels went to the GPU at build time).
+    /// The tint is the active layer's opacity ([`App::preview_tint`],
+    /// owner request 2026-12-18) — the frozen pieces dim with the tail.
     fn draw_cached_layer(
         &self,
         painter: &egui::Painter,
@@ -351,7 +353,7 @@ impl App {
             tex.id(),
             rect,
             Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-            Color32::WHITE,
+            self.preview_tint(),
         );
     }
 }

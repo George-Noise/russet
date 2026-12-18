@@ -80,6 +80,17 @@ fn scale_premultiplied(value: u8, opacity: u8) -> u32 {
     (u32::from(value) * u32::from(opacity) + 50) / 100
 }
 
+/// The DISPLAY scale of an opacity (0..=100) as one alpha byte:
+/// [`scale_premultiplied`] of an opaque pixel's alpha (255) — the alpha an
+/// opaque pixel of a layer with this opacity shows at through the
+/// composite. Public: the preview overlay multiplies its pending-paint
+/// textures by the same factor (the tint), so the in-flight Line/Shape
+/// ink shows exactly the transparency the committed pixels will (owner
+/// request 2026-12-18); the composite keeps its private scale.
+pub fn display_alpha(opacity: u8) -> u8 {
+    scale_premultiplied(255, opacity) as u8
+}
+
 /// Premultiplied src-over of ONE layer's region into `dst`: for every
 /// channel `out = src + dst * (255 - src_alpha) / 255` (rounded). With
 /// premultiplied data this is exact over-blending for all four channels at

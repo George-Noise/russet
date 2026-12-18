@@ -167,3 +167,40 @@ fn composite_fills_the_cleared_region_only() {
         "the untouched region keeps the buffer's prefill"
     );
 }
+
+#[test]
+fn display_alpha_matches_the_composites_opaque_pixel_alpha() {
+    // The preview overlay tints its pending paint by `display_alpha` —
+    // the byte the composite gives an OPAQUE pixel's alpha at that
+    // opacity (owner request 2026-12-18: the in-flight ink shows the
+    // layer's transparency). Pin the law against the composite itself:
+    // an opaque white layer displays its alpha at exactly that byte.
+    for opacity in [0u8, 1, 13, 50, 99, 100] {
+        let mut layers = vec![layer(
+            "solo",
+            filled_pixmap(4, 4, Color::from_rgba8(255, 255, 255, 255)),
+        )];
+        layers[0].opacity = opacity;
+
+        let mut dst = pixmap(4, 4);
+        composite(&layers, &mut dst, 0, 0, 4, 4, (0, 0));
+
+        let displayed = dst.pixel(2, 2).expect("in bounds");
+        assert_eq!(
+            displayed.alpha(),
+            display_alpha(opacity),
+            "an opaque pixel's displayed alpha at opacity {opacity} is display_alpha"
+        );
+    }
+
+    assert_eq!(
+        display_alpha(100),
+        255,
+        "opacity 100 is the identity tint (the former WHITE)"
+    );
+    assert_eq!(
+        display_alpha(0),
+        0,
+        "opacity 0 hides the pending paint like the layer"
+    );
+}
