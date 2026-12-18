@@ -1,5 +1,48 @@
 # PROGRESS — archive (Russet)
 
+
+### 2026-12-16 — `Feat:` the 3×3 anchor grid returns to the Canvas-mode resize — the canvas rect repositions over the layers' content plane, the layers' pixels never move (owner request in chat: the grid is basic resize functionality)
+
+- **What:** the same-day size-model rework had dropped the anchor with the repealed law; the owner
+  asked it back ("базовый функционал любого уважающего себя paint"). (1) `history_tree.rs::
+  ResizeAnchor` is back (label/code/axes), `ResizeInfo` carries `anchor` again, and `TreeNode`
+  gained `pos: (i64, i64)` — the commit-time PLANE position of the buffer (a layer's placement;
+  the CANVAS tree's node pos = the canvas rect's plane top-left). (2) THE ANCHOR'S SEMANTICS
+  (agent decision, to verify): the canvas rect repositions over the content plane so the
+  content's point AT the anchor keeps its canvas position — the layers' PIXELS NEVER MOVE and a
+  Canvas-mode resize still touches no layer; `layers::reanchored_origin` resolves the placement
+  (halves truncate toward zero), `LayerStack::canvas_origin` derives it from the head node's pos,
+  so a node click restores size AND placement while recalculating no layer; Image mode scales the
+  origin with the plane (`scaled_origin`, a fitted layer stays glued to the rect); a crop lands
+  the origin on the rect's plane corner. (3) `Layer::pos` + the composite reads each layer against
+  the moved rect; the lazy fit RE-ANCHORS a mismatched or aged buffer onto the canvas rect (the
+  gate checks size AND placement) and stays visually neutral (the byte-equality test extended to a
+  moved origin); restores bring the node's commit-time pos back. (4) The dialog: the grid +
+  "Anchor — the part that stays in place" + the lazy-fit note; the default CENTER (the Paint.NET
+  convention and the pre-rework default — agent decision); the action log names the anchor.
+- **Files:** src/history_tree.rs (ResizeAnchor + ResizeInfo.anchor + TreeNode.pos + the record
+  fns' pos param), src/layers.rs (Layer.pos, canvas_origin, the resize/crop/fit/record updates,
+  the helpers' re-export), src/layers/resize.rs (reanchored_origin/scaled_origin),
+  src/layers/composite.rs (the per-layer origin offset), src/app.rs (resize_anchor field,
+  apply_resize's origin math, restore-with-pos, the composite callers), src/app/dialogs.rs
+  (anchor_grid + the wiring), src/app/mcp/tools/edits.rs (+tests, the pos through apply_stroke),
+  src/layers/tests/anchor.rs NEW (+8 tests), src/layers/tests/{resize,snapshot,composite}.rs and
+  the tree/canvas-row test callers updated, SPEC.md (§3.6 Sizes/history/fit/resize bullets,
+  §3.8 dialog), TIMING.md, DEBTS-verification.md (V126 born, V125 amended), PROGRESS.md (this
+  entry + the snapshot + the stamp + the ninth compaction).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (rules + fmt + clippy default/mcp/
+  fill-bench + cargo test 545 default / 558 mcp, +8 tests, 1 ignored); the SANDBOX.md Xvfb lane:
+  ALL VISUAL-DRIVER SCENARIOS GREEN (mcp build) + an xdotool-driven pass: the dialog's grid
+  renders (center default), a BottomRight 800×600→1000×800 resize moved the content +200,+200
+  relative to the canvas (the vacated corner shows the checker; the strokes moved +200,+200 on
+  screen against the re-centered rect), the pseudo-row read "Canvas size: 1000 × 800", and
+  drawing in the vacated corner fired ONE "resize canvas 800×600→1000×800" node in THAT LAYER's
+  tree with the stroke row on top — visually nothing moved.
+- **Owner-checks:** V126 born (the anchor restoration's Windows click-through); V125 amended in
+  place (its clause (a) — "shows NO anchor grid" — is superseded: the grid is back).
+- **Commit title:** `Feat: the 3×3 anchor grid returns to the Canvas-mode resize — the canvas rect repositions over the layers' plane (the layers' pixels never move; node clicks restore size and placement), the lazy fit re-anchors onto the moved rect`
+
 ### 2026-12-16 — `Refactor:` the size model — the canvas lives its own life: a standalone size state with a resize-only personal history, node jumps that recalculate no layer, the lazy per-draw fit, the pseudo-row pinned after the scroll (owner request 2026-12-16, the §3.6 Sizes law of 2026-11-17 REPEALED)
 
 - **What:** the owner repealed the bottom-layer-owns-the-canvas law. (1) `layers.rs::CanvasState`

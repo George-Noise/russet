@@ -129,6 +129,12 @@ impl App {
         if let Some(index) = request.delete {
             self.layer_delete_confirm = Some(index);
         }
+        if let Some((index, opacity)) = request.opacity {
+            // The transparency slider (owner request 2026-12-18): the row's
+            // layer takes the slider's 0..=100 value; the composite
+            // re-blends inside (see [`Self::set_layer_opacity`]).
+            self.set_layer_opacity(index, opacity);
+        }
         if request.resize_canvas {
             // The canvas-size pseudo-row's double-click / context menu
             // (owner request 2026-12-16): the SAME dialog the Canvas menu
@@ -205,6 +211,23 @@ impl App {
             self.refresh_composite();
             self.dirty = true;
         }
+    }
+    /// The transparency slider's mutation (owner request 2026-12-18):
+    /// sets the layer's opacity (0..=100) and re-blends the whole
+    /// composite. Display state, NOT history — like visibility, undo/redo
+    /// restore pixels and never touch it. No Tool Log row: a live slider
+    /// fires a change every drag step and would flood the log (the
+    /// visibility toggle's silence applies). A no-op value keeps the
+    /// composite untouched (a full re-blend per slider frame is wasted
+    /// otherwise).
+    pub(super) fn set_layer_opacity(&mut self, index: usize, opacity: u8) {
+        let current = self.layers.layer(index).map(|layer| layer.opacity());
+        if current == Some(opacity) {
+            return;
+        }
+        self.layers.set_opacity(index, opacity);
+        self.refresh_composite();
+        self.dirty = true;
     }
     fn move_layer(&mut self, index: usize, delta: isize) {
         self.layers.move_layer(index, delta);

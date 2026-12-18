@@ -14,8 +14,8 @@
 use super::super::App;
 use super::viewport::display_row_at;
 use super::{
-    CANVAS_ROW_HEIGHT, EYE_LEFT_MARGIN, EYE_SIZE, LayerDrag, LayerRequest, ROW_HEIGHT,
-    THUMB_HEIGHT, THUMB_LEFT_INSET, THUMB_WIDTH,
+    CANVAS_ROW_HEIGHT, EYE_LEFT_MARGIN, EYE_SIZE, LayerDrag, LayerRequest, NAME_BAND_H,
+    OPACITY_SLIDER_TOOLTIP, ROW_HEIGHT, THUMB_HEIGHT, THUMB_LEFT_INSET, THUMB_WIDTH,
 };
 use eframe::egui;
 use eframe::egui::{Color32, Rect, Sense, Vec2};
@@ -103,13 +103,44 @@ pub(super) fn canvas_row_strip_id() -> egui::Id {
     egui::Id::unique("canvas_size_row_strip")
 }
 
+/// The name column's LEFT edge inside a row: the thumbnail box's right
+/// edge plus a 6 pt gap. Pure — testable without a UI, and the
+/// transparency slider shares it (the same column).
+pub(super) fn name_column_left(row_left: f32) -> f32 {
+    row_left + THUMB_LEFT_INSET + THUMB_WIDTH + 6.0
+}
+
+/// The name field's width inside a row (the former inline math of the
+/// name label, named): the row's right edge minus a 4 pt inset, never
+/// below 60 pt. Pure — the transparency slider's "the same width as the
+/// name field" law (owner request 2026-12-18) reads exactly this.
+pub(super) fn name_column_width(row: Rect) -> f32 {
+    (row.right() - 4.0 - name_column_left(row.left())).max(60.0)
+}
+
+/// The transparency slider's rect inside a row (owner request
+/// 2026-12-18): BELOW the name band — it starts at [`NAME_BAND_H`] and
+/// owns the row's remainder — and exactly the NAME FIELD's width
+/// ([`name_column_width`]). The band is taller than the 18-pt slider
+/// itself; `Ui::put` centers the widget inside. Pure — testable without
+/// a UI.
+pub(super) fn opacity_slider_rect(row: Rect) -> Rect {
+    Rect::from_min_size(
+        egui::pos2(name_column_left(row.left()), row.top() + NAME_BAND_H),
+        Vec2::new(name_column_width(row), row.height() - NAME_BAND_H),
+    )
+}
+
 impl App {
-    /// One Layers-window row: visibility eye, letterboxed thumbnail, name.
-    /// The whole strip is the interaction target: left-click selects,
-    /// double-click renames, a LEFT-button drag starts the reorder session
-    /// ([`Self::layers_drag_update`] decides the target after the pass), a
-    /// right-click opens the context menu. The eye keeps its own click and
-    /// never changes the active layer.
+    /// One Layers-window row: visibility eye, letterboxed thumbnail, the
+    /// name with the layer's transparency slider below it (owner request
+    /// 2026-12-18 — the slider is the name field's width, 0..=100, no
+    /// labels, the hover tooltip names it). The whole strip is the
+    /// interaction target: left-click selects, double-click renames, a
+    /// LEFT-button drag starts the reorder session
+    /// ([`Self::layers_drag_update`] decides the target after the pass),
+    /// a right-click opens the context menu. The eye and the slider keep
+    /// their own clicks and never change the active layer.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn layer_row(
         &mut self,
@@ -117,6 +148,7 @@ impl App {
         index: usize,
         name: &str,
         visible: bool,
+        opacity: u8,
         is_active: bool,
         count: usize,
         row_w: f32,
@@ -249,12 +281,15 @@ impl App {
                 // wide clipped label — the former fixed-width column fed the
                 // auto-size growth loop, see LAYERS_DEFAULT_WIDTH), the
                 // inline TextEdit while renaming (its `put` advances only
-                // THIS row's child cursor — see the scope above).
-                let name_left = thumb_box.right() + 6.0;
-                let name_w = (rect.right() - 4.0 - name_left).max(60.0);
+                // THIS row's child cursor — see the scope above). Since
+                // owner request 2026-12-18 the column stacks TWO bands: the
+                // name occupies the TOP half, the transparency slider the
+                // bottom ([`opacity_slider_rect`]).
+                let name_left = name_column_left(rect.left());
+                let name_w = name_column_width(rect);
                 let name_rect = Rect::from_min_size(
                     egui::pos2(name_left, rect.top()),
-                    Vec2::new(name_w, ROW_HEIGHT),
+                    Vec2::new(name_w, NAME_BAND_H),
                 );
                 if renaming_this {
                     if let Some((_, buffer)) = self.layer_rename.as_mut() {
@@ -292,6 +327,28 @@ impl App {
                         ui.visuals().text_color(),
                     );
                 }
+
+                // The layer's TRANSPARENCY slider (owner request
+                // 2026-12-18): below the name, the NAME FIELD's exact width
+                // ([`opacity_slider_rect`]), range 0..=100, no labels of
+                // its own (no value shown, no caption — the Tolerance
+                // slider's `show_value(false)` convention) — the hover
+                // tooltip names it instead. Allocated after the strip so
+                // IT wins the hit test over the row (the eye's rule): a
+                // slider drag never starts a row reorder, a slider click
+                // never selects or renames the row. The value edits the
+                // layer's opacity (display state, not history — the model's
+                // law): `changed` reports through the request and the
+                // post-pass application re-blends the composite.
+                let mut opacity_value = opacity;
+                let slider = ui.put(
+                    opacity_slider_rect(rect),
+                    egui::Slider::new(&mut opacity_value, 0..=100).show_value(false),
+                );
+                if slider.changed() {
+                    request.opacity = Some((index, opacity_value));
+                }
+                slider.on_hover_text(OPACITY_SLIDER_TOOLTIP);
 
                 // Row interactions: select on click, rename on double-click,
                 // the left-drag session (the PRIMARY button only — a

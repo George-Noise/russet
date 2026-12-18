@@ -479,6 +479,20 @@ and the canvas's own resize-only tree; `history_tree.rs` the DAG); the prototype
 - **The Layers window (reworked 2026-12-11, owner request):** rows in display order (top layer
   first), ONE uniform row height for every layer regardless of the canvas aspect — each row
   shows a visibility eye, the layer's THUMBNAIL and the name, and the rows sit back-to-back.
+  Each row's NAME column stacks TWO bands (owner request 2026-12-18): the name on top (the row's
+  top half — the inline rename editor sits there too), and the layer's TRANSPARENCY SLIDER
+  directly below the name — the slider is exactly the NAME FIELD's width, carries NO labels of
+  its own (no value shown — `show_value(false)`, the Tolerance slider's convention; no caption,
+  no min/max text) and a hover tooltip names it ("Layer opacity"). The slider edits the layer's
+  OPACITY, 0..=100 inclusive — display state like visibility, NOT history: undo/redo restore
+  pixels and never touch it, and no Tool Log row is pushed (a live slider would flood the log).
+  The composite multiplies every premultiplied byte of the layer by opacity/100 (one integer
+  rounding factor for all four channels — the premultiplied invariant survives) before
+  src-over: 100 is the bit-exact identity, 0 contributes nothing, a change re-blends the whole
+  composite (`refresh_composite`) and marks the document dirty — so the canvas view, Save and
+  the MCP export all see it. The row's THUMBNAIL stays UNDIMMED (the miniature shows the
+  layer's own pixels, not its composite contribution), and a slider click/drag never selects,
+  renames or reorders the row (the eye's own-click rule — the slider wins the hit test).
   The thumbnail LETTERBOXES the layer's own pixmap into a fixed 4rem × 3rem box (64 × 48 pt,
   the §3.11 rem convention): it scales to touch one axis exactly and letterboxes along the
   other, so a wide picture gets empty space vertically and a tall one horizontally; a

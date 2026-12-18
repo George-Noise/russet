@@ -6,9 +6,10 @@
 //! replay of the design concept (actions arrive later).
 //!
 //! What this module owns:
-//! - [`Layer`]: name, visibility, the pixel buffer (`tiny_skia::Pixmap`,
-//!   the layer's OWN size), the buffer's PLANE POSITION ([`Layer::pos`])
-//!   and its tree.
+//! - [`Layer`]: name, visibility, OPACITY (the transparency slider's
+//!   0..=100 display state — owner request 2026-12-18), the pixel buffer
+//!   (`tiny_skia::Pixmap`, the layer's OWN size), the buffer's PLANE
+//!   POSITION ([`Layer::pos`]) and its tree.
 //! - [`CanvasState`]: the canvas's OWN history — the size pseudo-layer's
 //!   personal tree, whose nodes are ONLY resizes (owner request
 //!   2026-12-16).
@@ -92,6 +93,14 @@ use crate::history_tree::{
 pub struct Layer {
     name: String,
     visible: bool,
+    /// The layer's OPACITY, 0..=100 (owner request 2026-12-18): the
+    /// transparency slider's display state. NOT history state — like
+    /// visibility, undo/redo restore pixels, never display state; the
+    /// composite multiplies the layer's premultiplied pixels by
+    /// opacity/100 before src-over ([`composite`]). 100 = fully opaque
+    /// (the default of every new layer and the bit-exact identity in the
+    /// blend), 0 = the layer contributes nothing.
+    opacity: u8,
     pixmap: Pixmap,
     /// The content-plane position of the buffer's (0,0) — normally (0,0);
     /// the lazy fit re-anchors a drawn-on layer ONTO the canvas rect, so a
@@ -107,6 +116,12 @@ impl Layer {
 
     pub fn visible(&self) -> bool {
         self.visible
+    }
+
+    /// The layer's opacity, 0..=100 (the transparency slider's state —
+    /// see [`Layer::opacity`]).
+    pub fn opacity(&self) -> u8 {
+        self.opacity
     }
 
     pub fn pixmap(&self) -> &Pixmap {
@@ -213,6 +228,7 @@ impl LayerStack {
             layers: vec![Layer {
                 name: "Layer 1".to_string(),
                 visible: true,
+                opacity: 100,
                 pixmap,
                 pos: (0, 0),
                 tree,
@@ -405,6 +421,7 @@ impl LayerStack {
         self.layers.push(Layer {
             name,
             visible: true,
+            opacity: 100,
             pixmap,
             pos: (0, 0),
             tree,
@@ -438,6 +455,16 @@ impl LayerStack {
     pub fn set_visible(&mut self, index: usize, visible: bool) {
         if let Some(layer) = self.layers.get_mut(index) {
             layer.visible = visible;
+        }
+    }
+
+    /// Sets the layer's opacity (the transparency slider's 0..=100 —
+    /// owner request 2026-12-18). Display state, not history: the caller
+    /// re-blends the composite and marks the document dirty; undo/redo
+    /// never touch it (see [`Layer::opacity`]).
+    pub fn set_opacity(&mut self, index: usize, opacity: u8) {
+        if let Some(layer) = self.layers.get_mut(index) {
+            layer.opacity = opacity;
         }
     }
 

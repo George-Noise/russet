@@ -1,7 +1,13 @@
 //! The display composite of the layers: premultiplied src-over blending of
 //! the visible layers (bottom first) into the display buffer, region-based
 //! so strokes stay cheap. Split from `layers.rs` 2026-11-16 (pure code
-//! motion, the 500-line file guard).
+//! motion, the 500-line file guard). Since owner request 2026-12-18 the
+//! blend applies the layer's OPACITY ([`Layer::opacity`], the transparency
+//! slider's 0..=100): the layer's premultiplied pixels are scaled by
+//! opacity/100 (one rounding factor for all four channels — the
+//! premultiplied invariant color ≤ alpha survives) before src-over; 100 is
+//! the bit-exact identity (the shortcuts below stay untouched), 0 skips
+//! the layer entirely.
 //!
 //! [`composite`] is re-exported from [`super`], so every consumer keeps the
 //! stable `layers::composite` path (`app.rs` is the only caller — the full
@@ -42,14 +48,14 @@ pub fn composite(
     }
     clear_region(dst, x0, y0, x1 - x0, y1 - y0);
     for layer in layers {
-        if !layer.visible() {
+        if !layer.visible() || layer.opacity() == 0 {
             continue;
         }
         // dst (px, py) shows layer pixel (px + dx, py + dy) with
         // (dx, dy) = origin − pos: the canvas rect's plane point minus
         // the buffer's own plane corner.
         let offset = (origin.0 - layer.pos().0, origin.1 - layer.pos().1);
-        blend_region(layer.pixmap(), dst, x0, y0, x1 - x0, y1 - y0, offset);
+        blend_region(layer, dst, x0, y0, x1 - x0, y1 - y0, offset);
     }
 }
 
@@ -64,17 +70,31 @@ fn clear_region(dst: &mut Pixmap, x: u32, y: u32, w: u32, h: u32) {
     }
 }
 
+/// Scales ONE premultiplied byte by the layer's opacity (0..=100):
+/// `(value · opacity + 50) / 100` — integer rounding, the SAME formula for
+/// all four channels, so the premultiplied invariant color ≤ alpha
+/// survives the scale (the formula is monotonic in the input). At opacity
+/// 100 the result is the identity ((v·100 + 50) / 100 = v). Private: the
+/// tests pin the law through [`composite`]'s output pixels.
+fn scale_premultiplied(value: u8, opacity: u8) -> u32 {
+    (u32::from(value) * u32::from(opacity) + 50) / 100
+}
+
 /// Premultiplied src-over of ONE layer's region into `dst`: for every
 /// channel `out = src + dst * (255 - src_alpha) / 255` (rounded). With
 /// premultiplied data this is exact over-blending for all four channels at
 /// once; the alpha-0 and alpha-255 shortcuts keep flat areas bit-exact.
+/// The layer's premultiplied pixels are first scaled by its opacity
+/// (0..=100 — see [`scale_premultiplied`]); opacity 100 keeps the exact
+/// former bytes (the identity — the alpha-255 copy shortcut holds), any
+/// smaller opacity reaches the general path through the scaled alpha.
 /// The layer's pixmap may be ANY size at ANY plane position (mixed sizes
 /// and placements are legal since the 2026-12-16 size model): dst pixel
 /// `(px, py)` reads the layer's pixel `(px + dx, py + dy)` — only the
 /// overlap of the dst region with the layer's shifted rect is read, rows
 /// and columns outside it are skipped, never read.
 fn blend_region(
-    src_pixmap: &Pixmap,
+    layer: &Layer,
     dst: &mut Pixmap,
     x: u32,
     y: u32,
@@ -82,6 +102,8 @@ fn blend_region(
     h: u32,
     offset: (i64, i64),
 ) {
+    let src_pixmap = layer.pixmap();
+    let opacity = layer.opacity();
     let (dx, dy) = offset;
     let src_w = src_pixmap.width() as i64;
     let src_h = src_pixmap.height() as i64;
@@ -111,17 +133,22 @@ fn blend_region(
         for px in 0..copy_width {
             let s = src_start + px * 4;
             let d = dst_start + px * 4;
-            let sa = src[s + 3] as u32;
+            let sa = scale_premultiplied(src[s + 3], opacity);
             if sa == 0 {
                 continue;
             }
-            if sa == 255 {
+            if sa == 255 && opacity == 100 {
+                // The opaque fast path holds ONLY at full opacity: a
+                // scaled opaque pixel is never opaque again below 100
+                // (255·99 + 50)/100 = 252 — the copy would leak the
+                // unscaled color channels.
                 dst_data[d..d + 4].copy_from_slice(&src[s..s + 4]);
             } else {
                 let inv = 255 - sa;
                 for k in 0..4 {
+                    let sk = scale_premultiplied(src[s + k], opacity);
                     let kept = (dst_data[d + k] as u32 * inv + 127) / 255;
-                    dst_data[d + k] = src[s + k].saturating_add(kept as u8);
+                    dst_data[d + k] = (sk as u8).saturating_add(kept as u8);
                 }
             }
         }

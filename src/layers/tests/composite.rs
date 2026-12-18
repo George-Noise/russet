@@ -20,6 +20,7 @@ fn layer(name: &str, pixmap: Pixmap) -> Layer {
     Layer {
         name: name.to_string(),
         visible: true,
+        opacity: 100,
         pixmap,
         pos: (0, 0),
         tree: LayerTree::new(1, Vec::new()),
@@ -62,6 +63,84 @@ fn composite_blends_visible_layers_bottom_up() {
     composite(&layers, &mut dst, 4, 4, 4, 4, (0, 0));
     assert!(dst.pixel(0, 0).is_some_and(|p| p.alpha() == 0));
 }
+
+#[test]
+fn composite_applies_the_layer_opacity() {
+    // Bottom: opaque white. Top: opaque BLACK, at a set opacity — the
+    // premultiplied black pixel (0, 0, 0, 255) scales its alpha by
+    // opacity/100, so the composite is the gray the ratio promises.
+    let mut layers = vec![
+        layer(
+            "bottom",
+            filled_pixmap(8, 8, Color::from_rgba8(255, 255, 255, 255)),
+        ),
+        layer("top", filled_pixmap(8, 8, Color::from_rgba8(0, 0, 0, 255))),
+    ];
+
+    // 100: the identity — full black.
+    let mut dst = pixmap(8, 8);
+    composite(&layers, &mut dst, 0, 0, 8, 8, (0, 0));
+    let pixel = dst.pixel(4, 4).expect("in bounds").demultiply();
+    assert_eq!(
+        (pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()),
+        (0, 0, 0, 255)
+    );
+
+    // 50: alpha 255 → (255·50 + 50)/100 = 128; src-over onto white keeps
+    // (255·127 + 127)/255 = 127 of it — mid gray.
+    layers[1].opacity = 50;
+    let mut dst = pixmap(8, 8);
+    composite(&layers, &mut dst, 0, 0, 8, 8, (0, 0));
+    let pixel = dst.pixel(4, 4).expect("in bounds").demultiply();
+    assert_eq!(
+        (pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()),
+        (127, 127, 127, 255)
+    );
+
+    // 0: the layer contributes nothing — the bottom shows unchanged.
+    layers[1].opacity = 0;
+    let mut dst = pixmap(8, 8);
+    composite(&layers, &mut dst, 0, 0, 8, 8, (0, 0));
+    let pixel = dst.pixel(4, 4).expect("in bounds").demultiply();
+    assert_eq!(
+        (pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()),
+        (255, 255, 255, 255)
+    );
+}
+
+#[test]
+fn composite_opacity_scales_a_translucent_source_consistently() {
+    // Bottom: opaque red. Top: 50%-alpha blue (premultiplied (0, 0, 128,
+    // 128)) at opacity 50 — every premultiplied byte scales by the SAME
+    // rounding factor ((128·50 + 50)/100 = 64), the src-over then reads
+    // the scaled pixel like any other: the blue halves, the red holds
+    // (255·191 + 127)/255 = 191 of itself, alpha reaches 255.
+    let layers = vec![
+        layer(
+            "bottom",
+            filled_pixmap(8, 8, Color::from_rgba8(255, 0, 0, 255)),
+        ),
+        layer(
+            "top",
+            filled_pixmap(8, 8, Color::from_rgba8(0, 0, 255, 128)),
+        ),
+    ];
+    let mut layers = layers;
+    layers[1].opacity = 50;
+
+    let mut dst = pixmap(8, 8);
+    composite(&layers, &mut dst, 0, 0, 8, 8, (0, 0));
+    let pixel = dst.pixel(4, 4).expect("in bounds").demultiply();
+    assert_eq!(
+        (pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()),
+        (191, 0, 64, 255)
+    );
+}
+
+// The identity law (opacity 100 = the unscaled blend, byte for byte) is
+// pinned by `composite_blends_visible_layers_bottom_up` above: its layers
+// run at the default 100 and its expected numbers are the PRE-feature
+// blend values.
 
 #[test]
 fn composite_fills_the_cleared_region_only() {

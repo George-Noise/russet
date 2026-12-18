@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: the layer transparency slider — the row's name column stacks the name and the slider below it (the name field's width, 0..=100, no labels, the hover tooltip names it), the composite scales the layer's premultiplied pixels by opacity/100 (owner request 2026-12-18) | done — full gate green (566 default / 579 mcp, +7 tests); the Xvfb visual-driver pass green through the real mcp binary + the screenshot probe | `Layer::opacity` (u8 0..=100, default 100) is DISPLAY state, not history — like visibility, undo/redo never touch it. The row's name column stacks TWO bands: the name on top, the bare slider below (`row_paint::opacity_slider_rect` — at the row's midline, the NAME FIELD's exact width, `show_value(false)` — no value, no caption) and the hover tooltip names it ("Layer opacity"); a slider click/drag never selects/renames/reorders the row (the eye's own-click rule). The composite multiplies every premultiplied byte by opacity/100 (one integer rounding factor, the premultiplied invariant survives): 100 = bit-exact identity, 0 skips the layer; thumbnails stay UNDIMMED; Save/MCP export see it through the composite; a change re-blends + dirties. SPEC §3.6 amended; V130 born. |
 | Debts: the bookkeeping round — V119–V129 verified in one chat batch (owner 2026-12-17) | done — docs-only gate (rules.sh HARD-green, delivery byte-compares green; no cargo per the docs-only shortcut) | The eleven rows left DEBTS-verification.md's open table for the Resolved list in the same edit (one batch note groups them). The open table keeps V106 (nix build after the winresource/resvg lock bump) and V80 (the permission-locked fill/wand bench) + the verified V32 anchor row; DEBTS-functional.md untouched — F26..F5 all open. The 4-newest ask: V106, V80, F26, F24. |
 | Feat: the still-drawable layer row reads a SECONDARY highlight — while the canvas-size pseudo-row holds the selection the paint-active row paints a dimmed selection tint (owner request 2026-12-17) | done — full gate green (559 default / 572 mcp, +2 tests); the Xvfb visual-driver pass green through the real mcp binary | The exclusive selection left the paint-active row PLAIN while the pseudo-row held it — the "I can still draw on this layer" state was invisible. Now the active row reads `row_paint::drawable_row_fill`: the theme's selection fill at HALF its alpha — a different, secondary color, the same hue family (no hand-picked constant to chase theme changes), visible in BOTH themes (the selection fills are opaque, so the halved one reads as a tinted strip against the window fill and stays distinct from the dragged row's pressed gray). The activeness reaches `layer_row` HONEST again (the call site passes `index == active`); the fill decision branches inside: the primary fill normally, the secondary tint while `canvas_row_selected`, the pressed fill for a dragged row, the window fill elsewhere. The pseudo-row keeps the primary fill, so the two highlights never read as the same state. SPEC §3.6 amended; V129 born. |
 | Fix: the History Tree's horizontal scroll — the pins jump only vertically and tend left, a wider graph snaps back left, the floating thumb reserves its zone so it never covers the bottom node (owner report 2026-12-17) | done — full gate green (557 default / 570 mcp, +7 tests); the Xvfb visual-driver pass green through the real mcp binary | THE SHIFT-RIGHT BUG: egui's `Response::scroll_to_me_animation` applies ONE align to BOTH scroll axes — every Pin::End in the default top-down direction (Align::Max) threw the viewport hard right, past the node dots, on every switch/clone/reset. The pins now scroll through `Ui::scroll_to_rect_animation` with an INSET target rect (`paint.rs::pin_target_rect`) whose X spans the VIEWPORT width (the X delta lands at offset 0 — TEND LEFT, the dots hug the left gutter) and whose Y lands exactly where the old align did — the tree's TRUE end on End pins (the old Align::Max aimed the HEAD row's bottom, above the end whenever a redo chain hangs below). THE THUMB-OVER-NODE BUG: egui paints floating bars ON TOP of the content — `paint_graph` appends a trailing spacer of exactly the bar's covered zone (`floating_bar_zone` = `bar_outer_margin + bar_width`, 10 pt on the floating defaults) whenever the graph overflows the viewport — egui's own bar-visibility condition (`needs_bottom_reserve`, the ceiled viewport vs the content) — both directions. TEND LEFT ON GROWTH: content wider than last frame by >0.5 pt → the next frame snaps X to 0 (`TreeView::snap_x_left` one-shot → `horizontal_scroll_offset(0)`); the user's own X survives otherwise; the width baseline clears on wholesale swaps. The OWNER'S right-dots mark lives in the code (paint.rs + tree_window.rs). V128 born. |
@@ -82,8 +83,52 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted ELEVEN times 2026-12-15..17;
-## the eleventh moved the size-model rework entry).
+## older entries live in PROGRESS-archive.md (compacted TWELVE times 2026-12-15..18;
+## the twelfth moved the 3×3 anchor-grid round).
+
+### 2026-12-18 — `Feat:` the layer transparency slider — the row's name column stacks the name and the slider below it (the name field's width, 0..=100, no labels, the hover tooltip names it), the composite scales the layer's premultiplied pixels by opacity/100 (owner request in chat)
+
+- **What:** every layer gains OPACITY — `Layer::opacity` (u8 0..=100, default 100: every
+  layer starts fully opaque). DISPLAY state, not history: like visibility, undo/redo restore
+  pixels and never touch it; no Tool Log row (a live slider would flood the log). The row's
+  NAME column stacks TWO bands: the name on top (the row's top half — the inline rename editor
+  sits there too) and the transparency slider below — `row_paint::opacity_slider_rect` (pure,
+  tested): starts at the row's midline (`NAME_BAND_H` = ROW_HEIGHT/2), owns the row's
+  remainder, and is EXACTLY the name field's width (`name_column_width` — the former inline
+  name-label math extracted; the 60-pt floor holds for the slider too). The widget is egui's
+  bare `Slider::new(opacity, 0..=100).show_value(false)` — the Tolerance slider's label-less
+  convention: no value, no caption, no min/max text — and `on_hover_text(OPACITY_SLIDER_TOOLTIP)`
+  names it on hover ("Layer opacity"). The value flows `slider.changed()` →
+  `LayerRequest::opacity` → `App::set_layer_opacity` (a no-op value skips the re-blend):
+  `LayerStack::set_opacity` writes the state, `refresh_composite` re-blends, `dirty` flips.
+  The composite applies the opacity INSIDE the blend: `scale_premultiplied` multiplies every
+  premultiplied byte by opacity/100 — ONE integer rounding factor `(v·op + 50)/100` for all
+  four channels, so the premultiplied invariant color ≤ alpha survives; the opaque copy
+  shortcut holds ONLY at opacity 100; opacity 0 skips the layer in `composite` outright. 100
+  is the bit-exact identity (the pre-feature bytes — pinned by the exact-value tests).
+  Thumbnails stay UNDIMMED (the miniature shows the layer's own pixels, not its composite
+  contribution); a slider click/drag never selects, renames or reorders the row (the eye's
+  own-click rule — the later widget wins the hit test; tested).
+- **Files:** `src/layers.rs` (the opacity field + getter + `set_opacity` + the two Layer
+  construction sites), `src/layers/composite.rs` (the opacity-aware blend — `blend_region`
+  takes the `&Layer` now), `src/app/layers_window.rs` (`NAME_BAND_H`, `OPACITY_SLIDER_TOOLTIP`,
+  the request field, the display snapshot grew to a 3-tuple), `src/app/layers_window/row_paint.rs`
+  (the slider + the name-column helpers), `src/app/layers_window/toolbar.rs` (the request arm
+  + `set_layer_opacity`), `SPEC.md` §3.6 (the slider law, same edit). Tests:
+  `src/layers/tests.rs` (+1 the defaults + set_opacity), `src/layers/tests/composite.rs`
+  (+2 opacity laws), `src/app/layers_window/tests/opacity.rs` (NEW — +4: the geometry, the
+  click's value, the no-side-effect rule, the hover tooltip) and `tests.rs` (the mod + header).
+- **Dependencies:** none added, none changed.
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean,
+  clippy default/mcp/fill-bench `-D warnings` clean, cargo test **566 default / 579 mcp**,
+  1 ignored) — 49 s hot. The GUI-visible feature's rider: `scripts/visual_driver.py` ALL
+  SCENARIOS GREEN through the real mcp binary under Xvfb, plus a screenshot probe (MCP
+  `add_layer` + ffmpeg x11grab frame) confirming the LOOK — two rows, the slider under each
+  name at the name column's width, the handle at 100, no stray labels. TIMING.md: cold
+  `cargo check` 1m 23s, cold `cargo build --features mcp` 1m 40s.
+- **Owner-checks:** V130 born — the human pass of the slider on Windows (the drag feel, the
+  tooltip, the canvas dimming LIVE, Save honoring the opacity, both themes).
+- **Commit title:** `Feat: the layer transparency slider — the row's name column stacks the name and the slider below it (the name field's width, 0..=100, no labels, the hover tooltip names it), the composite scales the layer's premultiplied pixels by opacity/100`
 
 ### 2026-12-17 — `Debts:` V119–V129 verified in one chat batch — the open table keeps V106, V80 (+ the V32 anchor)
 
@@ -134,45 +179,3 @@
 - **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (rules + fmt + clippy default/mcp/fill-bench + cargo test 550 default / 563 mcp, +5 tests, 1 ignored); the SANDBOX.md Xvfb lane: ALL VISUAL-DRIVER SCENARIOS GREEN + an xdotool pass — the click moved the highlight onto the pinned row (the layer row lost it), the main tree window turned to "Canvas: 800 × 600", the double-click opened the dialog (the grid, Center), the 800×600→1000×800 resize landed "start" + "resize canvas 800×600→1000×800" rows in the main window, Ctrl+Z returned 800×600 (the head back at start, the row reachable) and Ctrl+Y the 1000×800 — no layer recalculated, nothing moved visually.
 - **Owner-checks:** V127 born (the selection's Windows click-through, with the agent's decisions enumerated); V124 amended in place (its "a LEFT-click does nothing (never selects)" clause is superseded).
 - **Commit title:** `Feat: the canvas-size pseudo-row is selectable — the click highlights it like a layer, the MAIN History Tree window follows to the canvas's resize-only tree and undo/redo step the canvas tree (no layer ever recalculated)`
-
-### 2026-12-16 — `Feat:` the 3×3 anchor grid returns to the Canvas-mode resize — the canvas rect repositions over the layers' content plane, the layers' pixels never move (owner request in chat: the grid is basic resize functionality)
-
-- **What:** the same-day size-model rework had dropped the anchor with the repealed law; the owner
-  asked it back ("базовый функционал любого уважающего себя paint"). (1) `history_tree.rs::
-  ResizeAnchor` is back (label/code/axes), `ResizeInfo` carries `anchor` again, and `TreeNode`
-  gained `pos: (i64, i64)` — the commit-time PLANE position of the buffer (a layer's placement;
-  the CANVAS tree's node pos = the canvas rect's plane top-left). (2) THE ANCHOR'S SEMANTICS
-  (agent decision, to verify): the canvas rect repositions over the content plane so the
-  content's point AT the anchor keeps its canvas position — the layers' PIXELS NEVER MOVE and a
-  Canvas-mode resize still touches no layer; `layers::reanchored_origin` resolves the placement
-  (halves truncate toward zero), `LayerStack::canvas_origin` derives it from the head node's pos,
-  so a node click restores size AND placement while recalculating no layer; Image mode scales the
-  origin with the plane (`scaled_origin`, a fitted layer stays glued to the rect); a crop lands
-  the origin on the rect's plane corner. (3) `Layer::pos` + the composite reads each layer against
-  the moved rect; the lazy fit RE-ANCHORS a mismatched or aged buffer onto the canvas rect (the
-  gate checks size AND placement) and stays visually neutral (the byte-equality test extended to a
-  moved origin); restores bring the node's commit-time pos back. (4) The dialog: the grid +
-  "Anchor — the part that stays in place" + the lazy-fit note; the default CENTER (the Paint.NET
-  convention and the pre-rework default — agent decision); the action log names the anchor.
-- **Files:** src/history_tree.rs (ResizeAnchor + ResizeInfo.anchor + TreeNode.pos + the record
-  fns' pos param), src/layers.rs (Layer.pos, canvas_origin, the resize/crop/fit/record updates,
-  the helpers' re-export), src/layers/resize.rs (reanchored_origin/scaled_origin),
-  src/layers/composite.rs (the per-layer origin offset), src/app.rs (resize_anchor field,
-  apply_resize's origin math, restore-with-pos, the composite callers), src/app/dialogs.rs
-  (anchor_grid + the wiring), src/app/mcp/tools/edits.rs (+tests, the pos through apply_stroke),
-  src/layers/tests/anchor.rs NEW (+8 tests), src/layers/tests/{resize,snapshot,composite}.rs and
-  the tree/canvas-row test callers updated, SPEC.md (§3.6 Sizes/history/fit/resize bullets,
-  §3.8 dialog), TIMING.md, DEBTS-verification.md (V126 born, V125 amended), PROGRESS.md (this
-  entry + the snapshot + the stamp + the ninth compaction).
-- **Dependencies:** none added, none changed.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (rules + fmt + clippy default/mcp/
-  fill-bench + cargo test 545 default / 558 mcp, +8 tests, 1 ignored); the SANDBOX.md Xvfb lane:
-  ALL VISUAL-DRIVER SCENARIOS GREEN (mcp build) + an xdotool-driven pass: the dialog's grid
-  renders (center default), a BottomRight 800×600→1000×800 resize moved the content +200,+200
-  relative to the canvas (the vacated corner shows the checker; the strokes moved +200,+200 on
-  screen against the re-centered rect), the pseudo-row read "Canvas size: 1000 × 800", and
-  drawing in the vacated corner fired ONE "resize canvas 800×600→1000×800" node in THAT LAYER's
-  tree with the stroke row on top — visually nothing moved.
-- **Owner-checks:** V126 born (the anchor restoration's Windows click-through); V125 amended in
-  place (its clause (a) — "shows NO anchor grid" — is superseded: the grid is back).
-- **Commit title:** `Feat: the 3×3 anchor grid returns to the Canvas-mode resize — the canvas rect repositions over the layers' plane (the layers' pixels never move; node clicks restore size and placement), the lazy fit re-anchors onto the moved rect`

@@ -11,9 +11,11 @@
 //! window's height resize, [`canvas_row`] the canvas-size pseudo-row's
 //! geometry + label, [`canvas_row_menu`] its interaction semantics,
 //! [`canvas_row_selection`] the click-selection's follow-through (the
-//! main tree window's subject, the undo/redo target) and
+//! main tree window's subject, the undo/redo target),
 //! [`canvas_row_drawable_fill`] the selection's SECONDARY highlight (the
-//! still-drawable active row's dimmed fill).
+//! still-drawable active row's dimmed fill) and [`opacity`] the row's
+//! transparency slider (owner request 2026-12-18: the geometry, the
+//! value edit, the no-side-effect rule and the hover tooltip).
 
 mod canvas_row;
 mod canvas_row_drawable_fill;
@@ -24,6 +26,7 @@ mod drag;
 mod fit;
 mod layout;
 mod miniature;
+mod opacity;
 mod resize;
 mod row_interactions;
 mod scroll;

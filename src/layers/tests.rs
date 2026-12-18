@@ -63,6 +63,42 @@ fn a_new_stack_starts_white_and_added_layers_stay_transparent() {
 }
 
 #[test]
+fn every_layer_starts_fully_opaque_and_set_opacity_edits_the_state() {
+    let mut stack = LayerStack::new(32, 32);
+    stack.add_layer(32, 32);
+
+    assert_eq!(
+        stack.layer(0).expect("layer exists").opacity(),
+        100,
+        "the initial layer is fully opaque"
+    );
+    assert_eq!(
+        stack.layer(1).expect("added layer").opacity(),
+        100,
+        "an added layer is fully opaque too"
+    );
+
+    stack.set_opacity(1, 42);
+    assert_eq!(
+        stack.layer(1).expect("added layer").opacity(),
+        42,
+        "set_opacity edits the layer's slider state"
+    );
+    assert_eq!(
+        stack.layer(0).expect("layer exists").opacity(),
+        100,
+        "the other layer's opacity is untouched"
+    );
+
+    // Out-of-range and unknown indices are silent no-ops (the slider
+    // only ever passes valid ones; clamping lives in the widget range).
+    stack.set_opacity(9, 0);
+    stack.set_opacity(usize::MAX, 0);
+    assert_eq!(stack.layer(0).expect("layer exists").opacity(), 100);
+    assert_eq!(stack.layer(1).expect("added layer").opacity(), 42);
+}
+
+#[test]
 fn recorded_ids_stay_unique_across_layers() {
     let mut stack = LayerStack::new(32, 32);
 

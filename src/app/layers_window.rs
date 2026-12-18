@@ -104,6 +104,17 @@ const LAYERS_DEFAULT_WIDTH: f32 = 240.0;
 /// letterboxes INSIDE its fixed box instead of stretching the row).
 const ROW_HEIGHT: f32 = 56.0;
 
+/// The NAME band's height inside a row (owner request 2026-12-18): the
+/// name (and the inline rename editor) occupies the row's TOP half, the
+/// transparency slider owns the bottom band ([`row_paint::opacity_slider_rect`]
+/// — below the name, the name field's exact width).
+const NAME_BAND_H: f32 = ROW_HEIGHT / 2.0;
+
+/// The transparency slider's hover tooltip (owner request 2026-12-18:
+/// no labels on the widget itself, but hovering must say what the slider
+/// is) — the only text the slider carries.
+const OPACITY_SLIDER_TOOLTIP: &str = "Layer opacity";
+
 /// The canvas-size pseudo-row's height (owner request 2026-12-16): about
 /// TWO THIRDS of a layer row — the row has no thumbnail, so it reads
 /// smaller than [`ROW_HEIGHT`], but never cramped (a text-only strip
@@ -203,6 +214,9 @@ struct LayerRequest {
     /// one swap at a time.
     reorder: Option<(usize, usize)>,
     delete: Option<usize>,
+    /// The transparency slider of the row's layer asked for a new value
+    /// (owner request 2026-12-18): (stack index, opacity 0..=100).
+    opacity: Option<(usize, u8)>,
     rename_start: Option<usize>,
     rename_commit: Option<(usize, String)>,
     rename_cancel: bool,
@@ -285,13 +299,14 @@ impl App {
         // 2026-11-11).
         let count = self.layers.count();
         let active = self.layers.active_layer();
-        // Display snapshot (name, visible) — the closure only mutates the
-        // rename buffer, the thumbnail cache and collects the request.
-        let info: Vec<(String, bool)> = (0..count)
+        // Display snapshot (name, visible, opacity) — the closure only
+        // mutates the rename buffer, the thumbnail cache and collects the
+        // request.
+        let info: Vec<(String, bool, u8)> = (0..count)
             .filter_map(|i| {
                 self.layers
                     .layer(i)
-                    .map(|layer| (layer.name().to_string(), layer.visible()))
+                    .map(|layer| (layer.name().to_string(), layer.visible(), layer.opacity()))
             })
             .collect();
         let mut request = LayerRequest::default();
@@ -384,12 +399,13 @@ impl App {
                         let mut rects = Vec::with_capacity(count);
                         for d in 0..count {
                             let index = count - 1 - d;
-                            let (name, visible) = &info[index];
+                            let (name, visible, opacity) = &info[index];
                             self.layer_row(
                                 ui,
                                 index,
                                 name,
                                 *visible,
+                                *opacity,
                                 // The ACTIVENESS is honest here: the ACTIVE
                                 // layer holds it, always. The FILL decides
                                 // inside [`Self::layer_row`] — the primary
