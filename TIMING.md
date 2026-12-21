@@ -20,11 +20,11 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-18 | the duplication round's first `cargo check` (the dev lane; deps warm from the round's warm-up — a fresh sandbox, the crate rebuilt) | **1m 24s** | the cargo print |
+| 2026-12-18 | the duplication round's `cargo build --features mcp` (the dev lane's mcp binary for the Xvfb driver; the dev lane already checked) | **1m 38s** | `time` print |
 | 2026-12-18 | the preview-tint round's first `cargo check` (the dev lane; deps warm from the round's warm-up — a fresh sandbox, the crate rebuilt) | **1m 23s** | the cargo print |
 | 2026-12-18 | the preview-tint round's `cargo build --features mcp` (the dev lane's mcp binary for the Xvfb driver; the dev lane already checked) | **1m 41s** | the cargo print |
 | 2026-12-18 | this round's first `cargo check` (the dev lane's dependency graph + the crate; rustup + the pinned 1.99.1 installed just before — fresh clone, cold) | **1m 23s** | `time` print |
-| 2026-12-18 | this round's `cargo build --features mcp` (the dev lane's mcp binary for the Xvfb driver; the dev lane already checked) | **1m 40s** | `time` print |
-| 2026-12-17 | this round's gates warm-up (`cargo clippy --profile gates --all-targets` — the FIRST compile of the fresh sandbox; rustup + the pinned 1.99.1 installed just before) | **1m 25s** | the warm-up log |
 
 ## Hot
 | 2026-12-17 | this round's full gate after the scroll-cosmetics round (rules + fmt + clippy default/mcp/fill-bench + cargo test 557 default / 570 mcp, +7 tests, 1 ignored) — the gates lane warmed by the round's warm-up + test runs | verify.sh **55 s** (first pass; the final green pass similar) | verify.sh print |

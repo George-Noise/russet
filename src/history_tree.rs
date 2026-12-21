@@ -437,6 +437,15 @@ impl LayerTree {
     /// (the layer's initial canvas). Ids are allocated by the caller — the
     /// document-wide counter in [`crate::layers::LayerStack`].
     pub fn new(root_id: NodeId, root_snapshot: Vec<u8>) -> Self {
+        Self::new_at(root_id, root_snapshot, (0, 0))
+    }
+
+    /// [`LayerTree::new`] plus the Start root's plane position. The
+    /// duplicate-layer path uses it (owner request 2026-12-18): a
+    /// duplicated layer's Start root holds the ORIGINAL's clone-point state
+    /// — snapshot AND placement — so a Start-root click restores exactly
+    /// what the clone was born with; every other tree starts at (0,0).
+    pub fn new_at(root_id: NodeId, root_snapshot: Vec<u8>, root_pos: (i64, i64)) -> Self {
         Self {
             nodes: vec![TreeNode {
                 id: root_id,
@@ -444,7 +453,7 @@ impl LayerTree {
                 kind: ActionKind::Start,
                 color: Color32::WHITE,
                 color2: None,
-                pos: (0, 0),
+                pos: root_pos,
                 resize: None,
                 crop: None,
                 snapshot: root_snapshot,

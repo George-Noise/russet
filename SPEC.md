@@ -593,6 +593,25 @@ and the canvas's own resize-only tree; `history_tree.rs` the DAG); the prototype
   tree — see the canvas history bullet above): its dot clicks jump the canvas size and
   recalculate no layer. The size model lives entirely in `layers.rs` (`CanvasState`) —
   the pseudo-row is the list's display of it plus the resize and history entry points.
+- **Layer duplication (owner request 2026-12-18):** the bottom toolbar's "Dup" button
+  (right after `+`; a short WORD for now, no icon yet — the "Duplicate layer" tooltip
+  names it) duplicates the ACTIVE layer: the copy lands directly ABOVE its original
+  (one step later in the composite), takes the active slot, and carries the original's
+  CURRENT state — the pixels, the plane position, the visibility and the opacity it had
+  at the clone moment. The name is "<name> copy" (the sequential "Layer N" numbering
+  stays for added layers) and ONE "Layer duplicated" Tool Log row is pushed; the
+  composite re-blends and the document goes dirty. **The history is NOT cloned (the
+  owner's rule): the copy's tree is ONE fresh Start root that BEGINS at the clone point
+  — a deep copy of the original's HEAD-node snapshot (its own bytes, its own
+  document-wide node id, the head's placement as the root's `pos`; the head's snapshot
+  IS the buffer outside an in-flight gesture, so this is exactly the state the user
+  sees). Clone and original keep PERSONAL nodes from then on — no `TreeNode` or
+  snapshot is shared — so a future node-edit feature can change either side without
+  the other ever moving: editing the duplicate's history leaves the original's tree
+  untouched, and a later change to the original's clone-point node cannot reach the
+  duplicate's Start root. Undo / redo / node jumps on one layer never touch the
+  other's tree (`layers.rs::LayerStack::duplicate_layer`; `LayerTree::new_at` supplies
+  the root's placement).**
 
 ### 3.7 Files: New / Open / Save / Save As
 

@@ -230,3 +230,119 @@ fn move_layer_reorders_the_composite_and_follows_the_active() {
     stack.move_layer(0, 1);
     assert_eq!(stack.active_layer_name(), bottom_name);
 }
+
+#[test]
+fn a_duplicate_lands_above_its_original_carrying_the_clone_point_state() {
+    let mut stack = LayerStack::new(16, 16);
+
+    // A real clone point: placement, pixels, then ONE recorded gesture —
+    // the head node holds the layer's live state from then on.
+    stack.active_mut().set_pos((7, -3));
+    stack
+        .active_mut()
+        .pixmap_mut()
+        .fill(Color::from_rgba8(0, 0, 255, 255));
+    stack
+        .record_action(ActionKind::Pencil, Color32::BLACK, None)
+        .expect("encoded");
+    stack.set_visible(0, false);
+    stack.set_opacity(0, 42);
+    let original_head = stack.layer_head(0).expect("original head");
+
+    let clone = stack.duplicate_layer(0).expect("duplicated");
+
+    assert_eq!(clone, 1, "the copy lands directly above its original");
+    assert_eq!(stack.count(), 2);
+    assert_eq!(stack.active_layer(), 1, "the copy becomes active");
+
+    let copy = stack.layer(1).expect("copy exists");
+    assert_eq!(copy.name(), "Layer 1 copy");
+    assert!(!copy.visible(), "the display state is carried");
+    assert_eq!(copy.opacity(), 42, "the display state is carried");
+    assert_eq!(copy.pos(), (7, -3), "the clone-point placement is carried");
+    assert_eq!(
+        copy.pixmap().data(),
+        stack.layer(0).expect("original").pixmap().data(),
+        "the copy's pixels are the original's current ones"
+    );
+
+    // The clone's history: ONE fresh Start root beginning at the clone
+    // point — the original's tree is NOT cloned, nothing is shared.
+    let nodes = stack.layer_nodes(1).expect("clone tree");
+    assert_eq!(nodes.len(), 1, "the clone starts with its Start root only");
+    assert_eq!(nodes[0].kind, ActionKind::Start);
+    assert_eq!(nodes[0].pos, (7, -3), "the root carries the clone point");
+    assert_ne!(
+        nodes[0].id, original_head,
+        "the clone's root is its own document-wide node"
+    );
+    let born = decode_snapshot(&nodes[0].snapshot).expect("decodes");
+    assert_eq!(
+        born.data(),
+        stack.layer(0).expect("original").pixmap().data(),
+        "the Start root holds the clone-point pixels"
+    );
+    assert_eq!(
+        stack.layer_nodes(0).map(|nodes| nodes.len()),
+        Some(2),
+        "the original's tree is untouched"
+    );
+    assert_eq!(stack.layer_head(0), Some(original_head));
+}
+
+#[test]
+fn a_duplicate_grows_its_own_history_without_touching_the_original() {
+    let mut stack = LayerStack::new(16, 16);
+    stack
+        .record_action(ActionKind::Pencil, Color32::BLACK, None)
+        .expect("encoded");
+    stack.duplicate_layer(0).expect("duplicated");
+    let original_nodes_before = stack.layer_nodes(0).map(|nodes| nodes.len());
+    let original_head_before = stack.layer_head(0);
+    let clone_root_id = stack.layer_head(1).expect("clone's Start root");
+    let clone_root_snapshot = stack.layer_nodes(1).expect("clone tree")[0]
+        .snapshot
+        .clone();
+
+    // The clone takes a gesture of its own: its tree grows, the original's
+    // stays exactly as it was (own nodes — no shared state).
+    stack.set_active_layer(1);
+    stack
+        .record_action(ActionKind::Brush, Color32::RED, None)
+        .expect("encoded");
+    assert_eq!(stack.layer_nodes(1).map(|nodes| nodes.len()), Some(2));
+    assert_ne!(stack.layer_head(1), Some(clone_root_id));
+    assert_eq!(
+        stack.layer_nodes(0).map(|nodes| nodes.len()),
+        original_nodes_before
+    );
+    assert_eq!(stack.layer_head(0), original_head_before);
+
+    // Undo returns the clone to ITS OWN Start root — the clone-point
+    // state it was born with, from its own bytes.
+    assert!(stack.undo());
+    assert_eq!(stack.layer_head(1), Some(clone_root_id));
+    let restored =
+        decode_snapshot(&stack.layer_nodes(1).expect("clone tree")[0].snapshot).expect("decodes");
+    let born = decode_snapshot(&clone_root_snapshot).expect("decodes");
+    assert_eq!(restored.data(), born.data(), "the clone root is intact");
+
+    // The original then jumps back to ITS Start root and takes a gesture:
+    // the clone's tree never moves with it.
+    stack.set_active_layer(0);
+    assert!(stack.jump_to(stack.layer_nodes(0).expect("original tree")[0].id));
+    stack
+        .record_action(ActionKind::Eraser, Color32::GREEN, None)
+        .expect("encoded");
+    assert_eq!(stack.layer_nodes(1).map(|nodes| nodes.len()), Some(2));
+    assert_eq!(stack.layer_head(1), Some(clone_root_id));
+    assert_eq!(
+        stack.layer_nodes(1).expect("clone tree")[0].snapshot,
+        clone_root_snapshot,
+        "the clone's Start root never changes with the original"
+    );
+
+    // Out-of-range indices are refused, not panicked.
+    assert_eq!(stack.duplicate_layer(9), None);
+    assert_eq!(stack.count(), 2);
+}

@@ -214,6 +214,9 @@ struct LayerRequest {
     /// one swap at a time.
     reorder: Option<(usize, usize)>,
     delete: Option<usize>,
+    /// The toolbar's "Dup" button asked for a copy of the ACTIVE layer
+    /// (owner request 2026-12-18): the stack index to duplicate.
+    duplicate: Option<usize>,
     /// The transparency slider of the row's layer asked for a new value
     /// (owner request 2026-12-18): (stack index, opacity 0..=100).
     opacity: Option<(usize, u8)>,

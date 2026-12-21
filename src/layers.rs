@@ -15,9 +15,9 @@
 //!   2026-12-16).
 //! - [`LayerStack`]: the ordered stack (index 0 = bottom of the composite),
 //!   the ACTIVE layer, the document-wide node-id counter, the canvas's
-//!   size state and the layer management ops (add / remove / rename /
-//!   visibility / reorder / resize) and the undo/redo/jump drivers for
-//!   the active layer and the canvas.
+//!   size state and the layer management ops (add / duplicate / remove /
+//!   rename / visibility / reorder / resize) and the undo/redo/jump drivers
+//!   for the active layer and the canvas.
 //! - Child modules (split 2026-11-16, pure code motion — the 500-line
 //!   file guard): [`snapshot`] (the lossless PNG snapshot codec —
 //!   `encode_snapshot` / `decode_snapshot` — and the top-left crop/pad
@@ -428,6 +428,55 @@ impl LayerStack {
         });
         self.active = self.layers.len() - 1;
         self.active
+    }
+
+    /// Duplicates a layer (owner request 2026-12-18): a copy lands
+    /// directly ABOVE the original (one step later in the composite) and
+    /// becomes active, carrying the ORIGINAL's CURRENT state — the pixels,
+    /// the plane position, the visibility and the opacity it had at the
+    /// clone moment. The clone's history is NOT the original's tree (the
+    /// owner's "no history-tree cloning" rule): it is ONE fresh Start root
+    /// that BEGINS at the clone point — a deep copy of the original's HEAD
+    /// node snapshot (its own bytes, its own document-wide id, the head's
+    /// placement as the root's `pos`). The clone and the original keep
+    /// PERSONAL nodes from then on — no `TreeNode` or snapshot is shared,
+    /// so a future node-edit feature can change one side without the other
+    /// ever moving (editing the duplicate's history leaves the original's
+    /// tree untouched, and a later change to the original's clone-point
+    /// node cannot reach the duplicate's Start root).
+    ///
+    /// Refused (returns `None`) on an out-of-range index; the stack is
+    /// otherwise always duplicable. The name is "<name> copy" (the
+    /// sequential "Layer N" numbering stays for the added layers).
+    pub fn duplicate_layer(&mut self, index: usize) -> Option<usize> {
+        let original = self.layers.get(index)?;
+        let pixmap = original.pixmap.clone();
+        // The clone point: the ORIGINAL's head node state. Outside an
+        // in-flight gesture the head's snapshot IS the buffer (every pixel
+        // write goes through a tree node), so this is exactly the state
+        // the user sees on the layer being duplicated.
+        let head = original.tree.head()?;
+        let head_node = original.tree.node(head)?;
+        let snapshot = head_node.snapshot.clone();
+        let pos = head_node.pos;
+        let name = format!("{} copy", original.name());
+        let visible = original.visible;
+        let opacity = original.opacity;
+        let tree = LayerTree::new_at(self.next_node_id, snapshot, pos);
+        self.next_node_id += 1;
+        self.layers.insert(
+            index + 1,
+            Layer {
+                name,
+                visible,
+                opacity,
+                pixmap,
+                pos,
+                tree,
+            },
+        );
+        self.active = index + 1;
+        Some(index + 1)
     }
 
     /// Removes a layer with its whole history. The LAST layer is refused

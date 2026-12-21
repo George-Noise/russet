@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: layer duplication — the toolbar's "Dup" button copies the ACTIVE layer right above itself, the clone's history is its OWN fresh Start root at the clone point (no tree cloning, no shared nodes; owner request 2026-12-18) | done — full gate green (572 default / 585 mcp, +3 tests); the Xvfb visual-driver pass green + an x11grab frame eyeballed the toolbar (+ \| Dup \| × \| ▲ \| ▼) | The Layers window's bottom toolbar gains "Dup" (right after `+`; a short WORD for now, no icon — the "Duplicate layer" tooltip names it). The copy lands directly ABOVE its original, takes the active slot, and carries the original's CURRENT pixels, plane position, visibility and opacity; "<name> copy" naming; ONE "Layer duplicated" Tool Log row; composite re-blend + dirty. THE HISTORY IS NOT CLONED (the owner's rule): the copy's tree is ONE fresh Start root begun at the clone point — a deep copy of the original's HEAD-node snapshot (own bytes, own document-wide id, the head's placement as the root's `pos` via the new `LayerTree::new_at`). Clone and original keep PERSONAL nodes — no `TreeNode`/snapshot shared — so a future node-edit feature changes either side without the other ever moving. SPEC §3.6 amended; V132 born. |
 | Fix: the in-flight Line/Shape preview draws at the ACTIVE layer's opacity — the pending ink shows the transparency the committed pixels will (owner request 2026-12-18) | done — full gate green (569 default / 582 mcp, +3 tests); the Xvfb visual-driver pass green + a scripted xdotool probe (slider to ~61, a held mid-drag frame vs the released frame — the pending and the committed ink read the same bytes at the same points) | The preview-then-commit gestures' pending paint (the straight/curve/Bezier line, the shape) drew at FULL opacity over a dimmed layer — the ink jumped at the release. The overlay's texture draws now tint by `App::preview_tint` = `layers::display_alpha(active.opacity())` (the composite's own `(255·op + 50)/100` display alpha) — the GPU multiplies every premultiplied channel of the scratch and the frozen multi-calque textures, so the in-flight ink shows the layer's transparency live; 100 = byte-exact former WHITE, 0 = hidden like the composite hides the layer; the tint reads live; the anchor/guide affordances stay full-color; the freehand wet path was already exact. RESIDUAL (F27): over the canvas view's DARK checker squares the pending ink sits ≤ ~12/255 lighter than the committed look at mid opacities (the overlay's alpha blend cannot be exact over a non-white backdrop — the exact path is the wet-display integration, owner-gated); over light squares and at 100 byte-exact. SPEC §3.5 amended; V131 born. |
 | Feat: the layer transparency slider — the row's name column stacks the name and the slider below it (the name field's width, 0..=100, no labels, the hover tooltip names it), the composite scales the layer's premultiplied pixels by opacity/100 (owner request 2026-12-18) | done — full gate green (566 default / 579 mcp, +7 tests); the Xvfb visual-driver pass green through the real mcp binary + the screenshot probe | `Layer::opacity` (u8 0..=100, default 100) is DISPLAY state, not history — like visibility, undo/redo never touch it. The row's name column stacks TWO bands: the name on top, the bare slider below (`row_paint::opacity_slider_rect` — at the row's midline, the NAME FIELD's exact width, `show_value(false)` — no value, no caption) and the hover tooltip names it ("Layer opacity"); a slider click/drag never selects/renames/reorders the row (the eye's own-click rule). The composite multiplies every premultiplied byte by opacity/100 (one integer rounding factor, the premultiplied invariant survives): 100 = bit-exact identity, 0 skips the layer; thumbnails stay UNDIMMED; Save/MCP export see it through the composite; a change re-blends + dirties. SPEC §3.6 amended; V130 born. |
 | Debts: the bookkeeping round — V119–V129 verified in one chat batch (owner 2026-12-17) | done — docs-only gate (rules.sh HARD-green, delivery byte-compares green; no cargo per the docs-only shortcut) | The eleven rows left DEBTS-verification.md's open table for the Resolved list in the same edit (one batch note groups them). The open table keeps V106 (nix build after the winresource/resvg lock bump) and V80 (the permission-locked fill/wand bench) + the verified V32 anchor row; DEBTS-functional.md untouched — F26..F5 all open. The 4-newest ask: V106, V80, F26, F24. |
@@ -75,7 +76,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 569 green (± `--features mcp` → 582; 1 ignored) — 2026-12-18, the preview-tint round. The Xvfb visual-driver pass green through the real mcp binary + the scripted xdotool tint probe green.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 572 green (± `--features mcp` → 585; 1 ignored) — 2026-12-18, the layer-duplication round. The Xvfb visual-driver pass green through the real mcp binary; the toolbar frame eyeballed.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -86,6 +87,40 @@
 ## Log — newest first. Insert a new entry directly under this heading. The
 ## older entries live in PROGRESS-archive.md (compacted THIRTEEN times 2026-12-15..18;
 ## the thirteenth moved the three 2026-12-17 feature/fix entries).
+
+### 2026-12-18 — `Feat:` layer duplication — the toolbar's "Dup" button copies the ACTIVE layer right above itself, the clone's history is its OWN fresh Start root at the clone point (no tree cloning, no shared nodes, owner request in chat)
+
+- **What:** the Layers window's bottom toolbar gains "Dup" (right after `+`; a short WORD for
+  now, no icon yet — the "Duplicate layer" tooltip names it, owner's wording). It duplicates the
+  ACTIVE layer: the copy lands directly ABOVE its original (one step later in the composite),
+  takes the active slot, and carries the original's CURRENT state — pixels, plane position,
+  visibility, opacity; the name is "<name> copy" (the "Layer N" numbering stays for added
+  layers); ONE "Layer duplicated" Tool Log row; composite re-blend + dirty. THE HISTORY IS NOT
+  CLONED (the owner's rule): the copy's tree is ONE fresh Start root BEGUN at the clone point —
+  a deep copy of the original's HEAD-node snapshot (its own bytes, its own document-wide node
+  id, the head's placement as the root's `pos`; `LayerTree::new_at` is the new constructor,
+  `new` delegates at (0,0)). Clone and original keep PERSONAL nodes — no `TreeNode`/snapshot is
+  shared — so a future node-edit feature changes either side without the other ever moving.
+  Out-of-range indices are refused (`None`), no panic.
+- **Files:** `src/history_tree.rs` (`LayerTree::new_at`), `src/layers.rs`
+  (`LayerStack::duplicate_layer` + the module doc), `src/app/layers_window.rs`
+  (`LayerRequest::duplicate`), `src/app/layers_window/toolbar.rs` (the "Dup" button,
+  `App::duplicate_layer`, the module doc), `SPEC.md` §3.6 (the duplication bullet),
+  DEBTS-verification.md (V132), TIMING.md (+2 rows), PROGRESS.md (this entry + the snapshot +
+  the stamp). Tests (+3): `layers/tests.rs` (+2: the clone-point copy with its own Start root /
+  the mutual independence of the two trees), `app/layers_window/tests/toolbar.rs` (+1: the
+  request copies the active layer above itself, carries the display state, logs ONE row,
+  refuses out-of-range). No files added or removed.
+- **Dependencies:** none added, none changed.
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
+  default/mcp/fill-bench `-D warnings` clean, cargo test **572 default / 585 mcp**, +3 tests,
+  1 ignored) — 51 s hot; the SANDBOX.md Xvfb rider: ALL VISUAL-DRIVER SCENARIOS GREEN through
+  the real mcp binary, and an x11grab frame shows the toolbar reading `+ | Dup | × | ▲ | ▼`
+  (no xdotool in this sandbox — the click path itself is the toolbar request test's).
+- **Owner-checks:** V132 born — the human pass on Windows: the Dup look/tooltip, the copy above
+  the original with the carried pixels/opacity/visibility, the clone's Start-root-only tree,
+  the two trees' mutual independence.
+- **Commit title:** `Feat: layer duplication — the Layers toolbar's Dup copies the active layer above itself, its history a fresh Start root at the clone point (own nodes, no tree cloning)`
 
 ### 2026-12-18 — `Fix:` the in-flight Line/Shape preview draws at the ACTIVE layer's opacity — the pending ink shows the transparency the committed pixels will (the slider's follow-up, owner request in chat)
 

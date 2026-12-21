@@ -1,6 +1,6 @@
 //! The Layers window's bottom toolbar and the layer mutations its
-//! requests drive: add / delete / move for the ACTIVE layer, the live
-//! reorder the drag and the context menu share, and the request
+//! requests drive: add / duplicate / delete / move for the ACTIVE layer,
+//! the live reorder the drag and the context menu share, and the request
 //! application the frame's post-pass runs. Pure code motion out of the
 //! parent (the file-guard split): every line moved verbatim, no behavior
 //! change.
@@ -12,6 +12,7 @@ use eframe::egui::{Color32, Vec2};
 
 impl App {
     /// The bottom toolbar (owner request 2026-12-11): `+` adds a layer,
+    /// `Dup` duplicates the ACTIVE layer (owner request 2026-12-18),
     /// `×` deletes the ACTIVE layer (the same confirm dialog as the former
     /// per-row ×), ▲/▼ move the ACTIVE layer — the per-row ×/▲/▼ are gone.
     /// The below-scroll block's full height reserve (the pinned canvas
@@ -41,6 +42,16 @@ impl App {
             }
             if add.clicked() {
                 request.add = true;
+            }
+            // "Dup" duplicates the ACTIVE layer (owner request 2026-12-18):
+            // a short WORD for now, no icon yet — the tooltip names the
+            // action, so the button reads from UX ("duplicate this layer").
+            let dup = ui.button("Dup").on_hover_text("Duplicate layer");
+            if dup.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if dup.clicked() {
+                request.duplicate = Some(active);
             }
             let del = ui
                 .add_enabled(count > 1, egui::Button::new("×").small())
@@ -103,6 +114,12 @@ impl App {
     pub(super) fn apply_layer_request(&mut self, request: LayerRequest) {
         if request.add {
             self.add_layer();
+        }
+        if let Some(index) = request.duplicate {
+            // The "Dup" toolbar button (owner request 2026-12-18): the
+            // copy lands above its original and takes the active slot
+            // (see [`Self::duplicate_layer`]).
+            self.duplicate_layer(index);
         }
         if let Some(index) = request.select {
             self.switch_active_layer(index);
@@ -203,6 +220,20 @@ impl App {
         self.refresh_composite();
         self.dirty = true;
         self.action_log.push("Layer added");
+    }
+    /// "Dup" (owner request 2026-12-18): a copy of the layer directly
+    /// ABOVE its original, active, carrying the original's CURRENT pixels,
+    /// placement, visibility and opacity. The clone's history is its OWN
+    /// fresh Start root at the clone point — no history-tree cloning, no
+    /// shared nodes (see [`crate::layers::LayerStack::duplicate_layer`]).
+    pub(super) fn duplicate_layer(&mut self, index: usize) {
+        let Some(new_index) = self.layers.duplicate_layer(index) else {
+            return;
+        };
+        self.switch_active_layer(new_index);
+        self.refresh_composite();
+        self.dirty = true;
+        self.action_log.push("Layer duplicated");
     }
     fn toggle_layer_visibility(&mut self, index: usize) {
         let visible = self.layers.layer(index).map(|layer| layer.visible());
