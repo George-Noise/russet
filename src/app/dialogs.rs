@@ -296,6 +296,63 @@ impl App {
             forget_dialog_position(ctx, id);
         }
     }
+
+    /// The STARTUP PROMPT (owner request 2026-12-21, SPEC §3.15): if the
+    /// user made a screenshot within the last minute before the app
+    /// opened, the app asks at STARTUP — the modal "Edit last
+    /// screenshot?" (the shortest readable form of the question — the
+    /// owner asked to spend none of the user's reading time). The row is
+    /// the §3.7 convention (Yes = the affirmative, rightmost, via
+    /// [`dialog_button_row_focused`]); the YES button holds the keyboard
+    /// focus from the first rendered frame (the one-time request —
+    /// `startup_prompt_focus_done`), so ENTER answers Yes and ESC answers
+    /// No; the buttons click the same answers, and the ✕ close counts as
+    /// No (the prompt is one-shot — it never re-asks in the session, so
+    /// there is no "answered nothing" state). The keys are CONSUMED here
+    /// (nothing else in the frame sees them); the §3.9 hotkey ladder
+    /// stands down while the prompt is open (`input/hotkeys.rs`),
+    /// covering the focus-lost edge case too.
+    ///
+    /// YES consumes the prompt through [`App::open_startup_prompt`] (the
+    /// file-task slot + the worker-thread decode — the Open route); NO
+    /// just clears the field. Every close path calls
+    /// [`forget_dialog_position`] (the §3.7 dialog-epoch rule).
+    pub(super) fn startup_prompt_dialog(&mut self, ctx: &Context) {
+        if self.startup_prompt.is_none() {
+            return;
+        }
+        let mut yes = false;
+        let mut no = false;
+        let mut open = true;
+        let id = dialog_id("startup_prompt");
+        let focus_yes = !self.startup_prompt_focus_done;
+        dialog_window("Edit last screenshot?", id, ctx)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label("Edit last screenshot?");
+                let (yes_hit, no_hit) = dialog_button_row_focused(ui, "Yes", "No", focus_yes);
+                yes = yes_hit;
+                no = no_hit;
+            });
+        // The keyboard answers: the modal owns Enter/Esc while it is
+        // open (the hotkey ladder stands down — the gate in
+        // `input/hotkeys.rs` — so consuming here is the frame's ONLY
+        // reader of either key).
+        let (enter, escape) = ctx.input_mut(|i| {
+            (
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+            )
+        });
+        self.startup_prompt_focus_done = true;
+        if yes || enter {
+            self.open_startup_prompt(ctx);
+            forget_dialog_position(ctx, id);
+        } else if no || escape || !open {
+            self.startup_prompt = None;
+            forget_dialog_position(ctx, id);
+        }
+    }
 }
 
 /// The About window's whole content, minus the window plumbing (owner
@@ -425,6 +482,23 @@ fn anchor_grid(ui: &mut egui::Ui, selected: &mut ResizeAnchor) {
 /// window, whose first-pass available width is the whole screen (the
 /// quirk recorded in AGENTS.md).
 pub(super) fn dialog_button_row(ui: &mut egui::Ui, primary: &str, secondary: &str) -> (bool, bool) {
+    dialog_button_row_focused(ui, primary, secondary, false)
+}
+
+/// [`dialog_button_row`] with the primary button handed the keyboard focus
+/// on demand (the startup prompt's default-focus-Yes, owner request
+/// 2026-12-21: Enter answers the focused Yes). Re-running the request is
+/// IDEMPOTENT — a fresh window's sizing pass may run the closure twice
+/// (the recorded `request_discard` quirk) and focusing the
+/// already-focused widget changes nothing. The caller decides WHEN to
+/// request (the startup prompt asks on its first rendered frame only, so
+/// Tab-to-No stays reachable afterward).
+pub(super) fn dialog_button_row_focused(
+    ui: &mut egui::Ui,
+    primary: &str,
+    secondary: &str,
+    focus_primary: bool,
+) -> (bool, bool) {
     let mut primary_clicked = false;
     let mut secondary_clicked = false;
     // `right_to_left`: the FIRST widget added lands rightmost, so the
@@ -434,7 +508,11 @@ pub(super) fn dialog_button_row(ui: &mut egui::Ui, primary: &str, secondary: &st
         egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
-            if ui.button(primary).clicked() {
+            let primary_response = ui.button(primary);
+            if focus_primary {
+                primary_response.request_focus();
+            }
+            if primary_response.clicked() {
                 primary_clicked = true;
             }
             if !secondary.is_empty() && ui.button(secondary).clicked() {

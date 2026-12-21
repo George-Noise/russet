@@ -24,7 +24,14 @@ enum ClipboardOp {
 
 impl App {
     pub(in crate::app) fn handle_hotkeys(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() {
+        // The startup prompt's keyboard lease (owner request 2026-12-21,
+        // SPEC §3.15): while the "Edit last screenshot?" modal is open the
+        // ladder stands down COMPLETELY — the modal owns Enter (Yes) and
+        // Esc (No) (its consume runs in `dialogs::startup_prompt_dialog`),
+        // and a stray tool key must not switch tools behind the question's
+        // back even if the modal's button lost the focus (the
+        // wants-keyboard gate alone would cover only the focused case).
+        if ctx.egui_wants_keyboard_input() || self.startup_prompt.is_some() {
             return;
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Num0)) {

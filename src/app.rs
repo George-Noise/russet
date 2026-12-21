@@ -6,6 +6,9 @@
 //!                   `TouchGesture` — pan + pinch zoom, owner requests
 //!                   2026-11-25/2026-11-26)
 //!   [`dialogs`]   — §3.7/§3.8: New / Resize Canvas / unsaved-changes / Error
+//!                   + the startup "Edit last screenshot?" prompt (§3.15,
+//!                   owner request 2026-12-21: the modal, the default-focus
+//!                   Yes, Enter/Esc answering)
 //!   [`document`]  — owner request 2026-11-13: document lifecycle — New/
 //!                   Open/Save, the unsaved-changes gate, the window title
 //!   [`input`]     — owner request 2026-11-13: hotkeys (§3.9), freehand
@@ -518,6 +521,24 @@ pub struct App {
     /// opened from the menu bar's Settings menu; the window itself and
     /// its one dropdown live in [`settings_window`].
     settings_window_open: bool,
+    /// The STARTUP PROMPT's screenshot (owner request 2026-12-21, SPEC
+    /// §3.15): the path of an image written within the last minute before
+    /// the app opened, found ONCE by the Windows probe at launch
+    /// (`file_io::find_recent_screenshot` in `new_with` — Linux/macOS are
+    /// the recorded debt F29, the non-Windows stub answers None there).
+    /// `None` = nothing fresh (or a non-Windows platform): no prompt.
+    /// Answering consumes the option — Yes hands the path to
+    /// `open_startup_prompt` (the file-task slot), No/✕/Esc just clears
+    /// it. `startup_prompt_dialog` (in [`dialogs`]) renders the question.
+    startup_prompt: Option<PathBuf>,
+    /// Whether the startup prompt's YES button has already received its
+    /// one-time keyboard focus (owner request 2026-12-21: the default
+    /// focus sits on Yes, so Enter answers Yes): the request fires on the
+    /// prompt's FIRST rendered frame only — a permanent re-request would
+    /// pin the focus and make Tab-to-No unreachable. Consuming Enter/Esc
+    /// happens in the dialog itself; the §3.9 hotkey ladder stands down
+    /// while the prompt is open (`input/hotkeys.rs`).
+    startup_prompt_focus_done: bool,
 }
 
 impl App {
@@ -533,6 +554,12 @@ impl App {
         if let Some(storage) = cc.storage {
             app.mouse_side.load(storage);
         }
+        // The startup prompt's probe (owner request 2026-12-21, SPEC
+        // §3.15): the app's opening moment — a screenshot written within
+        // the last minute asks for editing (the Windows scan; the
+        // non-Windows stub answers None). The TEST-only constructors skip
+        // this line (no filesystem, no wall-clock in tests).
+        app.startup_prompt = crate::file_io::find_recent_screenshot(std::time::SystemTime::now());
         app
     }
 
@@ -730,6 +757,8 @@ impl App {
             // `new_with` overrides it from eframe's storage.
             mouse_side: mouse_side::MouseSideButtons::default(),
             settings_window_open: false,
+            startup_prompt: None,
+            startup_prompt_focus_done: false,
         };
         // The parsed launch arguments land AFTER the literal (the config
         // tweaks existing fields; see `launch::LaunchConfig::apply_to`).
@@ -1416,6 +1445,11 @@ impl eframe::App for App {
         self.error_dialog(&ctx);
         self.about_dialog(&ctx);
         self.mouse_side_dialog(&ctx);
+        // The startup prompt renders LAST — the topmost window of its
+        // frame (owner request 2026-12-21: the opening question is the
+        // app's first business). Its Enter/Esc answers are consumed
+        // inside; the §3.9 hotkey ladder stands down while it is open.
+        self.startup_prompt_dialog(&ctx);
         self.update_title(&ctx);
     }
 

@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: the startup prompt "Edit last screenshot?" — a screenshot written within the last minute (the Windows folder probe) offers itself for editing at app open, Enter=Yes/Esc=No; debts F29 (the Linux/macOS reach) + F28 (the Bezier optimization) born | done — full gate green (592 default / 605 mcp, +12 tests net); wasm check green | The probe (`file_io/screenshots.rs`, NEW — `std::fs` only, no dependency) runs ONCE in `App::new_with`: the newest image (the §3.7 extensions) with an mtime within the inclusive 60-s window in `Pictures\Screenshots` + the OneDrive redirect (a future mtime saturates to fresh); Windows only (the non-Windows stub answers None — F29). The modal (`dialogs::startup_prompt_dialog`, §3.7 helpers) renders the question as its whole text, Yes rightmost with the ONE-TIME default focus; Enter=Yes opens through the Open route (`file_io::open_image_at`, the worker-thread decode → `apply_loaded`), Esc/No/✕ decline; the §3.9 hotkey ladder stands down while the modal is open. SPEC §3.15 added + the §6 exception; V134 born (the Windows pass). |
 | Fix: the pending Line/Shape ink integrates into the display composite (wet display) — the in-flight preview shows the committed bytes at any layer opacity (the owner's overlap bug, F27 paid) | done — full gate green (580 default / 593 mcp, +10 tests net); the Xvfb visual-driver pass green through the real mcp binary | The pending ink stamps into the wet view of the active layer's plane content (`app/preview/wet.rs`) and the display recomposites with the layer's pixels substituted (`layers::composite_with_wet`) — byte-exact at any opacity, over any backdrop, under the upper layers. The layers' pixmaps and history stay pristine (the commit remains the single writer); cancel restores the plain composite over the touched rect; Save mid-gesture encodes no pending ink; undo/composite_dirty drop or restart the wet. The multi-calque split survives as the rasters' cache. `preview_tint`, `display_alpha` and the three preview textures are retired. SPEC §3.5 amended; V133 born (supersedes V131's wording). |
 | Feat: layer duplication — the toolbar's "Dup" button copies the ACTIVE layer right above itself, the clone's history is its OWN fresh Start root at the clone point (no tree cloning, no shared nodes; owner request 2026-12-18) | done — full gate green (572 default / 585 mcp, +3 tests); the Xvfb visual-driver pass green + an x11grab frame eyeballed the toolbar (+ \| Dup \| × \| ▲ \| ▼) | The Layers window's bottom toolbar gains "Dup" (right after `+`; a short WORD for now, no icon — the "Duplicate layer" tooltip names it). The copy lands directly ABOVE its original, takes the active slot, and carries the original's CURRENT pixels, plane position, visibility and opacity; "<name> copy" naming; ONE "Layer duplicated" Tool Log row; composite re-blend + dirty. THE HISTORY IS NOT CLONED (the owner's rule): the copy's tree is ONE fresh Start root begun at the clone point — a deep copy of the original's HEAD-node snapshot (own bytes, own document-wide id, the head's placement as the root's `pos` via the new `LayerTree::new_at`). Clone and original keep PERSONAL nodes — no `TreeNode`/snapshot shared — so a future node-edit feature changes either side without the other ever moving. SPEC §3.6 amended; V132 born. |
 | Fix: the in-flight Line/Shape preview draws at the ACTIVE layer's opacity — the pending ink shows the transparency the committed pixels will (owner request 2026-12-18) | done — full gate green (569 default / 582 mcp, +3 tests); the Xvfb visual-driver pass green + a scripted xdotool probe (slider to ~61, a held mid-drag frame vs the released frame — the pending and the committed ink read the same bytes at the same points) | The preview-then-commit gestures' pending paint (the straight/curve/Bezier line, the shape) drew at FULL opacity over a dimmed layer — the ink jumped at the release. The overlay's texture draws now tint by `App::preview_tint` = `layers::display_alpha(active.opacity())` (the composite's own `(255·op + 50)/100` display alpha) — the GPU multiplies every premultiplied channel of the scratch and the frozen multi-calque textures, so the in-flight ink shows the layer's transparency live; 100 = byte-exact former WHITE, 0 = hidden like the composite hides the layer; the tint reads live; the anchor/guide affordances stay full-color; the freehand wet path was already exact. RESIDUAL (F27): over the canvas view's DARK checker squares the pending ink sits ≤ ~12/255 lighter than the committed look at mid opacities (the overlay's alpha blend cannot be exact over a non-white backdrop — the exact path is the wet-display integration, owner-gated); over light squares and at 100 byte-exact. SPEC §3.5 amended; V131 born. |
@@ -77,7 +78,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 580 green (± `--features mcp` → 593; 1 ignored) — 2026-12-21, the wet-display round. The Xvfb visual-driver pass green through the real mcp binary.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 592 green (± `--features mcp` → 605; 1 ignored), wasm check green — 2026-12-21, the startup-prompt round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -86,8 +87,52 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted THIRTEEN times 2026-12-15..18;
-## the thirteenth moved the three 2026-12-17 feature/fix entries).
+## older entries live in PROGRESS-archive.md (compacted FOURTEEN times 2026-12-15..21;
+## the fourteenth moved the 2026-12-18 opacity-fix entry).
+
+### 2026-12-21 — `Feat:` the startup prompt asks "Edit last screenshot?" — a screenshot written within the last minute offers itself for editing at app open (the Windows folder probe; Enter=Yes, Esc=No; debts F29 the Linux/macOS reach + F28 the Bezier optimization born, owner request in chat)
+
+- **What:** the owner's two asks landed together. (1) The §3.15 STARTUP PROMPT: if an image file
+  (the §3.7 Open extensions) was written within the last minute in the known Windows screenshot
+  folders (`%USERPROFILE%\Pictures\Screenshots` + the OneDrive redirect), the app opens with ONE
+  modal — "Edit last screenshot?" (the owner's shortest-readable wording), Yes/No per the §3.7
+  convention (Yes rightmost), the YES button holds the ONE-TIME default focus so ENTER = Yes and
+  ESC = No (the ✕ close counts as No — the prompt is one-shot). Yes opens the shot through the Open
+  machinery (`file_io::open_image_at` — the file task's worker-thread decode — then
+  `apply_loaded`); the probe runs ONCE in `App::new_with` (the newest fresh file wins; the
+  boundary is inclusive; a future mtime saturates to fresh; Windows ONLY — the non-Windows stub
+  answers None, debt F29; clipboard-only shots are invisible — a Windows clipboard API would be a
+  dependency ask). While the prompt is open the §3.9 hotkey ladder stands down COMPLETELY (the
+  modal owns Enter/Esc even with the focus lost). (2) The DEBTS: F28 (the Bezier line drawing
+  optimization — the owner-parked intent, no symptom/metric/approach given yet) and F29 (the
+  prompt's Linux/macOS reach), born in this same edit; V134 (the Windows human pass) born in
+  DEBTS-verification.md. SPEC §3.15 added + the §6 exception recorded.
+- **Files:** `src/file_io/screenshots.rs` (NEW — the probe + the pure decision helpers,
+  `any(windows, test)`-gated), `src/file_io.rs` (`open_image_at` — the known-path decode on the
+  existing task pattern — + the shared `decode_image_file` + the re-exports), `src/app.rs` (the
+  `startup_prompt`/`startup_prompt_focus_done` fields, the probe in `new_with` — the test
+  constructors skip it, the dialog call in `ui`, the module-map line), `src/app/dialogs.rs` (the
+  prompt modal + `dialog_button_row_focused` — `dialog_button_row` delegates, all callers
+  unchanged), `src/app/document.rs` (`open_startup_prompt` — the platform cfg glue in the document
+  home), `src/app/input/hotkeys.rs` (the stand-down gate), SPEC.md, DEBTS-functional.md (F28/F29),
+  DEBTS-verification.md (V134), TIMING.md (+4 cold/hot rows), PROGRESS.md (this entry + the
+  snapshot + the stamp + the Log compaction — the 2026-12-18 opacity-fix entry moved to
+  PROGRESS-archive.md verbatim). Tests: `file_io/tests/screenshots.rs` (NEW, +7: the window,
+  boundary, freshest-wins, future-mtime and candidate-set decisions — literal times),
+  `app/tests/startup_prompt.rs` (NEW, +5: the hotkey stand-down + its control, the first-frame Yes
+  focus, Esc=No, Enter=Yes — through headless passes).
+- **Dependencies:** none added, none changed (the probe is plain `std::fs` — no approval-flow
+  round needed).
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
+  default/mcp/fill-bench `-D warnings`, cargo test **592 default / 605 mcp**, +12 tests net, 1
+  ignored) — 42 s hot; `cargo check --target wasm32-unknown-unknown` green (the wasm stub of the
+  Yes path compiles). The Xvfb visual-driver pass NOT re-run (no canvas/preview behavior touched —
+  the prompt is startup-only).
+- **Owner-checks:** V134 born — the human pass on Windows: the fresh-shot launch asks (the modal
+  centered, Yes focused), Enter opens (the file's name in the title, no dirty star), Esc/✕/No
+  decline, an older-than-a-minute shot never asks, no §3.9 hotkey fires while the modal is open,
+  the newest of several fresh shots wins.
+- **Commit title:** `Feat: the startup prompt asks "Edit last screenshot?" — a screenshot written within the last minute (the Windows folder probe) offers itself for editing at app open, Enter=Yes/Esc=No; the Linux/macOS reach and the Bezier optimization recorded as debts F29/F28`
 
 ### 2026-12-21 — `Fix:` the pending Line/Shape ink integrates into the display composite (wet display) — the in-flight preview shows the committed bytes at any layer opacity; the tinted-texture overlay path retired (F27 paid, owner bug report in chat)
 
@@ -164,39 +209,3 @@
   the two trees' mutual independence.
 - **Commit title:** `Feat: layer duplication — the Layers toolbar's Dup copies the active layer above itself, its history a fresh Start root at the clone point (own nodes, no tree cloning)`
 
-### 2026-12-18 — `Fix:` the in-flight Line/Shape preview draws at the ACTIVE layer's opacity — the pending ink shows the transparency the committed pixels will (the slider's follow-up, owner request in chat)
-
-- **What:** the preview-then-commit gestures (the straight/curve/Bezier line, the shape) drew their
-  pending paint at FULL opacity over a dimmed layer — the ink jumped at the release. The overlay's
-  texture draws now carry a tint: `App::preview_tint` = `layers::display_alpha(active.opacity())`
-  (the composite's own display alpha `(255·op + 50)/100` — same integer law, premultiplied invariant
-  survives), applied to the per-frame scratch AND the frozen multi-calque textures (egui's tint is a
-  component-wise vec4 multiply), so the in-flight ink shows the layer's transparency live; 100 =
-  byte-exact former WHITE (the default untouched), 0 hides the pending paint like the composite
-  hides the layer; read live every frame. The affordances (anchors, handle guides, diameter guides)
-  stay full-color; the freehand wet path was already exact. RESIDUAL → **F27** (born, canonical home
-  DEBTS-functional.md): over the canvas view's DARK checker squares the pending ink sits ≤ ~12/255
-  lighter than the committed look at mid opacities (the overlay's alpha blend lets the layer's dimmed
-  content beneath the footprint show through; over light squares byte-identical — measured in the Xvfb
-  probe; the tint path is mathematically incapable of exactness over non-white backdrops — the exact
-  display is the wet-display integration, owner-gated).
-- **Files:** `src/layers/composite.rs` (`display_alpha`), `src/layers.rs` (the re-export),
-  `src/app/preview/overlay.rs` (`App::preview_tint` + the scratch tint + the module doc),
-  `src/app/preview/layers.rs` (the frozen layers' tint), `SPEC.md` §3.5 (the rasterizer bullet grows
-  the tint law), DEBTS-verification.md (V131), DEBTS-functional.md (F27), TIMING.md (+2 rows, 2
-  dropped), PROGRESS.md (this entry + the snapshot + the stamp + the Log compaction — three 2026-12-17
-  entries moved to PROGRESS-archive.md verbatim). Tests: `layers/tests/composite.rs` (+1: display_alpha
-  pinned against the composite's own output), `app/preview/tests/tint.rs` (NEW, +2: the tint follows
-  the ACTIVE layer's opacity, a non-active layer's never tints), `app/preview/tests.rs` (the mod).
-- **Dependencies:** none added, none changed.
-- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
-  default/mcp/fill-bench `-D warnings` clean, cargo test **569 default / 582 mcp**, +3 tests, 1
-  ignored) — 50 s hot; the SANDBOX.md Xvfb rider: ALL VISUAL-DRIVER SCENARIOS GREEN through the real
-  mcp binary + a scripted xdotool probe (a committed line, the slider to ~61, a second line held
-  mid-drag, the released frame): pending and committed ink read the same bytes at the same points
-  (99/99 over the light checker squares; 91→79 over the dark ones = the F27 residual; the old
-  mid-drag look was full-black 0; the white start dot mid-drag is the anchor affordance).
-- **Owner-checks:** V131 born — the human pass on Windows (the pending ink shows the layer's
-  transparency live; the release pops at most the F27 residual; the affordances stay full-color;
-  opacity 100 unchanged).
-- **Commit title:** `Fix: the in-flight Line/Shape preview draws at the active layer's opacity — the pending ink shows the transparency the committed pixels will`

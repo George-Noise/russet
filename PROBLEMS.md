@@ -1,3 +1,27 @@
+### 2026-12-21 — the recycled sandbox triple cost: re-clone + rustup + the mcp lane's first compile
+
+- What happened: the session started from a RECYCLED sandbox (AGENTS.md's standing
+  expectation), and this round's costs stacked three deep: the repo was gone (a fresh
+  `git clone` — seconds, harmless), rustup + the pinned 1.99.1 toolchain were gone
+  (the install ran before anything else, as `sandbox_check.sh` prescribes), and every
+  cargo lane was cold.
+- How it showed up: the first `cargo check` cost ≈1m 22s, the detached gates warm-up
+  ≈1m 39s — both fine and recorded in TIMING.md. The real bite: the MCP feature's
+  FIRST gates-lane compile (clippy + the mcp test binary) ran past TWO 600-s command
+  timeouts — the tool calls were killed mid-compile both times, and the work only
+  completed when re-issued (once as a foreground retry, once as a detached background
+  job whose log the session polled). No work was lost — cargo resumed where the kills
+  left it — but two 10-minute tool calls looked like failures and cost two waiting
+  rounds.
+- What it cost: ~25 minutes of wall-clock across the session, two killed tool calls,
+  one manual background-log detour.
+- What could improve: none actionable on the repo's side — the cold-vs-hot economics
+  are the accepted cost (the warm-target store is retired by owner decision), and the
+  mcp lane's first compile is simply heavier than 600 s from zero on this sandbox.
+  The working pattern (issue the heavy lane DETACHED from the start, poll the log)
+  sidesteps the timeout entirely and is what the next sessions should do by default
+  on a cold sandbox.
+
 ### 2026-12-17 — re-running the gate lanes back-to-back after verify.sh cost a 300 s timeout for nothing
 
 - What happened: after `verify.sh` finished ALL GATES GREEN (41 s, both test lanes hot), the

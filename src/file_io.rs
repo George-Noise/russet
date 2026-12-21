@@ -3,11 +3,16 @@ use tiny_skia::Pixmap;
 use std::path::PathBuf;
 
 mod codecs;
+mod screenshots;
 
 pub(crate) use codecs::{
     DEFAULT_JPEG_QUALITY, DEFAULT_PNG_COMPRESSION, encode_bmp, encode_jpeg_with_quality,
     encode_png_with_compression, pixmap_from_image,
 };
+// The startup prompt's screenshot probe (SPEC §3.15, owner request
+// 2026-12-21): the Windows real scan and the non-Windows "nothing" stub
+// share one name, so the call site in `App::new_with` carries no cfg.
+pub(crate) use screenshots::find_recent_screenshot;
 // The MCP snapshot tool's encoder — its only bin consumer (feature `mcp`,
 // like the `save_image_to` re-export at the bottom); `png_compression_type`
 // stays codecs-internal (its consumers are the codecs and the tests).
@@ -198,13 +203,25 @@ mod native {
         else {
             return Ok(None);
         };
-        let image = image::open(&path).map_err(|err| format!("Failed to open image: {err}"))?;
+        decode_image_file(&path)
+    }
+
+    /// The decode half of the Open path, shared by the picker flow
+    /// ([`open_image_blocking`]) and the startup prompt's KNOWN path
+    /// ([`open_image_at`]): decode → premultiplied pixmap → the display
+    /// name. The error string matches the §3.7 rule (the "Error" popup).
+    fn decode_image_file(path: &Path) -> Result<Option<LoadedImage>, String> {
+        let image = image::open(path).map_err(|err| format!("Failed to open image: {err}"))?;
         let pixmap = pixmap_from_image(image)?;
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "Untitled".to_string());
-        Ok(Some(LoadedImage { pixmap, path, name }))
+        Ok(Some(LoadedImage {
+            pixmap,
+            path: path.to_path_buf(),
+            name,
+        }))
     }
 
     /// The blocking folder picker (the pre-F21 body), worker thread too.
@@ -252,6 +269,20 @@ mod native {
         let (tx, rx) = mpsc::channel();
         spawn_dialog_task(tx, ctx.clone(), || {
             open_image_blocking().map(FileOutcome::Opened)
+        });
+        FileTask { rx }
+    }
+
+    /// The STARTUP PROMPT's open (SPEC §3.15, owner request 2026-12-21):
+    /// the path is KNOWN (the screenshot probe found it) — no dialog, just
+    /// the decode on the SAME worker-thread pattern as [`open_image`] (the
+    /// no-freeze rule: a large screenshot PNG decodes off the UI thread).
+    /// The verdict rides the same [`FileOutcome::Opened`] route, so
+    /// `poll_file_task` applies it exactly like any Open.
+    pub fn open_image_at(ctx: &egui::Context, path: PathBuf) -> FileTask {
+        let (tx, rx) = mpsc::channel();
+        spawn_dialog_task(tx, ctx.clone(), move || {
+            decode_image_file(&path).map(FileOutcome::Opened)
         });
         FileTask { rx }
     }
@@ -501,7 +532,7 @@ mod web {
 #[cfg(all(feature = "mcp", not(target_arch = "wasm32")))]
 pub use native::save_image_to;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{open_image, pick_save_folder, save_image_as};
+pub use native::{open_image, open_image_at, pick_save_folder, save_image_as};
 
 #[cfg(target_arch = "wasm32")]
 pub use web::{open_image, pick_save_folder, save_image_as};

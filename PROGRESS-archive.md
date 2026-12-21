@@ -1,5 +1,42 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-18 — `Fix:` the in-flight Line/Shape preview draws at the ACTIVE layer's opacity — the pending ink shows the transparency the committed pixels will (the slider's follow-up, owner request in chat)
+
+- **What:** the preview-then-commit gestures (the straight/curve/Bezier line, the shape) drew their
+  pending paint at FULL opacity over a dimmed layer — the ink jumped at the release. The overlay's
+  texture draws now carry a tint: `App::preview_tint` = `layers::display_alpha(active.opacity())`
+  (the composite's own display alpha `(255·op + 50)/100` — same integer law, premultiplied invariant
+  survives), applied to the per-frame scratch AND the frozen multi-calque textures (egui's tint is a
+  component-wise vec4 multiply), so the in-flight ink shows the layer's transparency live; 100 =
+  byte-exact former WHITE (the default untouched), 0 hides the pending paint like the composite
+  hides the layer; read live every frame. The affordances (anchors, handle guides, diameter guides)
+  stay full-color; the freehand wet path was already exact. RESIDUAL → **F27** (born, canonical home
+  DEBTS-functional.md): over the canvas view's DARK checker squares the pending ink sits ≤ ~12/255
+  lighter than the committed look at mid opacities (the overlay's alpha blend lets the layer's dimmed
+  content beneath the footprint show through; over light squares byte-identical — measured in the Xvfb
+  probe; the tint path is mathematically incapable of exactness over non-white backdrops — the exact
+  display is the wet-display integration, owner-gated).
+- **Files:** `src/layers/composite.rs` (`display_alpha`), `src/layers.rs` (the re-export),
+  `src/app/preview/overlay.rs` (`App::preview_tint` + the scratch tint + the module doc),
+  `src/app/preview/layers.rs` (the frozen layers' tint), `SPEC.md` §3.5 (the rasterizer bullet grows
+  the tint law), DEBTS-verification.md (V131), DEBTS-functional.md (F27), TIMING.md (+2 rows, 2
+  dropped), PROGRESS.md (this entry + the snapshot + the stamp + the Log compaction — three 2026-12-17
+  entries moved to PROGRESS-archive.md verbatim). Tests: `layers/tests/composite.rs` (+1: display_alpha
+  pinned against the composite's own output), `app/preview/tests/tint.rs` (NEW, +2: the tint follows
+  the ACTIVE layer's opacity, a non-active layer's never tints), `app/preview/tests.rs` (the mod).
+- **Dependencies:** none added, none changed.
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
+  default/mcp/fill-bench `-D warnings` clean, cargo test **569 default / 582 mcp**, +3 tests, 1
+  ignored) — 50 s hot; the SANDBOX.md Xvfb rider: ALL VISUAL-DRIVER SCENARIOS GREEN through the real
+  mcp binary + a scripted xdotool probe (a committed line, the slider to ~61, a second line held
+  mid-drag, the released frame): pending and committed ink read the same bytes at the same points
+  (99/99 over the light checker squares; 91→79 over the dark ones = the F27 residual; the old
+  mid-drag look was full-black 0; the white start dot mid-drag is the anchor affordance).
+- **Owner-checks:** V131 born — the human pass on Windows (the pending ink shows the layer's
+  transparency live; the release pops at most the F27 residual; the affordances stay full-color;
+  opacity 100 unchanged).
+- **Commit title:** `Fix: the in-flight Line/Shape preview draws at the active layer's opacity — the pending ink shows the transparency the committed pixels will`
+
 ### 2026-12-17 — `Feat:` the still-drawable layer row reads a SECONDARY highlight — while the canvas-size pseudo-row holds the selection the paint-active row paints a dimmed selection tint, so the drawable state stays visible (owner request in chat)
 
 - **What:** the 2026-12-17 selection round made the exclusive selection leave the paint-ACTIVE layer's row PLAIN while the pseudo-row held the highlight — the owner noticed the still-drawable state became INVISIBLE ("когда мы выбираем псевдослой у нас всё ещё активен последний выбранный слой на котором мы можем рисовать... давай сделаем его явно видимым... но нужно сделать это другим цветом, каким нибудь второстепенным цветом"). The active row now paints the SECONDARY still-drawable fill while the pseudo-row holds the selection: `row_paint::drawable_row_fill` — the theme's own selection fill at HALF its alpha (pure helper, tested against both themes' egui defaults). The color rides the theme (no hand-picked constant to carry through a selection/theme change), reads as the same hue family's secondary weight, and stays visible in BOTH themes — egui's selection fills are opaque, so the halved one lands as a tinted strip against the plain window fill (dark: the teal over gray 27; light: the light blue over gray 248) and keeps its distance from the dragged row's pressed gray (55/212) and the window fill. The pseudo-row itself keeps the PRIMARY fill, so the two highlights never read as the same state; the exclusivity contract (V127) is otherwise untouched. Mechanics: the call site passes the HONEST activeness again (`index == active` — the `&& !self.canvas_row_selected` mask is gone); `layer_row` decides the fill — the secondary tint while `canvas_row_selected` (the active row being dragged keeps the active-row fill priority, as before: the secondary tint wins over the pressed gray), the primary fill normally, the pressed gray for a non-active dragged row, the window fill elsewhere; the thumbnail's corner cutters ride `row_fill` (they blend into the secondary tint on the drawable row). The still-drawable layer's behavior is unchanged: drawing keeps writing it, the toolbar keeps acting on it, F2 stays a no-op while the pseudo-row holds the selection.

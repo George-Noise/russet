@@ -14,6 +14,7 @@ use super::codecs::{
 };
 
 mod png_knob;
+mod screenshots;
 
 #[test]
 fn png_round_trip_preserves_rgba_bytes() {

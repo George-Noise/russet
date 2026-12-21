@@ -782,6 +782,47 @@ The window currently holds exactly ONE setting:
 
 The choice is the app's ONE persisted setting: the §1 persistence policy carries the full storage rules (the key `"settings/mouse_side_buttons"`, the plain-string encoding, the `Ask`-removes-the-key zero-write default, the 30-s autosave + exit save timing, the corrupt-value-loads-as-Ask rule). `persist_window` (main.rs) and `persist_egui_memory` (app.rs) stay OFF.
 
+### 3.15 The startup prompt: "Edit last screenshot?" (owner request 2026-12-21)
+
+If the user made a screenshot within the LAST MINUTE before the app opened, the app
+ASKS at startup — one modal dialog, built through the shared §3.7 helpers
+(`dialog_window`, centered on the main window, content-hugging). The question is the
+whole text: **"Edit last screenshot?"** — deliberately the shortest readable form, so
+answering costs none of the user's reading time (the owner's wording). The button row
+is the §3.7 convention (the affirmative RIGHTMOST): **Yes / No**, and the YES button
+holds the keyboard focus from the prompt's first rendered frame (a ONE-TIME request —
+a permanent re-request would pin the focus and make Tab-to-No unreachable), so
+**ENTER answers Yes and ESC answers No**; clicking the buttons answers the same way,
+and the ✕ close counts as No (the prompt is one-shot — it never re-asks within the
+session, so there is no "answered nothing" state). The modal CONSUMES Enter and Esc
+while open (nothing else in the frame sees them), and the §3.9 hotkey ladder STANDS
+DOWN completely while the prompt is open — even if the modal's button lost the focus
+(the wants-keyboard gate alone covers only the focused case).
+
+**Yes** opens the screenshot through the SAME machinery as Open (§3.7): the decode on
+the file task's worker thread (the no-freeze rule, F21), then one layer whose canvas
+is the picture, the history restarts, `display_name` = the file name, `current_path`
+= the file, `dirty = false`, zoom 100%, pan (0,0). A decode failure (the file
+vanished between the prompt and the answer) is the §3.7 "Error" popup. **No** just
+closes the prompt — the session continues exactly as a launch without the prompt.
+
+The PROBE runs ONCE at app start (the app's opening moment): it scans the known
+Windows screenshot folders — `%USERPROFILE%\Pictures\Screenshots` (where
+Win+PrintScreen and the Snipping Tool's auto-save write) plus the common OneDrive
+known-folder redirect `%USERPROFILE%\OneDrive\Pictures\Screenshots` — and takes the
+NEWEST image file (the §3.7 Open extensions: png / jpg / jpeg / bmp) whose
+modification time falls within the one-minute window (the boundary is inclusive; an
+mtime in the FUTURE of the probe moment saturates to zero elapsed and counts as
+fresh — a lagging clock still means "just now"). A missing or unreadable folder
+contributes nothing; a failed metadata read skips just that file. Windows ONLY for
+now — Linux and macOS are the recorded debt F29 (the non-Windows probe answers
+"nothing", the prompt never fires, and the shared call sites carry no `cfg`); the
+web build (§3.10) has no filesystem probe — same "nothing". The scan reads the
+filesystem ONCE at startup and nothing else; clipboard-only shots (a Snipping Tool
+without auto-save never writes a file) are NOT seen — seeing them would need the
+Windows clipboard API (a new dependency — the approval flow applies before that can
+change).
+
 ## 4. Milestones — do them in order
 
 ### M0. Scaffold
@@ -875,6 +916,14 @@ Gatekeeper first-launch fixes are documented in README (macOS section) and ride 
 each zip as INSTALL.txt; code signing/notarization stays out of scope until the
 owner decides otherwise. The "macOS and Linux builds/CI" item above narrows to
 **Linux only** by this exception; nothing else is re-enabled.
+
+Exception (owner request, 2026-12-21): the §3.15 STARTUP PROMPT ("edit the last
+screenshot?") is ordered by the owner in chat. It narrows nothing it re-enables —
+its machinery is already in-repo: the probe is plain `std::fs` (no new dependency),
+the decode rides the existing file-task worker thread (the F21 pattern — no new
+multithreading beyond it), and the modal reuses the shared §3.7 dialog helpers.
+Windows-only by the same order (the Linux/macOS reach is debt F29). Nothing else
+on this list is re-enabled.
 
 ## 7. Acceptance checklist — run manually at the end of M9
 

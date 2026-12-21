@@ -5,6 +5,11 @@
 //! the Mouse4/Mouse5 mode (SPEC §3.14). These tests pin that intent: any
 //! future state landing in `save` must be a conscious settings decision,
 //! not an accident.
+//!
+//! Topic files under `tests/` (the ~300-line guard split): the startup
+//! prompt's app-level behavior (`startup_prompt`).
+
+mod startup_prompt;
 
 use super::*;
 

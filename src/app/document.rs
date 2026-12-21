@@ -1,5 +1,7 @@
 //! Document lifecycle of `App`: New / Open / Save / Save As (native AND
-//! web paths), the unsaved-changes gate (`pending_action`), the resets a
+//! web paths), the unsaved-changes gate (`pending_action`), the startup
+//! prompt's YES open (§3.15 — the platform cfg glue lives here, the
+//! document-glue exception of AGENTS.md "Repo facts"), the resets a
 //! NEW document implies (history, visual tree, views, log, camera), and
 //! the window title that mirrors the document state.
 //!
@@ -160,6 +162,37 @@ impl App {
             return;
         }
         self.file_task = Some(file_io::open_image(ctx));
+    }
+
+    /// The STARTUP PROMPT's YES (owner request 2026-12-21, SPEC §3.15):
+    /// the probe's path goes through the SAME file-task slot and
+    /// worker-thread decode as Open (`file_io::open_image_at` — the
+    /// no-freeze rule, F21) and lands in `apply_loaded` like any Open:
+    /// one layer whose canvas is the picture, `current_path` set, the
+    /// history restarted, zoom 100%, pan (0,0). The slot guard keeps the
+    /// single-task invariant (a fresh app's slot is always empty — this
+    /// is the defensive branch, not a reachable one); a busy slot would
+    /// close the prompt without spawning. The prompt field is consumed
+    /// here — the dialog closes with it. Web never runs this path (the
+    /// probe answers None there and the dialog never opens); the wasm
+    /// stub keeps the shared dialog code compiling (the platform cfg
+    /// lives here per AGENTS.md "Repo facts" — the document glue).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn open_startup_prompt(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.startup_prompt.take() else {
+            return;
+        };
+        if self.file_task.is_none() {
+            self.file_task = Some(file_io::open_image_at(ctx, path));
+        }
+    }
+
+    /// The wasm stub of the startup prompt's YES: unreachable (the probe
+    /// answers None on web), present so the shared dialog code compiles
+    /// unchanged.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn open_startup_prompt(&mut self, _ctx: &egui::Context) {
+        self.startup_prompt = None;
     }
 
     /// "Save" (Ctrl+S): opens the in-app "Save Image" dialog (owner request
