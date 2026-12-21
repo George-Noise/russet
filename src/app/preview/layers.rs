@@ -1,14 +1,19 @@
 //! The multi-calque line preview (owner request 2026-12-07): the pending
 //! multi-point line paints through SPLIT layers instead of one whole-line
-//! scratch rebuilt and re-uploaded on every pointer move — the owner's
+//! scratch rebuilt and re-rendered on every pointer move — the owner's
 //! "почему бы не перерисовывать только ту часть, которая изменяется, а
 //! остальное держать в отдельной кальке". The stable pieces live in
-//! CACHED canvas-resolution textures ([`LineLayers`]): the prefix (the
+//! CACHED canvas-clipped rasters ([`LineLayers`]): the prefix (the
 //! line's head up to the split anchor) and, while a vertex/handle grab
 //! moves a MIDDLE anchor, the suffix (the line's tail past the moved
 //! piece) — each rebuilt ONCE per click / grab start. The live TAIL (the
 //! split anchor .. the moving end) re-renders per frame into a small
-//! scratch whose box stays a fraction of the whole line's.
+//! scratch whose box stays a fraction of the whole line's. The rasters
+//! feed the WET DISPLAY ([`super::wet`], 2026-12-21): the frame's stable
+//! and moving pieces stamp into the wet layer view and only the moving
+//! rect's region recomposites — the per-frame RENDER stays tail-sized,
+//! and the display recomposite covers the previous tail's rect ∪ the
+//! current one.
 //!
 //! The split rules, all owner-driven:
 //! - the junction never sits next to a MOVING piece: a junction anchor's
@@ -33,7 +38,7 @@
 //!   fill straight on the layer, so the preview keeps being the commit's
 //!   own output.
 
-use eframe::egui::{self, Color32, Pos2, Rect, TextureHandle, Vec2};
+use eframe::egui::{Pos2, Vec2};
 
 use super::{App, Grab};
 use crate::selection::Mask;
@@ -44,12 +49,12 @@ use crate::tools::{
 
 /// The frozen layers of a pending multi-point line (see the module doc).
 pub(in crate::app) struct LineLayers {
-    /// The cached prefix texture's canvas rect (None = no prefix — the
-    /// plan put the split at the line's head, or the prefix chain
-    /// collapsed and the tail's junction disk stands in for it).
-    prefix: Option<(u32, u32, u32, u32)>,
-    /// The cached suffix texture's canvas rect (same rules).
-    suffix: Option<(u32, u32, u32, u32)>,
+    /// The cached PREFIX raster (None = no prefix — the plan put the split
+    /// at the line's head, or the prefix chain collapsed and the tail's
+    /// junction disk stands in for it).
+    prefix: Option<StrokeScratch>,
+    /// The cached SUFFIX raster (same rules).
+    suffix: Option<StrokeScratch>,
     /// The tail's junction specs: the STATIC sides' steps, reused every
     /// frame (`disk_mine` false — the disks belong to the static sides;
     /// `build_layers` flips a flag when that side rendered nothing).
@@ -175,16 +180,16 @@ impl App {
     /// layers + the live tail, falling back to the whole-line scratch
     /// where the split doesn't apply (translucent ink, a collapsed tail).
     /// `rubber` arrives ALREADY filtered by the overlay's visibility rule
-    /// (no rubber during an existing-piece grab or a fresh pull).
+    /// (no rubber during an existing-piece grab or a fresh pull). The
+    /// frame's rasters land in the WET DISPLAY ([`super::wet`]) — no
+    /// texture drawing here.
     #[allow(clippy::too_many_arguments)] // the flat paint list the Polyline state carries
     pub(in crate::app) fn draw_line_preview(
         &mut self,
-        painter: &egui::Painter,
-        canvas_rect: Rect,
         anchors: &[BezierAnchor],
         rubber: Option<Pos2>,
         grab: Option<Grab>,
-        color: Color32,
+        color: eframe::egui::Color32,
         width: f32,
         mode: LineMode,
         caps: LineCaps,
@@ -195,19 +200,17 @@ impl App {
         // junctions. The rare case pays the whole render.
         if color.a() < 255 {
             self.line_layers = None;
-            self.draw_whole_line_preview(
-                painter,
-                canvas_rect,
-                anchors,
-                rubber,
-                color,
-                width,
-                mode,
-                caps,
-                clip,
-            );
+            let scratch =
+                self.whole_line_scratch(anchors, rubber, color, width, mode, caps, clip.as_ref());
+            // stable_changed: the previous plan's stable stamps (if any)
+            // must vanish with the fallback.
+            self.wet_show(&[], true, scratch.as_ref());
             return;
         }
+
+        // The state moves OUT of self for the frame: its cached rasters
+        // are borrowed below while the wet (also self's) mutates.
+        let mut state = self.line_layers.take();
 
         let canvas = (self.canvas.width, self.canvas.height);
         let n = anchors.len();
@@ -218,20 +221,13 @@ impl App {
             mode,
             canvas,
         };
-        let stale = match &self.line_layers {
+        let stale = match &state {
             Some(l) => l.key != key,
             None => true,
         };
+        let stable_changed = stale;
         if stale {
-            let options = self.canvas_texture_options();
-            // Two mutable handle borrows of DISJOINT fields; the anchors
-            // are the caller's parameter, not self's.
-            let prefix_tex = &mut self.preview_prefix_tex;
-            let suffix_tex = &mut self.preview_suffix_tex;
-            let layers = build_layers(
-                options,
-                prefix_tex,
-                suffix_tex,
+            state = Some(build_layers(
                 anchors,
                 prefix_end,
                 suffix_start,
@@ -242,20 +238,16 @@ impl App {
                 clip.as_ref(),
                 canvas,
                 key,
-            );
-            self.line_layers = Some(layers);
+            ));
         }
 
-        // The frozen layers first (cheap texture draws, no re-render).
-        let (tail_start, tail_end) = {
-            let l = self.line_layers.as_ref().expect("just built or cached");
-            if let Some(r) = l.prefix {
-                self.draw_cached_layer(painter, canvas_rect, &self.preview_prefix_tex, r);
-            }
-            if let Some(r) = l.suffix {
-                self.draw_cached_layer(painter, canvas_rect, &self.preview_suffix_tex, r);
-            }
-            (l.tail_start, l.tail_end)
+        let Some(layers) = state.as_ref() else {
+            // Unreachable (build_layers always produces a value), but the
+            // no-panic rule keeps a fallback: the whole-chain render.
+            let scratch =
+                self.whole_line_scratch(anchors, rubber, color, width, mode, caps, clip.as_ref());
+            self.wet_show(&[], true, scratch.as_ref());
+            return;
         };
 
         // The live tail: the split window plus the rubber when it paints.
@@ -273,107 +265,90 @@ impl App {
             caps,
             canvas,
             clip.as_ref(),
-            tail_start,
-            tail_end,
+            layers.tail_start,
+            layers.tail_end,
         );
         match tail {
-            Some(scratch) => self.paint_stroke_preview(painter, canvas_rect, Some(scratch)),
+            Some(scratch) => {
+                // The frozen pieces first (cached rasters, no re-render),
+                // then the tail — the wet stamps both over the recomposited
+                // region.
+                let stable: Vec<&StrokeScratch> = [&layers.prefix, &layers.suffix]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                self.wet_show(&stable, stable_changed, Some(&scratch));
+                // The frozen layers return to their cache for the next
+                // frame (the borrow above ended with wet_show).
+                self.line_layers = state;
+            }
             // A collapsed tail (the rubber sitting exactly on the split
             // anchor, a one-point gesture): the split cannot represent it
             // — the whole-chain scratch owns the degenerate dot.
             None => {
                 self.line_layers = None;
-                self.draw_whole_line_preview(
-                    painter,
-                    canvas_rect,
+                let scratch = self.whole_line_scratch(
                     anchors,
                     rubber,
                     color,
                     width,
                     mode,
                     caps,
-                    clip,
+                    clip.as_ref(),
                 );
+                self.wet_show(&[], true, scratch.as_ref());
             }
         }
     }
 
-    /// The whole-chain render — the split's fallback (translucent ink, a
-    /// collapsed tail) and the shape the layers must match.
+    /// The whole-chain render's scratch — the split's fallback (translucent
+    /// ink, a collapsed tail) and the shape the layers must match.
     #[allow(clippy::too_many_arguments)] // the flat paint list the Polyline state carries
-    fn draw_whole_line_preview(
-        &mut self,
-        painter: &egui::Painter,
-        canvas_rect: Rect,
+    fn whole_line_scratch(
+        &self,
         anchors: &[BezierAnchor],
         rubber: Option<Pos2>,
-        color: Color32,
+        color: eframe::egui::Color32,
         width: f32,
         mode: LineMode,
         caps: LineCaps,
-        clip: Option<Mask>,
-    ) {
+        clip: Option<&Mask>,
+    ) -> Option<StrokeScratch> {
         let mut list: Vec<BezierAnchor> = anchors.to_vec();
         if let Some(r) = rubber {
             list.push(BezierAnchor::plain(r));
         }
         if list.is_empty() {
-            return;
+            return None;
         }
         let canvas = (self.canvas.width, self.canvas.height);
-        let scratch = match mode {
-            LineMode::Bezier => bezier_scratch(&list, width, color, caps, canvas, clip.as_ref()),
+        match mode {
+            LineMode::Bezier => bezier_scratch(&list, width, color, caps, canvas, clip),
             _ => polyline_scratch(
                 &list.iter().map(|a| a.pos).collect::<Vec<_>>(),
                 width,
                 color,
                 caps,
                 canvas,
-                clip.as_ref(),
+                clip,
             ),
-        };
-        self.paint_stroke_preview(painter, canvas_rect, scratch);
-    }
-
-    /// Draws a frozen layer's cached texture at its canvas rect — no
-    /// re-render, no re-upload (the pixels went to the GPU at build time).
-    /// The tint is the active layer's opacity ([`App::preview_tint`],
-    /// owner request 2026-12-18) — the frozen pieces dim with the tail.
-    fn draw_cached_layer(
-        &self,
-        painter: &egui::Painter,
-        canvas_rect: Rect,
-        tex: &TextureHandle,
-        r: (u32, u32, u32, u32),
-    ) {
-        let scale = self.zoom / self.ctx.pixels_per_point();
-        let min = canvas_rect.min + Pos2::new(r.0 as f32, r.1 as f32).to_vec2() * scale;
-        let rect = Rect::from_min_size(min, egui::vec2(r.2 as f32 * scale, r.3 as f32 * scale));
-        painter.image(
-            tex.id(),
-            rect,
-            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-            self.preview_tint(),
-        );
+        }
     }
 }
 
 /// Builds the frozen layers for the plan (the caller already decided the
 /// rebuild): renders the prefix and the suffix through the commit's own
-/// chain painter, uploads each into its persistent texture handle, and
-/// collects the tail's junction specs. A static side that rendered
-/// NOTHING (its chain collapsed — a coincident-anchor run) flips its
-/// junction's `disk_mine` to the tail: the side's whole body is disks on
-/// the shared anchor, and the tail's one junction disk covers them all.
+/// chain painter into their cached rasters, and collects the tail's
+/// junction specs. A static side that rendered NOTHING (its chain
+/// collapsed — a coincident-anchor run) flips its junction's `disk_mine`
+/// to the tail: the side's whole body is disks on the shared anchor, and
+/// the tail's one junction disk covers them all.
 #[allow(clippy::too_many_arguments)] // the flat rebuild input list
 fn build_layers(
-    options: egui::TextureOptions,
-    prefix_tex: &mut TextureHandle,
-    suffix_tex: &mut TextureHandle,
     anchors: &[BezierAnchor],
     prefix_end: Option<usize>,
     suffix_start: Option<usize>,
-    color: Color32,
+    color: eframe::egui::Color32,
     width: f32,
     mode: LineMode,
     caps: LineCaps,
@@ -382,16 +357,6 @@ fn build_layers(
     key: LayerKey,
 ) -> LineLayers {
     let n = anchors.len();
-    let upload = |tex: &mut TextureHandle, s: StrokeScratch| -> (u32, u32, u32, u32) {
-        tex.set(
-            egui::ColorImage::from_rgba_premultiplied(
-                [s.pm.width() as usize, s.pm.height() as usize],
-                s.pm.data(),
-            ),
-            options,
-        );
-        (s.x, s.y, s.pm.width(), s.pm.height())
-    };
 
     // The prefix [0..=a]: its END is the left junction (the tail's body
     // continues there) — it extends across the smooth turns toward the
@@ -413,7 +378,6 @@ fn build_layers(
                     disk_mine: true,
                 }),
             )
-            .map(|s| upload(prefix_tex, s))
         })
         .unwrap_or(None);
     // The suffix [b..=n-1]: its START is the right junction (the tail's
@@ -436,7 +400,6 @@ fn build_layers(
                 }),
                 None,
             )
-            .map(|s| upload(suffix_tex, s))
         })
         .unwrap_or(None);
 

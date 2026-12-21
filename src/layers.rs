@@ -68,7 +68,7 @@ mod composite;
 mod resize;
 mod snapshot;
 
-pub use composite::{composite, display_alpha};
+pub use composite::{composite, composite_with_wet};
 pub use resize::{reanchored_origin, scaled_origin};
 pub use snapshot::{decode_snapshot, encode_snapshot};
 

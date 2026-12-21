@@ -10,12 +10,13 @@
 //! selection-clipped commits (the drag snapshots the selection mask, the
 //! commit transfers only masked pixels — owner request 2026-11-21),
 //! [`line_edit`] the vertex/handle grab and the cap snapshot (owner
-//! request 2026-12-05), [`tint`] the preview's opacity tint (owner
-//! request 2026-12-18).
+//! request 2026-12-05), [`wet`] the wet-display preview (the committed
+//! bytes at any layer opacity — the F27 payment, owner bug report
+//! 2026-12-21; supersedes the 2026-12-18 tint).
 mod clipped;
 mod colors;
 mod diameter;
 mod line_edit;
 mod shift;
-mod tint;
 mod wells;
+mod wet;

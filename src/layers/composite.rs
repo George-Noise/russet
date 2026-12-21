@@ -11,7 +11,12 @@
 //!
 //! [`composite`] is re-exported from [`super`], so every consumer keeps the
 //! stable `layers::composite` path (`app.rs` is the only caller — the full
-//! `refresh_composite` and the per-stroke `composite_dirty` hot path). The
+//! `refresh_composite` and the per-stroke `composite_dirty` hot path).
+//! [`composite_with_wet`] is the preview's WET-DISPLAY variant (2026-12-21,
+//! F27): the pending gesture's ink is integrated into the DISPLAY BUFFER
+//! by substituting the active layer's pixels with the wet pixmap (the
+//! layer's content with the ink already composited over) — the committed
+//! look at any layer opacity, exactly the bytes the release produces. The
 //! layer state lives in the parent module, the snapshot codec in its
 //! [`super::snapshot`] child.
 
@@ -37,6 +42,48 @@ pub fn composite(
     h: u32,
     origin: (i64, i64),
 ) {
+    composite_impl(layers, None, dst, x, y, w, h, origin);
+}
+
+/// [`composite`] with ONE layer's PIXELS substituted: the stack entry
+/// `wet_index` blends `wet` instead of its own pixmap — same plane
+/// position (`wet` is the CANVAS-rect-sized view of that layer's plane
+/// content), same visibility and opacity. The preview's wet-display
+/// variant: `wet` carries the active layer's content with the pending
+/// gesture's ink composited over, so the region's output is EXACTLY the
+/// bytes the commit produces — the ink merges into the layer (src-over
+/// inside the layer) BEFORE the layer's opacity scales it, never after.
+/// A `wet_index` beyond the stack blends no substitution (the wet is
+/// gone — the plain composite runs).
+#[allow(clippy::too_many_arguments)] // the composite's flat region spec + the wet substitution
+pub fn composite_with_wet(
+    layers: &[Layer],
+    wet_index: usize,
+    wet: &Pixmap,
+    dst: &mut Pixmap,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    origin: (i64, i64),
+) {
+    composite_impl(layers, Some((wet_index, wet)), dst, x, y, w, h, origin);
+}
+
+/// The shared blend loop: clears the region, then premultiplied src-over
+/// per visible layer; `wet` substitutes the given stack entry's pixels
+/// (the wet pixmap is canvas-rect sized — its blend offset is (0, 0)).
+#[allow(clippy::too_many_arguments)] // the composite's flat region spec + the wet substitution
+fn composite_impl(
+    layers: &[Layer],
+    wet: Option<(usize, &Pixmap)>,
+    dst: &mut Pixmap,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    origin: (i64, i64),
+) {
     let dst_w = dst.width();
     let dst_h = dst.height();
     let x0 = x.min(dst_w);
@@ -47,15 +94,41 @@ pub fn composite(
         return;
     }
     clear_region(dst, x0, y0, x1 - x0, y1 - y0);
-    for layer in layers {
+    for (i, layer) in layers.iter().enumerate() {
         if !layer.visible() || layer.opacity() == 0 {
+            continue;
+        }
+        if let Some((index, pixmap)) = wet
+            && i == index
+        {
+            // The substituted layer: `pixmap` IS the canvas-rect-sized view
+            // of its plane content — the blend offset is (0, 0).
+            blend_pixmap_region(
+                pixmap,
+                layer.opacity(),
+                dst,
+                x0,
+                y0,
+                x1 - x0,
+                y1 - y0,
+                (0, 0),
+            );
             continue;
         }
         // dst (px, py) shows layer pixel (px + dx, py + dy) with
         // (dx, dy) = origin − pos: the canvas rect's plane point minus
         // the buffer's own plane corner.
         let offset = (origin.0 - layer.pos().0, origin.1 - layer.pos().1);
-        blend_region(layer, dst, x0, y0, x1 - x0, y1 - y0, offset);
+        blend_pixmap_region(
+            layer.pixmap(),
+            layer.opacity(),
+            dst,
+            x0,
+            y0,
+            x1 - x0,
+            y1 - y0,
+            offset,
+        );
     }
 }
 
@@ -80,32 +153,23 @@ fn scale_premultiplied(value: u8, opacity: u8) -> u32 {
     (u32::from(value) * u32::from(opacity) + 50) / 100
 }
 
-/// The DISPLAY scale of an opacity (0..=100) as one alpha byte:
-/// [`scale_premultiplied`] of an opaque pixel's alpha (255) — the alpha an
-/// opaque pixel of a layer with this opacity shows at through the
-/// composite. Public: the preview overlay multiplies its pending-paint
-/// textures by the same factor (the tint), so the in-flight Line/Shape
-/// ink shows exactly the transparency the committed pixels will (owner
-/// request 2026-12-18); the composite keeps its private scale.
-pub fn display_alpha(opacity: u8) -> u8 {
-    scale_premultiplied(255, opacity) as u8
-}
-
-/// Premultiplied src-over of ONE layer's region into `dst`: for every
-/// channel `out = src + dst * (255 - src_alpha) / 255` (rounded). With
-/// premultiplied data this is exact over-blending for all four channels at
-/// once; the alpha-0 and alpha-255 shortcuts keep flat areas bit-exact.
-/// The layer's premultiplied pixels are first scaled by its opacity
-/// (0..=100 — see [`scale_premultiplied`]); opacity 100 keeps the exact
-/// former bytes (the identity — the alpha-255 copy shortcut holds), any
-/// smaller opacity reaches the general path through the scaled alpha.
-/// The layer's pixmap may be ANY size at ANY plane position (mixed sizes
+/// Premultiplied src-over of ONE source pixmap's region into `dst`: for
+/// every channel `out = src + dst * (255 - src_alpha) / 255` (rounded).
+/// With premultiplied data this is exact over-blending for all four
+/// channels at once; the alpha-0 and alpha-255 shortcuts keep flat areas
+/// bit-exact. The source's premultiplied pixels are first scaled by the
+/// opacity (0..=100 — see [`scale_premultiplied`]); opacity 100 keeps the
+/// exact former bytes (the identity — the alpha-255 copy shortcut holds),
+/// any smaller opacity reaches the general path through the scaled alpha.
+/// The source pixmap may be ANY size at ANY plane position (mixed sizes
 /// and placements are legal since the 2026-12-16 size model): dst pixel
-/// `(px, py)` reads the layer's pixel `(px + dx, py + dy)` — only the
-/// overlap of the dst region with the layer's shifted rect is read, rows
+/// `(px, py)` reads the source pixel `(px + dx, py + dy)` — only the
+/// overlap of the dst region with the source's shifted rect is read, rows
 /// and columns outside it are skipped, never read.
-fn blend_region(
-    layer: &Layer,
+#[allow(clippy::too_many_arguments)] // the region spec's flat form (the composite's own shape)
+fn blend_pixmap_region(
+    src_pixmap: &Pixmap,
+    opacity: u8,
     dst: &mut Pixmap,
     x: u32,
     y: u32,
@@ -113,8 +177,6 @@ fn blend_region(
     h: u32,
     offset: (i64, i64),
 ) {
-    let src_pixmap = layer.pixmap();
-    let opacity = layer.opacity();
     let (dx, dy) = offset;
     let src_w = src_pixmap.width() as i64;
     let src_h = src_pixmap.height() as i64;

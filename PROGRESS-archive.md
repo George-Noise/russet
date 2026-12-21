@@ -5887,3 +5887,70 @@ the `PROGRESS.md` verification stamp. Newest first, same format as the live log.
 - **Owner-checks:** V121 born (the minified favicon in a REAL browser + one `nix run .#web-build-release`
   on his machine — the hook's cargo-run path under the flake lane).
 - **Commit title:** `Build: the release web build minifies the favicon — a trunk post_build hook runs the self-rooted scripts/svgmin helper (usvg round-trip, pixel-exact look, -53.5 %); dev builds stay byte-identical`
+
+### 2026-12-18 — `Feat:` the layer transparency slider — the row's name column stacks the name and the slider below it (the name field's width, 0..=100, no labels, the hover tooltip names it), the composite scales the layer's premultiplied pixels by opacity/100 (owner request in chat)
+
+- **What:** every layer gains OPACITY — `Layer::opacity` (u8 0..=100, default 100: every
+  layer starts fully opaque). DISPLAY state, not history: like visibility, undo/redo restore
+  pixels and never touch it; no Tool Log row (a live slider would flood the log). The row's
+  NAME column stacks TWO bands: the name on top (the row's top half — the inline rename editor
+  sits there too) and the transparency slider below — `row_paint::opacity_slider_rect` (pure,
+  tested): starts at the row's midline (`NAME_BAND_H` = ROW_HEIGHT/2), owns the row's
+  remainder, and is EXACTLY the name field's width (`name_column_width` — the former inline
+  name-label math extracted; the 60-pt floor holds for the slider too). The widget is egui's
+  bare `Slider::new(opacity, 0..=100).show_value(false)` — the Tolerance slider's label-less
+  convention: no value, no caption, no min/max text — and `on_hover_text(OPACITY_SLIDER_TOOLTIP)`
+  names it on hover ("Layer opacity"). The value flows `slider.changed()` →
+  `LayerRequest::opacity` → `App::set_layer_opacity` (a no-op value skips the re-blend):
+  `LayerStack::set_opacity` writes the state, `refresh_composite` re-blends, `dirty` flips.
+  The composite applies the opacity INSIDE the blend: `scale_premultiplied` multiplies every
+  premultiplied byte by opacity/100 — ONE integer rounding factor `(v·op + 50)/100` for all
+  four channels, so the premultiplied invariant color ≤ alpha survives; the opaque copy
+  shortcut holds ONLY at opacity 100; opacity 0 skips the layer in `composite` outright. 100
+  is the bit-exact identity (the pre-feature bytes — pinned by the exact-value tests).
+  Thumbnails stay UNDIMMED (the miniature shows the layer's own pixels, not its composite
+  contribution); a slider click/drag never selects, renames or reorders the row (the eye's
+  own-click rule — the later widget wins the hit test; tested).
+- **Files:** `src/layers.rs` (the opacity field + getter + `set_opacity` + the two Layer
+  construction sites), `src/layers/composite.rs` (the opacity-aware blend — `blend_region`
+  takes the `&Layer` now), `src/app/layers_window.rs` (`NAME_BAND_H`, `OPACITY_SLIDER_TOOLTIP`,
+  the request field, the display snapshot grew to a 3-tuple), `src/app/layers_window/row_paint.rs`
+  (the slider + the name-column helpers), `src/app/layers_window/toolbar.rs` (the request arm
+  + `set_layer_opacity`), `SPEC.md` §3.6 (the slider law, same edit). Tests:
+  `src/layers/tests.rs` (+1 the defaults + set_opacity), `src/layers/tests/composite.rs`
+  (+2 opacity laws), `src/app/layers_window/tests/opacity.rs` (NEW — +4: the geometry, the
+  click's value, the no-side-effect rule, the hover tooltip) and `tests.rs` (the mod + header).
+- **Dependencies:** none added, none changed.
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean,
+  clippy default/mcp/fill-bench `-D warnings` clean, cargo test **566 default / 579 mcp**,
+  1 ignored) — 49 s hot. The GUI-visible feature's rider: `scripts/visual_driver.py` ALL
+  SCENARIOS GREEN through the real mcp binary under Xvfb, plus a screenshot probe (MCP
+  `add_layer` + ffmpeg x11grab frame) confirming the LOOK — two rows, the slider under each
+  name at the name column's width, the handle at 100, no stray labels. TIMING.md: cold
+  `cargo check` 1m 23s, cold `cargo build --features mcp` 1m 40s.
+- **Owner-checks:** V130 born — the human pass of the slider on Windows (the drag feel, the
+  tooltip, the canvas dimming LIVE, Save honoring the opacity, both themes).
+- **Commit title:** `Feat: the layer transparency slider — the row's name column stacks the name and the slider below it (the name field's width, 0..=100, no labels, the hover tooltip names it), the composite scales the layer's premultiplied pixels by opacity/100`
+
+### 2026-12-17 — `Debts:` V119–V129 verified in one chat batch — the open table keeps V106, V80 (+ the V32 anchor)
+
+- **What:** the owner verified ELEVEN open checks in one chat message; their rows left the
+  open table of DEBTS-verification.md for the Resolved list in the same edit (one batch
+  note groups them: the canvas-size pseudo-row family V124/V127/V129, the size-model
+  rework + the anchor grid V125/V126, the tree-scroll cosmetics V128, the Layers
+  window's first-open position V123, the Tool Log hidden-by-default pass V122, the web
+  passes V120/V121 and the post-split smoke V119). The open table now holds V106 (nix
+  build after the winresource/resvg lock bump), V80 (the permission-locked fill/wand
+  bench) and the verified V32 anchor row. DEBTS-functional.md untouched — F26..F5 all
+  stay open; the 4-newest ask becomes V106, V80, F26, F24.
+- **Files:** DEBTS-verification.md, PROGRESS.md (this entry + the snapshot row + the
+  ELEVENTH compaction — the 2026-12-16 size-model entry moved verbatim to
+  PROGRESS-archive.md).
+- **Dependencies:** none added, none changed.
+- **Verified:** docs-only round — the diff touches only `.md` files, so the done-gate is
+  `scripts/rules.sh` ALONE (HARD RULES GREEN; no cargo ran — no fmt/clippy/test, the
+  cold toolchain install skipped per the docs-only shortcut) plus the delivery
+  byte-compares (worktree vs patched base vs unpacked zip, via `scripts/deliver.sh`).
+- **Owner-checks:** none new. The live open checks are V106 and V80; V80 stays
+  permission-locked (the agent runs the bench only on the owner's explicit instruction).
+- **Commit title:** `Debts: V119-V129 verified in one chat batch — the open table keeps V106, V80 (+ the V32 anchor)`

@@ -1,13 +1,18 @@
 //! Interaction and overlay preview for the "preview-then-commit" tools
 //! (owner request 2026-11-10): the Line tool (straight drag / curve
 //! polyline / Bezier anchors) and the Shape tool (rectangle / ellipse
-//! drag). Nothing touches the canvas `Pixmap` until the gesture is
-//! committed, so a cancelled preview never leaves a history snapshot
-//! behind. A child module of `app`, so it can touch `App`'s private
-//! fields; `app.rs` stays the orchestrator. The PURE Shape color rules
-//! (which wells a gesture uses, what the commit records) live in the child
-//! [`colors`]. Holding `Shift` during a Shape drag constrains it to a
-//! proportional square/circle (Paint.NET-style — owner request
+//! drag). The layers' pixmaps and the history never see the pending
+//! paint — the commit stays the single writer of layer pixels — and a
+//! cancelled preview leaves no trace and no history snapshot behind. The
+//! pending paint's DISPLAY goes through the wet integration
+//! ([`wet`], 2026-12-21 — the F27 payment): the display buffer
+//! recomposites over the ink's region with the active layer's pixels
+//! substituted by the wet view, so the preview shows the committed bytes
+//! at any layer opacity. A child module of `app`, so it can touch `App`'s
+//! private fields; `app.rs` stays the orchestrator. The PURE Shape color
+//! rules (which wells a gesture uses, what the commit records) live in
+//! the child [`colors`]. Holding `Shift` during a Shape drag constrains
+//! it to a proportional square/circle (Paint.NET-style — owner request
 //! 2026-11-16), live, through the pure [`proportional_current`]; the
 //! TESTING diameter-circle rule (owner request 2026-11-21) replaces that
 //! for the Ellipse kind through the pure [`diameter_rect`].
@@ -23,8 +28,10 @@ mod commit;
 mod geometry;
 mod layers;
 mod overlay;
+mod wet;
 
 pub(super) use layers::LineLayers;
+pub(in crate::app) use wet::WetPreview;
 
 use geometry::{diameter_guides, diameter_rect, proportional_current};
 
@@ -199,6 +206,7 @@ impl App {
         if let PreviewState::Polyline { .. } = self.preview {
             if escape {
                 self.preview = PreviewState::None;
+                self.wet_clear();
                 return;
             }
             if enter || primary_double || secondary_pressed {
@@ -321,6 +329,7 @@ impl App {
                     // shape tools); nothing was committed, so no snapshot.
                     self.preview = PreviewState::None;
                     self.is_stroking = false;
+                    self.wet_clear();
                     return;
                 }
                 if let Some(pos) = pos
@@ -473,6 +482,7 @@ impl App {
                     points.pop();
                     if points.is_empty() {
                         self.preview = PreviewState::None;
+                        self.wet_clear();
                     }
                 }
             }
@@ -499,11 +509,13 @@ impl App {
                 if stale {
                     self.preview = PreviewState::None;
                     self.is_stroking = false;
+                    self.wet_clear();
                 }
             }
             PreviewState::Polyline { mode, .. } => {
                 if self.tools.tool != Tool::Line || self.tools.line_mode != mode {
                     self.preview = PreviewState::None;
+                    self.wet_clear();
                 }
             }
             PreviewState::None => {}
@@ -514,6 +526,7 @@ impl App {
     pub(super) fn cancel_preview(&mut self) {
         self.preview = PreviewState::None;
         self.is_stroking = false;
+        self.wet_clear();
     }
 }
 

@@ -190,25 +190,17 @@ pub struct App {
     canvas: Canvas,
     canvas_tex: egui::TextureHandle,
     checker_tex: egui::TextureHandle,
-    /// The line gesture's raster PREVIEW texture (owner request
-    /// 2026-12-05): the commit's own rasterizer draws the pending stroke
-    /// into an off-layer scratch each frame and the overlay uploads it
-    /// here — the preview cannot differ from the commit. Starts 1×1
-    /// transparent; resized by the upload every preview frame. Now the
-    /// multi-calque preview's LIVE TAIL only (owner request 2026-12-07).
-    preview_stroke_tex: egui::TextureHandle,
-    /// The multi-calque preview's FROZEN layer textures (owner request
-    /// 2026-12-07): the pending line's stable prefix (and, while a middle
-    /// node/handle is grabbed, its suffix) as canvas-resolution caches —
-    /// rendered once per click / grab start, drawn every frame without a
-    /// re-render. Starts 1×1 transparent.
-    preview_prefix_tex: egui::TextureHandle,
-    preview_suffix_tex: egui::TextureHandle,
     /// The frozen layers' plan state ([`preview::LineLayers`]): the split
-    /// plan, the junction specs and the cached rects. `None` = no pending
-    /// polyline, the split doesn't apply (translucent ink, a collapsed
-    /// tail), or the plan moved and the next frame rebuilds.
+    /// plan, the junction specs and the cached rasters. `None` = no
+    /// pending polyline, the split doesn't apply (translucent ink, a
+    /// collapsed tail), or the plan moved and the next frame rebuilds.
     line_layers: Option<preview::LineLayers>,
+    /// The wet-display state of a pending preview gesture
+    /// ([`preview::WetPreview`], 2026-12-21 — the F27 payment): the
+    /// active layer's plane view + the rect bookkeeping of what the
+    /// display currently shows wet. `None` = no pending gesture, nothing
+    /// displayed wet.
+    wet: Option<preview::WetPreview>,
     tools: ToolState,
     /// The tool active on the previous frame: switching it cancels any
     /// pending preview gesture or text entry (see `draw_canvas`).
@@ -613,32 +605,15 @@ impl App {
             wrap_mode: egui::TextureWrapMode::Repeat,
             mipmap_mode: None,
         };
-        let preview_prefix_tex = ctx.load_texture(
-            "preview-frozen-prefix",
-            egui::ColorImage::new([1, 1], vec![egui::Color32::TRANSPARENT]),
-            checker_options,
-        );
-        let preview_suffix_tex = ctx.load_texture(
-            "preview-frozen-suffix",
-            egui::ColorImage::new([1, 1], vec![egui::Color32::TRANSPARENT]),
-            checker_options,
-        );
         let checker_tex = ctx.load_texture("checker", checker, checker_options);
-        let preview_stroke_tex = ctx.load_texture(
-            "preview-stroke",
-            egui::ColorImage::new([1, 1], vec![egui::Color32::TRANSPARENT]),
-            checker_options,
-        );
 
         let mut app = Self {
             ctx: ctx.clone(),
             canvas,
             canvas_tex,
             checker_tex,
-            preview_stroke_tex,
-            preview_prefix_tex,
-            preview_suffix_tex,
             line_layers: None,
+            wet: None,
             tools: ToolState::new(),
             last_tool: Tool::Pencil,
             layers: LayerStack::new(width, height),
@@ -1077,8 +1052,12 @@ impl App {
     }
 
     /// Re-blends the whole composite and uploads the full texture — after
-    /// undo/redo/jumps, layer ops and document resets.
+    /// undo/redo/jumps, layer ops and document resets. The wet display (a
+    /// pending preview's ink) is part of NO layer state — the full re-blend
+    /// already erased it, so only the state drops (the next preview frame
+    /// restarts it against the current layers).
     pub(super) fn refresh_composite(&mut self) {
+        self.wet = None;
         let (width, height) = (self.canvas.width, self.canvas.height);
         let origin = self.layers.canvas_origin();
         crate::layers::composite(
@@ -1094,8 +1073,14 @@ impl App {
     }
 
     /// Re-blends ONLY the stroke's dirty region into the display buffer —
-    /// the per-segment hot path of the freehand tools.
+    /// the per-segment hot path of the freehand tools. A pending preview's
+    /// wet display must go first: no layer write can be pending alongside
+    /// it (a preview tool holds the pointer; the exotic coexistences — an
+    /// undo/redo or another writer mid-polyline — stale the wet's base),
+    /// so the restore recomposites the touched rect and the state drops.
+    /// A no-op whenever no preview is pending (the hot paths' case).
     pub(super) fn composite_dirty(&mut self, x: u32, y: u32, w: u32, h: u32) {
+        self.wet_clear();
         let origin = self.layers.canvas_origin();
         crate::layers::composite(
             self.layers.stack(),

@@ -213,6 +213,10 @@ impl App {
     /// error surfaces through the error popup and the dialog STAYS OPEN so
     /// the name can be fixed.
     pub(super) fn commit_save_dialog(&mut self) -> bool {
+        // The save encodes the DISPLAY buffer — a pending preview's wet
+        // ink must leave it first (the pending paint is not document
+        // state; the next preview frame re-integrates it).
+        self.wet_clear();
         self.save_quality = self.save_quality.clamp(1, 100);
         self.save_png_compression = self.save_png_compression.min(9);
         let name = compose_file_name(&self.save_file_name, self.save_format);

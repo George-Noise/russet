@@ -1,31 +1,31 @@
 //! The preview OVERLAY (pure code motion, owner-approved 2026-11-21
 //! file-guard split): [`draw_preview_overlay`], the live on-canvas drawing
 //! of every in-flight gesture (the straight/curve/Bezier line, the shape,
-//! the diameter guides) — painter-only, no canvas writes. Method on [`App`].
+//! the diameter guides). Painter-only for the AFFORDANCES; the pending
+//! PAINT goes through the wet display ([`super::wet`], 2026-12-21 — the
+//! F27 payment): the frame's rasters (the commit's own rasterizer's
+//! output) stamp into the wet layer view and the display buffer
+//! recomposites over the ink's region — the preview shows the committed
+//! bytes at any layer opacity, over any backdrop, under the layers above
+//! the active one.
 //!
-//! EVERY preview-then-commit gesture's preview is the COMMIT'S OWN
-//! RASTERIZER (owner requests 2026-12-05 for the lines, 2026-12-06 for the
-//! shapes): the pending paint is rasterized into an off-layer scratch (the
-//! same path builders / paint body, canvas crop and selection clip the
-//! commit runs) and uploaded as a texture — the preview cannot differ from
-//! the commit, and egui's feathered stroke can no longer spike on a tight
-//! curvature (the size-100 ellipse's bowtie fans in the owner's
-//! screenshots) or drift (the line previews' oversized start circle, the
-//! missing end cap, the miter corners). The vertex/handle markers and the
-//! diameter guides draw on top as egui shapes: they are UI affordances,
-//! not paint.
-//!
-//! The pending paint's TEXTURES draw with the ACTIVE layer's opacity
-//! ([`App::preview_tint`], owner request 2026-12-18): the tint is the
-//! composite's own display alpha ([`crate::layers::display_alpha`]), so
-//! the in-flight ink shows the same transparency the committed pixels
-//! will and the release never changes the look. The affordances stay
-//! full-color.
+//! EVERY preview-then-commit gesture's raster is the COMMIT'S OWN
+//! RASTERIZER (owner requests 2026-12-05 for the lines, 2026-12-06 for
+//! the shapes): the pending paint is rasterized into an off-layer scratch
+//! (the same path builders / paint body, canvas crop and selection clip
+//! the commit runs) — the preview cannot differ from the commit, and
+//! egui's feathered stroke can no longer spike on a tight curvature (the
+//! size-100 ellipse's bowtie fans in the owner's screenshots) or drift
+//! (the line previews' oversized start circle, the missing end cap, the
+//! miter corners). The vertex/handle markers and the diameter guides draw
+//! on top as egui shapes: they are UI affordances, not paint — the old
+//! opacity-tint rule (owner request 2026-12-18) applied to the pending
+//! PAINT, which the wet display now shows exactly.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, pos2};
+use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 
 use super::{App, DragKind, Grab, PreviewState, diameter_guides, diameter_rect};
-use crate::tools::{BezierAnchor, LineCaps, LineMode, ShapeOutline, StrokeScratch, shape_scratch};
+use crate::tools::{BezierAnchor, LineCaps, LineMode, ShapeOutline, shape_scratch};
 
 /// The gesture pieces a preview frame needs, cloned small so the &mut
 /// texture upload below never fights the state borrow.
@@ -172,13 +172,12 @@ impl App {
             if !line.points.is_empty() {
                 let clip = self.selection_clip();
                 // The multi-calque preview (owner request 2026-12-07):
-                // the frozen prefix/suffix layers + the live tail — the
+                // the frozen prefix/suffix rasters + the live tail — the
                 // commit's own painter everywhere, the whole-chain scratch
                 // where the split doesn't apply (the layers module owns
-                // the fallbacks).
+                // the fallbacks). The frame's rasters feed the wet display
+                // ([`super::wet`]).
                 self.draw_line_preview(
-                    &painter,
-                    canvas_rect,
                     &line.points,
                     rubber_paints_pos,
                     line.grab,
@@ -190,6 +189,7 @@ impl App {
                 );
             } else {
                 self.line_layers = None;
+                self.wet_show(&[], false, None);
             }
             // The grab affordances on top: white anchor dots, and for the
             // Bezier the handle guides with their smaller dots.
@@ -251,7 +251,9 @@ impl App {
                 canvas,
                 clip.as_ref(),
             );
-            self.paint_stroke_preview(&painter, canvas_rect, scratch);
+            // The raster feeds the wet display (the committed bytes at any
+            // layer opacity) — no texture drawing.
+            self.wet_show(&[], false, scratch.as_ref());
             // TESTING (owner request 2026-11-21): while the diameter
             // rule shapes the gesture, the overlay also draws WHAT IS
             // MEASURED — the dashed chord between the two raw drag
@@ -268,65 +270,11 @@ impl App {
                 ));
             }
         } else {
-            // No line gesture pending: the frozen layers belong to it
-            // alone — drop them (a shape drag or idle frame).
+            // No gesture pending: the frozen layers and the wet display
+            // belong to the gestures alone — drop both (a shape drag or
+            // idle frame). The restore recomposites the touched rect.
             self.line_layers = None;
+            self.wet_show(&[], false, None);
         }
-    }
-
-    /// The tint EVERY preview texture draws with (owner request
-    /// 2026-12-18): the ACTIVE layer's opacity scaled into a white
-    /// premultiplied tint — [`crate::layers::display_alpha`], the
-    /// composite's own display alpha of an opaque pixel — so the in-flight
-    /// ink shows the transparency the committed pixels will have and the
-    /// release never changes the look. The GPU multiplies all four
-    /// premultiplied channels of the texture by the tint, the composite's
-    /// own scaling law (the premultiplied invariant survives); opacity 100
-    /// keeps the byte-exact former `Color32::WHITE`, 0 hides the pending
-    /// paint like the composite hides the layer. Read live every frame:
-    /// the gesture commits to whichever layer is active at the release.
-    /// `pub(super)`: the multi-calque preview's frozen layers ride the
-    /// same tint. The UI affordances (the anchor dots, the handle guides,
-    /// the diameter guides) stay full-color — markers, not paint.
-    pub(super) fn preview_tint(&self) -> Color32 {
-        let a = crate::layers::display_alpha(self.layers.active().opacity());
-        Color32::from_rgba_premultiplied(a, a, a, a)
-    }
-
-    /// Paints a preview scratch as a texture: the commit's own raster
-    /// (owner request 2026-12-05) at the canvas position — the same
-    /// canvas→screen mapping the canvas texture itself uses, so the
-    /// preview lands exactly where the commit will. `None` (nothing to
-    /// draw — e.g. a both-caps-off dot) draws nothing. `pub(super)`: the
-    /// multi-calque preview's tail rides the same upload. The tint is the
-    /// active layer's opacity ([`App::preview_tint`], owner request
-    /// 2026-12-18).
-    pub(super) fn paint_stroke_preview(
-        &mut self,
-        painter: &egui::Painter,
-        canvas_rect: Rect,
-        scratch: Option<StrokeScratch>,
-    ) {
-        let Some(s) = scratch else {
-            return;
-        };
-        let image = egui::ColorImage::from_rgba_premultiplied(
-            [s.pm.width() as usize, s.pm.height() as usize],
-            s.pm.data(),
-        );
-        self.preview_stroke_tex
-            .set(image, self.canvas_texture_options());
-        let scale = self.zoom / self.ctx.pixels_per_point();
-        let min = canvas_rect.min + Pos2::new(s.x as f32, s.y as f32).to_vec2() * scale;
-        let rect = Rect::from_min_size(
-            min,
-            egui::vec2(s.pm.width() as f32 * scale, s.pm.height() as f32 * scale),
-        );
-        painter.image(
-            self.preview_stroke_tex.id(),
-            rect,
-            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-            self.preview_tint(),
-        );
     }
 }

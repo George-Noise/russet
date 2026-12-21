@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Fix: the pending Line/Shape ink integrates into the display composite (wet display) — the in-flight preview shows the committed bytes at any layer opacity (the owner's overlap bug, F27 paid) | done — full gate green (580 default / 593 mcp, +10 tests net); the Xvfb visual-driver pass green through the real mcp binary | The pending ink stamps into the wet view of the active layer's plane content (`app/preview/wet.rs`) and the display recomposites with the layer's pixels substituted (`layers::composite_with_wet`) — byte-exact at any opacity, over any backdrop, under the upper layers. The layers' pixmaps and history stay pristine (the commit remains the single writer); cancel restores the plain composite over the touched rect; Save mid-gesture encodes no pending ink; undo/composite_dirty drop or restart the wet. The multi-calque split survives as the rasters' cache. `preview_tint`, `display_alpha` and the three preview textures are retired. SPEC §3.5 amended; V133 born (supersedes V131's wording). |
 | Feat: layer duplication — the toolbar's "Dup" button copies the ACTIVE layer right above itself, the clone's history is its OWN fresh Start root at the clone point (no tree cloning, no shared nodes; owner request 2026-12-18) | done — full gate green (572 default / 585 mcp, +3 tests); the Xvfb visual-driver pass green + an x11grab frame eyeballed the toolbar (+ \| Dup \| × \| ▲ \| ▼) | The Layers window's bottom toolbar gains "Dup" (right after `+`; a short WORD for now, no icon — the "Duplicate layer" tooltip names it). The copy lands directly ABOVE its original, takes the active slot, and carries the original's CURRENT pixels, plane position, visibility and opacity; "<name> copy" naming; ONE "Layer duplicated" Tool Log row; composite re-blend + dirty. THE HISTORY IS NOT CLONED (the owner's rule): the copy's tree is ONE fresh Start root begun at the clone point — a deep copy of the original's HEAD-node snapshot (own bytes, own document-wide id, the head's placement as the root's `pos` via the new `LayerTree::new_at`). Clone and original keep PERSONAL nodes — no `TreeNode`/snapshot shared — so a future node-edit feature changes either side without the other ever moving. SPEC §3.6 amended; V132 born. |
 | Fix: the in-flight Line/Shape preview draws at the ACTIVE layer's opacity — the pending ink shows the transparency the committed pixels will (owner request 2026-12-18) | done — full gate green (569 default / 582 mcp, +3 tests); the Xvfb visual-driver pass green + a scripted xdotool probe (slider to ~61, a held mid-drag frame vs the released frame — the pending and the committed ink read the same bytes at the same points) | The preview-then-commit gestures' pending paint (the straight/curve/Bezier line, the shape) drew at FULL opacity over a dimmed layer — the ink jumped at the release. The overlay's texture draws now tint by `App::preview_tint` = `layers::display_alpha(active.opacity())` (the composite's own `(255·op + 50)/100` display alpha) — the GPU multiplies every premultiplied channel of the scratch and the frozen multi-calque textures, so the in-flight ink shows the layer's transparency live; 100 = byte-exact former WHITE, 0 = hidden like the composite hides the layer; the tint reads live; the anchor/guide affordances stay full-color; the freehand wet path was already exact. RESIDUAL (F27): over the canvas view's DARK checker squares the pending ink sits ≤ ~12/255 lighter than the committed look at mid opacities (the overlay's alpha blend cannot be exact over a non-white backdrop — the exact path is the wet-display integration, owner-gated); over light squares and at 100 byte-exact. SPEC §3.5 amended; V131 born. |
 | Feat: the layer transparency slider — the row's name column stacks the name and the slider below it (the name field's width, 0..=100, no labels, the hover tooltip names it), the composite scales the layer's premultiplied pixels by opacity/100 (owner request 2026-12-18) | done — full gate green (566 default / 579 mcp, +7 tests); the Xvfb visual-driver pass green through the real mcp binary + the screenshot probe | `Layer::opacity` (u8 0..=100, default 100) is DISPLAY state, not history — like visibility, undo/redo never touch it. The row's name column stacks TWO bands: the name on top, the bare slider below (`row_paint::opacity_slider_rect` — at the row's midline, the NAME FIELD's exact width, `show_value(false)` — no value, no caption) and the hover tooltip names it ("Layer opacity"); a slider click/drag never selects/renames/reorders the row (the eye's own-click rule). The composite multiplies every premultiplied byte by opacity/100 (one integer rounding factor, the premultiplied invariant survives): 100 = bit-exact identity, 0 skips the layer; thumbnails stay UNDIMMED; Save/MCP export see it through the composite; a change re-blends + dirties. SPEC §3.6 amended; V130 born. |
@@ -76,7 +77,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 572 green (± `--features mcp` → 585; 1 ignored) — 2026-12-18, the layer-duplication round. The Xvfb visual-driver pass green through the real mcp binary; the toolbar frame eyeballed.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 580 green (± `--features mcp` → 593; 1 ignored) — 2026-12-21, the wet-display round. The Xvfb visual-driver pass green through the real mcp binary.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -87,6 +88,47 @@
 ## Log — newest first. Insert a new entry directly under this heading. The
 ## older entries live in PROGRESS-archive.md (compacted THIRTEEN times 2026-12-15..18;
 ## the thirteenth moved the three 2026-12-17 feature/fix entries).
+
+### 2026-12-21 — `Fix:` the pending Line/Shape ink integrates into the display composite (wet display) — the in-flight preview shows the committed bytes at any layer opacity; the tinted-texture overlay path retired (F27 paid, owner bug report in chat)
+
+- **What:** the owner reported the overlap bug — an OPAQUE second square drawn over the
+  first read MORE opaque in the overlap while pending, correct at the release (the
+  2026-12-18 tinted overlay stacked the pending ink OVER the canvas display, where the
+  active layer's own dimmed ink beneath the pending footprint showed through; the F27
+  algebra `ink·o ⊕ (layer·o ⊕ backdrop)` vs `(ink ⊕ layer)·o ⊕ backdrop` kills every
+  overlay fix). The fix is the F27 wet-display integration: the frame's rasters (the
+  commit's own rasterizer's scratches) stamp into a wet view of the ACTIVE layer's
+  plane content and the display buffer recomposites over the ink's region with the
+  active layer's pixels substituted (`layers::composite_with_wet` — the ink merges
+  INTO the layer BEFORE the layer's opacity scales it) — byte-exact at any opacity,
+  over any backdrop (the F27 checker residual died with the overlay path), under the
+  layers above the active one. The pending ink never touches the layers' pixmaps or
+  history; cancel restores the plain composite over the touched rect; Save mid-gesture
+  encodes no pending ink; undo/redo and `composite_dirty` drop/restart the wet
+  (stale-base safety). The multi-calque split SURVIVES as the rasters' cache — the
+  per-frame render stays tail-sized, the recomposite covers the previous tail's rect ∪
+  the current one. Retired: `preview_tint`, `display_alpha`, the three preview
+  textures. SPEC §3.5 amended (the tint paragraph → the wet display; the multi-calque
+  texture wording → rasters).
+- **Files:** `src/layers/composite.rs` (+`composite_with_wet`, the blend loop shared),
+  `src/layers.rs` (the re-export), `src/app/preview/wet.rs` (NEW — `WetPreview` +
+  `wet_show`/`wet_clear`), `src/app/preview.rs` (the cancels clear the wet), `src/app/
+  preview/overlay.rs` + `preview/layers.rs` (the wet feeding, the textures gone),
+  `src/app.rs` (the wet field + the composite hooks), `src/app/document.rs` (Save
+  drops the wet), tests: `layers/tests/composite.rs` (+4), `app/preview/tests/wet.rs`
+  (NEW, +6, the tint topic replaced), `src/layers/tests/composite.rs` (the
+  display-alpha law pinned against literals — the function is gone).
+- **Dependencies:** none added, none changed.
+- **Verified:** full gate green — fmt clean, rules.sh HARD-green, `cargo test
+  --profile gates` 580 green (± mcp → 593; 1 ignored), clippy `-D warnings` (default +
+  mcp + fill-bench) — 155 s hot; the SANDBOX.md Xvfb rider: ALL VISUAL-DRIVER
+  SCENARIOS GREEN through the real mcp binary.
+- **Owner-checks:** V133 born (supersedes V131's wording) — the human pass on Windows:
+  the pending overlap shows the released look already in flight, the dark-checker
+  residual is gone, the pending ink renders under the upper layers, Esc/tool-switch
+  leave no trace, undo between a polyline's clicks restarts cleanly, Save mid-polyline
+  encodes no pending ink, the affordances stay full-color. F27 paid (DEBTS-functional).
+- **Commit title:** `Fix: the pending Line/Shape ink integrates into the display composite (wet display) — the preview shows the committed bytes at any layer opacity; the tinted-overlay path retired`
 
 ### 2026-12-18 — `Feat:` layer duplication — the toolbar's "Dup" button copies the ACTIVE layer right above itself, the clone's history is its OWN fresh Start root at the clone point (no tree cloning, no shared nodes, owner request in chat)
 
@@ -158,71 +200,3 @@
   transparency live; the release pops at most the F27 residual; the affordances stay full-color;
   opacity 100 unchanged).
 - **Commit title:** `Fix: the in-flight Line/Shape preview draws at the active layer's opacity — the pending ink shows the transparency the committed pixels will`
-
-### 2026-12-18 — `Feat:` the layer transparency slider — the row's name column stacks the name and the slider below it (the name field's width, 0..=100, no labels, the hover tooltip names it), the composite scales the layer's premultiplied pixels by opacity/100 (owner request in chat)
-
-- **What:** every layer gains OPACITY — `Layer::opacity` (u8 0..=100, default 100: every
-  layer starts fully opaque). DISPLAY state, not history: like visibility, undo/redo restore
-  pixels and never touch it; no Tool Log row (a live slider would flood the log). The row's
-  NAME column stacks TWO bands: the name on top (the row's top half — the inline rename editor
-  sits there too) and the transparency slider below — `row_paint::opacity_slider_rect` (pure,
-  tested): starts at the row's midline (`NAME_BAND_H` = ROW_HEIGHT/2), owns the row's
-  remainder, and is EXACTLY the name field's width (`name_column_width` — the former inline
-  name-label math extracted; the 60-pt floor holds for the slider too). The widget is egui's
-  bare `Slider::new(opacity, 0..=100).show_value(false)` — the Tolerance slider's label-less
-  convention: no value, no caption, no min/max text — and `on_hover_text(OPACITY_SLIDER_TOOLTIP)`
-  names it on hover ("Layer opacity"). The value flows `slider.changed()` →
-  `LayerRequest::opacity` → `App::set_layer_opacity` (a no-op value skips the re-blend):
-  `LayerStack::set_opacity` writes the state, `refresh_composite` re-blends, `dirty` flips.
-  The composite applies the opacity INSIDE the blend: `scale_premultiplied` multiplies every
-  premultiplied byte by opacity/100 — ONE integer rounding factor `(v·op + 50)/100` for all
-  four channels, so the premultiplied invariant color ≤ alpha survives; the opaque copy
-  shortcut holds ONLY at opacity 100; opacity 0 skips the layer in `composite` outright. 100
-  is the bit-exact identity (the pre-feature bytes — pinned by the exact-value tests).
-  Thumbnails stay UNDIMMED (the miniature shows the layer's own pixels, not its composite
-  contribution); a slider click/drag never selects, renames or reorders the row (the eye's
-  own-click rule — the later widget wins the hit test; tested).
-- **Files:** `src/layers.rs` (the opacity field + getter + `set_opacity` + the two Layer
-  construction sites), `src/layers/composite.rs` (the opacity-aware blend — `blend_region`
-  takes the `&Layer` now), `src/app/layers_window.rs` (`NAME_BAND_H`, `OPACITY_SLIDER_TOOLTIP`,
-  the request field, the display snapshot grew to a 3-tuple), `src/app/layers_window/row_paint.rs`
-  (the slider + the name-column helpers), `src/app/layers_window/toolbar.rs` (the request arm
-  + `set_layer_opacity`), `SPEC.md` §3.6 (the slider law, same edit). Tests:
-  `src/layers/tests.rs` (+1 the defaults + set_opacity), `src/layers/tests/composite.rs`
-  (+2 opacity laws), `src/app/layers_window/tests/opacity.rs` (NEW — +4: the geometry, the
-  click's value, the no-side-effect rule, the hover tooltip) and `tests.rs` (the mod + header).
-- **Dependencies:** none added, none changed.
-- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean,
-  clippy default/mcp/fill-bench `-D warnings` clean, cargo test **566 default / 579 mcp**,
-  1 ignored) — 49 s hot. The GUI-visible feature's rider: `scripts/visual_driver.py` ALL
-  SCENARIOS GREEN through the real mcp binary under Xvfb, plus a screenshot probe (MCP
-  `add_layer` + ffmpeg x11grab frame) confirming the LOOK — two rows, the slider under each
-  name at the name column's width, the handle at 100, no stray labels. TIMING.md: cold
-  `cargo check` 1m 23s, cold `cargo build --features mcp` 1m 40s.
-- **Owner-checks:** V130 born — the human pass of the slider on Windows (the drag feel, the
-  tooltip, the canvas dimming LIVE, Save honoring the opacity, both themes).
-- **Commit title:** `Feat: the layer transparency slider — the row's name column stacks the name and the slider below it (the name field's width, 0..=100, no labels, the hover tooltip names it), the composite scales the layer's premultiplied pixels by opacity/100`
-
-### 2026-12-17 — `Debts:` V119–V129 verified in one chat batch — the open table keeps V106, V80 (+ the V32 anchor)
-
-- **What:** the owner verified ELEVEN open checks in one chat message; their rows left the
-  open table of DEBTS-verification.md for the Resolved list in the same edit (one batch
-  note groups them: the canvas-size pseudo-row family V124/V127/V129, the size-model
-  rework + the anchor grid V125/V126, the tree-scroll cosmetics V128, the Layers
-  window's first-open position V123, the Tool Log hidden-by-default pass V122, the web
-  passes V120/V121 and the post-split smoke V119). The open table now holds V106 (nix
-  build after the winresource/resvg lock bump), V80 (the permission-locked fill/wand
-  bench) and the verified V32 anchor row. DEBTS-functional.md untouched — F26..F5 all
-  stay open; the 4-newest ask becomes V106, V80, F26, F24.
-- **Files:** DEBTS-verification.md, PROGRESS.md (this entry + the snapshot row + the
-  ELEVENTH compaction — the 2026-12-16 size-model entry moved verbatim to
-  PROGRESS-archive.md).
-- **Dependencies:** none added, none changed.
-- **Verified:** docs-only round — the diff touches only `.md` files, so the done-gate is
-  `scripts/rules.sh` ALONE (HARD RULES GREEN; no cargo ran — no fmt/clippy/test, the
-  cold toolchain install skipped per the docs-only shortcut) plus the delivery
-  byte-compares (worktree vs patched base vs unpacked zip, via `scripts/deliver.sh`).
-- **Owner-checks:** none new. The live open checks are V106 and V80; V80 stays
-  permission-locked (the agent runs the bench only on the owner's explicit instruction).
-- **Commit title:** `Debts: V119-V129 verified in one chat batch — the open table keeps V106, V80 (+ the V32 anchor)`
-
