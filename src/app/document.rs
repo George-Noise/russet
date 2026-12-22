@@ -75,6 +75,7 @@ impl App {
         self.cancel_preview();
         self.cancel_text_edit();
         self.cancel_select_gesture();
+        self.cancel_paste();
         self.selection.clear();
         self.action_log.clear();
         self.action_log.push(format!("New canvas {width}×{height}"));
@@ -134,6 +135,7 @@ impl App {
         self.cancel_preview();
         self.cancel_text_edit();
         self.cancel_select_gesture();
+        self.cancel_paste();
         self.selection.clear();
         self.action_log.clear();
         let name = self.display_name.clone();

@@ -86,6 +86,9 @@ fn copy_cut_paste_round_trip_moves_the_selected_pixels() {
     );
 
     app.paste_clipboard();
+    // The pending paste (owner request 2026-12-22): the seed floats — the
+    // commit stamps at the piece's position.
+    app.commit_paste();
     let bounds = app.selection.bounds().expect("the paste selects its rect");
     assert_eq!(head_kind(&app), ActionKind::Paste, "ONE paste node");
     let px = (bounds.x as u32).min(99);
@@ -195,6 +198,9 @@ fn a_translucent_paste_blends_with_its_alpha() {
     assert!(app.clipboard.is_some(), "the clipboard survives the reset");
 
     app.paste_clipboard();
+    // The pending paste (owner request 2026-12-22): the seed floats — the
+    // commit stamps at the piece's position.
+    app.commit_paste();
 
     let bounds = app.selection.bounds().expect("the paste selected");
     // The fresh canvas's layer is WHITE (owner request 2026-11-13): the
@@ -540,5 +546,286 @@ fn a_click_inside_the_selection_without_a_drag_records_no_move_node() {
         app.action_log.items().len(),
         log_before,
         "no Tool Log row either"
+    );
+}
+
+// -----------------------------------------------------------------------
+// The pending paste (owner request 2026-12-22, the DEBTS-functional F18
+// half): Ctrl+V floats the clipboard's piece ABOVE the canvas — the user
+// moves it to the destination first, the commit stamps there.
+
+#[test]
+fn paste_clipboard_starts_a_floating_pending_without_stamping() {
+    let mut app = app_with_square();
+    app.copy_selection();
+    let layer_before = app.layers.active().pixmap().data().to_vec();
+    let head_before = app.layers.head();
+    let log_before = app.action_log.items().len();
+
+    app.paste_clipboard();
+
+    let paste = app
+        .paste_drag
+        .as_ref()
+        .expect("the paste seeded the pending");
+    assert_eq!(paste.origin.w, 20, "the piece is the clipboard extract");
+    assert_eq!(paste.origin.h, 20);
+    assert_eq!(paste.offset, (0, 0), "the piece sits at the seed position");
+    assert_eq!(paste.grab, None, "no drag until the user presses inside");
+    assert_eq!(
+        app.layers.active().pixmap().data(),
+        layer_before.as_slice(),
+        "NOTHING stamped: the layer is byte-identical"
+    );
+    assert_eq!(app.layers.head(), head_before, "no history node");
+    assert_eq!(
+        app.action_log.items().len(),
+        log_before,
+        "no Tool Log row either"
+    );
+    assert!(app.clipboard.is_some(), "the clipboard survives the seed");
+}
+
+#[test]
+fn commit_paste_stamps_at_the_dragged_offset_and_records_one_paste_node() {
+    let mut app = app_with_square();
+    app.copy_selection();
+    app.paste_clipboard();
+    let origin = app.paste_drag.as_ref().expect("the pending seeded").origin;
+    let layer_before = app.layers.active().pixmap().data().to_vec();
+
+    app.update_paste((5, 3));
+    assert_eq!(
+        app.layers.active().pixmap().data(),
+        layer_before.as_slice(),
+        "the drag paints nothing — the overlay carries the piece"
+    );
+
+    app.commit_paste();
+
+    let (x, y) = (origin.x + 5, origin.y + 3);
+    let stamped = app
+        .layers
+        .active()
+        .pixmap()
+        .pixel((x + 2) as u32, (y + 2) as u32)
+        .expect("in bounds");
+    assert_eq!(stamped.red(), 0, "the black piece at the dragged offset");
+    assert_eq!(head_kind(&app), ActionKind::Paste, "ONE paste node");
+    assert_eq!(
+        app.selection.bounds(),
+        Some(IRect { x, y, w: 20, h: 20 }),
+        "the commit selects the pasted rect"
+    );
+    assert!(app.paste_drag.is_none(), "the commit drops the pending");
+    assert!(
+        app.clipboard.is_some(),
+        "the clipboard survives the commit — repeated pastes work"
+    );
+    assert_eq!(
+        app.action_log.items().last().map(|e| e.label.as_str()),
+        Some("Paste"),
+        "the Tool Log names the action at the commit"
+    );
+}
+
+#[test]
+fn cancel_paste_discards_the_piece_without_touching_anything() {
+    let mut app = app_with_square();
+    app.copy_selection();
+    app.paste_clipboard();
+    let layer_before = app.layers.active().pixmap().data().to_vec();
+    let head_before = app.layers.head();
+    let log_before = app.action_log.items().len();
+
+    app.update_paste((7, 9));
+    app.cancel_paste();
+
+    assert!(app.paste_drag.is_none(), "the pending dropped");
+    assert_eq!(
+        app.layers.active().pixmap().data(),
+        layer_before.as_slice(),
+        "the layer is byte-identical — the piece never touched it"
+    );
+    assert_eq!(app.layers.head(), head_before, "no history node");
+    assert_eq!(
+        app.action_log.items().len(),
+        log_before,
+        "no Tool Log row either"
+    );
+    assert_eq!(
+        app.selection.bounds(),
+        Some(IRect {
+            x: 10,
+            y: 10,
+            w: 20,
+            h: 20
+        }),
+        "the pre-paste selection stays"
+    );
+    assert!(app.clipboard.is_some(), "the clipboard survives the cancel");
+}
+
+#[test]
+fn a_commit_fully_off_canvas_places_nothing() {
+    // The stamp clips every pixel away — the layer does not change, so
+    // the commit falls back to the cancel's semantics: no node, no row.
+    let mut app = app_with_square();
+    app.copy_selection();
+    app.paste_clipboard();
+    let layer_before = app.layers.active().pixmap().data().to_vec();
+    let head_before = app.layers.head();
+    let log_before = app.action_log.items().len();
+    let selection_before = app.selection.bounds();
+
+    app.update_paste((2000, 2000));
+    app.commit_paste();
+
+    assert!(app.paste_drag.is_none(), "the piece was dropped");
+    assert_eq!(
+        app.layers.active().pixmap().data(),
+        layer_before.as_slice(),
+        "nothing landed on the layer"
+    );
+    assert_eq!(app.layers.head(), head_before, "no history node");
+    assert_eq!(
+        app.action_log.items().len(),
+        log_before,
+        "no Tool Log row either"
+    );
+    assert_eq!(
+        app.selection.bounds(),
+        selection_before,
+        "the selection stays as it was"
+    );
+}
+
+#[test]
+fn a_commit_partially_off_canvas_clips_the_selection() {
+    // The move's off-canvas clip rule (owner bug report 2026-11-20)
+    // applies to the paste's commit: the selection must shrink to the
+    // pixels that actually landed — the headless canvas is 800×600.
+    let mut app = app_with_square();
+    app.copy_selection();
+    app.paste_clipboard();
+    let origin = app.paste_drag.as_ref().expect("the pending seeded").origin;
+
+    // Push the piece right so only 5 px of its 20 remain on-canvas.
+    let dx = 800 - origin.x - 5;
+    app.update_paste((dx, 0));
+    app.commit_paste();
+
+    assert_eq!(
+        app.selection.bounds(),
+        Some(IRect {
+            x: 795,
+            y: origin.y,
+            w: 5,
+            h: 20
+        }),
+        "the selection shrinks to the on-canvas strip"
+    );
+    assert_eq!(head_kind(&app), ActionKind::Paste, "ONE paste node");
+    let strip = app
+        .layers
+        .active()
+        .pixmap()
+        .pixel(799, (origin.y + 10) as u32)
+        .expect("in bounds");
+    assert_eq!(strip.red(), 0, "the black strip at the canvas edge");
+    let beyond = app
+        .layers
+        .active()
+        .pixmap()
+        .pixel(750, (origin.y + 10) as u32)
+        .expect("in bounds");
+    assert_eq!(beyond.red(), 255, "the canvas beyond the strip is white");
+}
+
+#[test]
+fn a_repeat_paste_restarts_the_pending_at_the_seed_position() {
+    let mut app = app_with_square();
+    app.copy_selection();
+    let head_before = app.layers.head();
+
+    app.paste_clipboard();
+    let seed = app.paste_drag.as_ref().expect("the pending seeded").origin;
+    app.update_paste((50, 40));
+    app.paste_clipboard();
+
+    let paste = app
+        .paste_drag
+        .as_ref()
+        .expect("still pending — the re-paste restarts, not commits");
+    assert_eq!(paste.origin, seed, "the piece is back at the seed position");
+    assert_eq!(paste.offset, (0, 0), "the drag offset reset");
+    assert_eq!(app.layers.head(), head_before, "no node from either paste");
+    assert!(
+        app.clipboard.is_some(),
+        "the clipboard keeps its content across the restart"
+    );
+}
+
+#[test]
+fn the_pending_paste_keeps_a_live_overlay_texture() {
+    let mut app = app_with_square();
+    app.copy_selection();
+
+    app.paste_clipboard();
+    let paste = app.paste_drag.as_ref().expect("the pending seeded");
+    assert_eq!(
+        paste.overlay.size(),
+        [20, 20],
+        "the texture is the floating piece, sized to the clipboard extract"
+    );
+
+    app.commit_paste();
+    assert!(
+        app.paste_drag.is_none(),
+        "the commit drops the state and with it the texture handle"
+    );
+}
+
+#[test]
+fn paste_clipboard_with_an_empty_clipboard_is_a_silent_no_op() {
+    let mut app = App::new_headless();
+    let head_before = app.layers.head();
+    let log_before = app.action_log.items().len();
+
+    app.paste_clipboard();
+
+    assert!(
+        app.paste_drag.is_none(),
+        "nothing to paste — no pending seeded"
+    );
+    assert_eq!(app.layers.head(), head_before, "no history node");
+    assert_eq!(
+        app.action_log.items().len(),
+        log_before,
+        "no Tool Log row either"
+    );
+}
+
+#[test]
+fn paste_clipboard_waits_while_a_canvas_gesture_is_in_flight() {
+    // Starting the piece under a live gesture would freeze its per-frame
+    // dispatch (the pending owns the canvas input) — the Select All
+    // hotkey's rule: the paste refuses and the user retries after.
+    let mut app = app_with_square();
+    app.copy_selection();
+
+    app.start_move(pos2(15.0, 15.0));
+    assert!(app.canvas_gesture_active(), "the move drag is live");
+    app.paste_clipboard();
+    assert!(
+        app.paste_drag.is_none(),
+        "the paste waited — no pending under a gesture"
+    );
+
+    app.cancel_select_gesture();
+    app.paste_clipboard();
+    assert!(
+        app.paste_drag.is_some(),
+        "after the gesture resolves the paste seeds"
     );
 }

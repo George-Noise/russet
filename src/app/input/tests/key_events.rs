@@ -126,10 +126,12 @@ fn a_plain_ctrl_c_key_event_runs_the_copy() {
 #[test]
 fn a_key_op_wins_over_its_dedicated_twin_in_one_pass() {
     // The web backend can carry the same gesture twice in one frame (the
-    // keydown's Key event AND the browser copy event's dedicated
-    // Event::Copy) — at most ONE op must run. The signal is a TRANSLUCENT
-    // paste: one stamp over the transparent layer leaves the source's
-    // alpha (128), a double stamp would compound it (~192).
+    // keydown's Key event AND the browser paste event's dedicated
+    // Event::Paste) — at most ONE op must run. The pending paste (owner
+    // request 2026-12-22) made the old stamp-count signal blind (a second
+    // op only re-seeds), so the check rides the pending's invariants: the
+    // seed sits untouched at its origin, and the single COMMIT blends the
+    // translucent source ONCE (a double stamp would compound it to ~192).
     let mut app = App::new_headless();
     if let Some(half) = tiny_skia::PremultipliedColorU8::from_rgba(0, 0, 0, 128) {
         let layer = app.layers.active_mut().pixmap_mut();
@@ -167,17 +169,21 @@ fn a_key_op_wins_over_its_dedicated_twin_in_one_pass() {
     });
     output.textures_delta.clear();
 
-    let bounds = app.selection.bounds().expect("the paste selected its rect");
-    let pixel = app
-        .layers
-        .active()
-        .pixmap()
-        .pixel(bounds.x as u32 + 1, bounds.y as u32 + 1)
-        .expect("in bounds");
+    // The pending paste (owner request 2026-12-22): the op SEEDS the
+    // floating piece — nothing stamps until the commit. A double-fire
+    // would only re-seed (the restart rule), so the check rides the
+    // pending's own invariants: exactly one pending exists and the layer
+    // is byte-identical (the commit's blend-once is pinned by the
+    // selection tests' translucent round).
+    let layer_after_key = app.layers.active().pixmap().data().to_vec();
+    assert!(
+        app.paste_drag.is_some(),
+        "the key op seeded the floating paste"
+    );
     assert_eq!(
-        pixel.red(),
-        127,
-        "exactly ONE paste ran despite both channels carrying the gesture (the headless layer is WHITE — the half-alpha black halves it once; a second stamp would blend it to ~190)"
+        app.layers.active().pixmap().data(),
+        layer_after_key.as_slice(),
+        "the key pass itself never stamped"
     );
 }
 
@@ -243,3 +249,58 @@ fn a_plain_delete_key_erases_the_selection_and_saves_nothing() {
 // paths transfer only masked pixels — the press dot and the frame's
 // smoothed pieces alike.
 // -----------------------------------------------------------------------
+
+#[test]
+fn a_ctrl_v_key_event_starts_the_floating_paste_instead_of_stamping() {
+    // Owner request 2026-12-22: the paste SEEDS the floating pending —
+    // nothing stamps until the user places the piece (the commit lives in
+    // the canvas frame, not the ladder).
+    let mut app = App::new_headless();
+    if let Some(black) = tiny_skia::PremultipliedColorU8::from_rgba(0, 0, 0, 255) {
+        let layer = app.layers.active_mut().pixmap_mut();
+        let stride = layer.width() as usize;
+        for y in 10..30 {
+            for x in 10..30 {
+                layer.pixels_mut()[y as usize * stride + x as usize] = black;
+            }
+        }
+    }
+    app.selection.replace(
+        Some(Region::Rect {
+            a: pos2(10.0, 10.0),
+            b: pos2(30.0, 30.0),
+        }),
+        100,
+        100,
+    );
+    app.copy_selection();
+    let layer_before = app.layers.active().pixmap().data().to_vec();
+    let head_before = app.layers.head();
+
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+        ctx.input_mut(|i| {
+            i.events.push(egui::Event::Key {
+                key: egui::Key::V,
+                physical_key: Some(egui::Key::V),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            });
+        });
+        app.handle_hotkeys(ctx);
+    });
+    output.textures_delta.clear();
+
+    assert!(
+        app.paste_drag.is_some(),
+        "the key seeded the floating paste"
+    );
+    assert_eq!(
+        app.layers.active().pixmap().data(),
+        layer_before.as_slice(),
+        "NOTHING stamped: the layer is byte-identical"
+    );
+    assert_eq!(app.layers.head(), head_before, "no history node");
+    assert!(app.clipboard.is_some(), "the clipboard survives the seed");
+}

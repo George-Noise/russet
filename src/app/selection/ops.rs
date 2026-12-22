@@ -1,15 +1,16 @@
 //! The selection's clipboard + document ops: the in-app clipboard
 //! (copy / cut / paste — Paint.NET-style cut keeps the selection, paste
-//! stamps centered and selects), the clipboard-less delete (the cut's
-//! erase, nothing saved — owner request 2026-12-21), the GLOBAL Select
-//! All (the full-canvas rect replace) and the crop (every layer, one
-//! node per layer through the Resize machinery). Pure code motion out of
-//! the parent (the 2026-12-15 split round): every line moved verbatim, no
+//! SEEDS the floating pending — owner request 2026-12-22, the commit is
+//! `paste_drag`'s), the clipboard-less delete (the cut's erase, nothing
+//! saved — owner request 2026-12-21), the GLOBAL Select All (the
+//! full-canvas rect replace) and the crop (every layer, one node per
+//! layer through the Resize machinery). Pure code motion out of the
+//! parent (the 2026-12-15 split round): every line moved verbatim, no
 //! behavior change.
 
-use eframe::egui::{Color32, Pos2};
+use eframe::egui::{Color32, ColorImage, Pos2};
 
-use super::App;
+use super::{App, PasteDrag};
 use crate::history_tree::ActionKind;
 use crate::selection::{self, IRect, Region};
 
@@ -89,50 +90,48 @@ impl App {
         self.action_log.push("Delete");
     }
 
-    /// Paste: stamp the clipboard into the ACTIVE layer, centered in the
-    /// viewport (clamped inside the canvas), and select the pasted area —
-    /// the user can move it right away with the same tool. The clipboard
-    /// SURVIVES the paste (repeated Ctrl+V works).
+    /// Paste: the clipboard's piece starts FLOATING above the canvas as
+    /// the pending paste (owner request 2026-12-22, the DEBTS-functional
+    /// F18 half) — nothing is stamped here. The seed position is the old
+    /// stamp's: centered in the viewport (clamped inside the canvas), so
+    /// the piece appears where the immediate paste used to land and the
+    /// user drags it from there (the commit paths — a drag's release, any
+    /// canvas press, Enter — live in [`App::handle_paste_input`]). The
+    /// clipboard SURVIVES (repeated Ctrl+V works: a re-paste RESTARTS the
+    /// pending at the seed position, the Paint.NET re-paste rule), and a
+    /// canvas gesture in flight (a stroke, a move drag, a text entry)
+    /// refuses the paste — starting the piece under a live gesture would
+    /// freeze its per-frame dispatch (the Select All hotkey's rule).
     pub(in crate::app) fn paste_clipboard(&mut self) {
         let Some(clip) = self.clipboard.clone() else {
             return;
         };
+        if self.canvas_gesture_active() {
+            return;
+        }
         let content = self.ctx.content_rect();
         let center = self.canvas_pos(self.canvas_rect(content), content.center());
         let x = (center.x - clip.width() as f32 / 2.0).round() as i64;
         let y = (center.y - clip.height() as f32 / 2.0).round() as i64;
         let x = x.clamp(0, (self.canvas.width as i64 - clip.width() as i64).max(0));
         let y = y.clamp(0, (self.canvas.height as i64 - clip.height() as i64).max(0));
-        // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): the stamp
-        // below writes to the active layer's own buffer — a layer
-        // smaller/larger than the canvas fits FIRST (the visually neutral,
-        // node-carrying lazy fit); the Paste node lands on top of it.
-        self.fit_active_layer_to_canvas();
-        selection::stamp(self.layers.active_mut().pixmap_mut(), &clip, x, y);
-        let pasted = IRect {
-            x,
-            y,
-            w: clip.width(),
-            h: clip.height(),
-        };
-        if let Some(clamped) = pasted.clamped(self.canvas.width, self.canvas.height) {
-            self.composite_dirty(clamped.x as u32, clamped.y as u32, clamped.w, clamped.h);
-            self.sync_texture(clamped.x as u32, clamped.y as u32, clamped.w, clamped.h);
-        }
-        self.dirty = true;
-        self.selection.replace(
-            Some(Region::Rect {
-                a: Pos2::new(x as f32, y as f32),
-                b: Pos2::new(
-                    (x + clip.width() as i64) as f32,
-                    (y + clip.height() as i64) as f32,
-                ),
-            }),
-            self.canvas.width,
-            self.canvas.height,
+        let (w, h) = (clip.width(), clip.height());
+        let overlay = self.ctx.load_texture(
+            "paste_overlay",
+            ColorImage::from_rgba_premultiplied(
+                [clip.width() as usize, clip.height() as usize],
+                clip.data(),
+            ),
+            self.canvas_texture_options(),
         );
-        self.record_active_action(ActionKind::Paste, Color32::WHITE, None);
-        self.action_log.push("Paste");
+        self.paste_drag = Some(PasteDrag {
+            floating: clip,
+            origin: IRect { x, y, w, h },
+            grab: None,
+            offset: (0, 0),
+            overlay,
+        });
+        self.ctx.request_repaint();
     }
 
     /// Select All (owner request 2026-11-24, the Ctrl+A hotkey in
@@ -168,6 +167,7 @@ impl App {
             return;
         };
         self.cancel_select_gesture();
+        self.cancel_paste();
         self.layers.crop_all(rect.x, rect.y, rect.w, rect.h);
         self.cancel_preview();
         self.cancel_text_edit();

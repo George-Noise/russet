@@ -164,6 +164,26 @@ finishes it — verify.sh never hangs.
     dispatching, so even `help` needs the lib dir on LD_LIBRARY_PATH AND a live
     X server — without a display, unknown and known subcommands are
     indistinguishable (found 2026-11-25, the windowfocus probe row).
+14. The CANVAS-DRAG probe recipe (found 2026-12-22, the floating-paste probe —
+    three traps in one round):
+    (a) the xdotool press/move/release sequence MUST carry a `sleep ~0.3`
+    between the calls: back-to-back the four X events coalesce into ONE egui
+    frame, the Select handler consumes the press (its dispatch sets the
+    gesture and returns) and the release is silently dropped — the select drag
+    never engaged, and every later combo no-op'd against the empty selection;
+    (b) the raw X root cursor is a BOLD DARK ✕ rendered INTO the x11grab
+    frame at the pointer's spot — any dark-pixel scan over a screenshot
+    catches it (a calibration matched the cursor, not the drawn mark): park
+    the pointer off-canvas (`xdotool mousemove 5 795`) before every detection
+    shot and scan tight boxes around the KNOWN expected positions;
+    (c) `get_canvas_snapshot` is RGBA — erased (alpha-0) pixels convert to
+    BLACK under `convert("RGB")`, so an RGB-darkness check reads the cut hole
+    as ink: the snapshot checks must ride the ALPHA channel (opaque ink =
+    `a > 200 && r < 100`; erased = `a == 0`).
+    The window geometry IS deterministic once pinned (`xdotool windowmove 0 0`
+    + `windowsize 1280 800` right after the first `search --name` hit): the
+    800x600 canvas sits centered under the 28-pt menu bar — screen = canvas +
+    (240, 114) at the startup zoom 100%.
 
 
 ## What this unlocked, and what still belongs to the owner

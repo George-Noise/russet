@@ -123,7 +123,7 @@ use self::placement::{
     AxisAnchor, TOOLS_FIRST_OPEN_RATIO, ToolSettingsPlacement, WindowAnchor, WindowPlacement,
 };
 use self::preview::PreviewState;
-use self::selection::SelectGesture;
+use self::selection::{PasteDrag, SelectGesture};
 use self::text_tool::TextEditState;
 use self::tree_window::TreeView;
 
@@ -426,6 +426,14 @@ pub struct App {
     /// Pending gesture of the Select tool (owner request 2026-11-20); the
     /// region drags, the move lift/restore and the ops live in [`selection`].
     select_gesture: SelectGesture,
+    /// The pending paste (owner request 2026-12-22, the DEBTS-functional
+    /// F18 half): the clipboard's piece floats ABOVE the canvas — nothing
+    /// is stamped until the user places it (a drag inside the piece, any
+    /// canvas press, or Enter commits; Esc, a pan, a tool switch or a
+    /// document reset discards it). Seeded by `paste_clipboard`; the
+    /// interaction, the commit and the cancel live in
+    /// [`selection::paste_drag`], the rendering in [`selection::overlay`].
+    paste_drag: Option<PasteDrag>,
     /// Pending text entry of the Text tool (owner request 2026-11-10);
     /// the input window and commit live in [`text_tool`].
     text_edit: Option<TextEditState>,
@@ -718,6 +726,7 @@ impl App {
             stroke_clip: None,
             clipboard: None,
             select_gesture: SelectGesture::None,
+            paste_drag: None,
             text_edit: None,
             action_log: ActionLog::new(),
             last_panel_rect: ctx.content_rect(),
@@ -906,6 +915,7 @@ impl App {
         self.cancel_preview();
         self.cancel_text_edit();
         self.cancel_select_gesture();
+        self.cancel_paste();
         self.selection.clear();
         self.canvas.resize_canvas(width, height);
         self.refresh_composite();
@@ -1020,6 +1030,7 @@ impl App {
         // 2026-11-20): the pending Select gesture restores a lifted move,
         // the selection clears — the same reset the crop applies.
         self.cancel_select_gesture();
+        self.cancel_paste();
         self.selection.clear();
         // The canvas node first: the record reads the CURRENT size as its
         // `from`, and an Image-mode rescale needs the old size back. The
@@ -1197,12 +1208,14 @@ impl App {
         self.handle_scroll(ui, panel_rect, response.hovered());
         // A tool switch (hotkey, Tools window, menu) cancels any pending
         // preview gesture or text entry — they are tool-bound states. The
-        // Select gesture restores a lifted move before dropping.
+        // Select gesture restores a lifted move before dropping; the
+        // pending paste is a pure state drop (nothing was ever stamped).
         if self.last_tool != self.tools.tool {
             self.last_tool = self.tools.tool;
             self.cancel_preview();
             self.cancel_text_edit();
             self.cancel_select_gesture();
+            self.cancel_paste();
             // A mid-gesture tool switch abandons the pending visual node.
             self.stroke_paint = None;
         }
@@ -1249,18 +1262,28 @@ impl App {
         let panning = self.handle_pan(ui, &response) || touch.session;
         let dispatch_suppressed = panning || touch.press_duplicate;
         let rect = self.canvas_rect(panel_rect);
-        match self.tools.tool {
-            Tool::Pencil | Tool::Brush | Tool::Eraser => {
-                self.handle_stroke(ui, rect, &response, panning);
-            }
-            Tool::Eyedropper => self.handle_pick(ui, rect, &response, dispatch_suppressed),
-            Tool::Fill => self.handle_fill_input(ui, rect, &response, dispatch_suppressed),
-            Tool::Line | Tool::Shape => {
-                self.handle_preview_input(ui, rect, &response, dispatch_suppressed)
-            }
-            Tool::Text => self.handle_text_input(ui, rect, &response, dispatch_suppressed),
-            Tool::Select => {
-                self.handle_select_input(ui, rect, &response, panning, dispatch_suppressed)
+        if self.paste_drag.is_some() {
+            // The pending paste owns the canvas input (owner request
+            // 2026-12-22): the piece floats until the user places it — a
+            // drag's release, any canvas press or Enter commits, Esc or a
+            // pan discards — and the per-tool dispatch stands down while
+            // it waits (the modal contract: the click that resolves the
+            // piece never also starts a stroke/region/text gesture).
+            self.handle_paste_input(ui, rect, &response, panning, dispatch_suppressed);
+        } else {
+            match self.tools.tool {
+                Tool::Pencil | Tool::Brush | Tool::Eraser => {
+                    self.handle_stroke(ui, rect, &response, panning);
+                }
+                Tool::Eyedropper => self.handle_pick(ui, rect, &response, dispatch_suppressed),
+                Tool::Fill => self.handle_fill_input(ui, rect, &response, dispatch_suppressed),
+                Tool::Line | Tool::Shape => {
+                    self.handle_preview_input(ui, rect, &response, dispatch_suppressed)
+                }
+                Tool::Text => self.handle_text_input(ui, rect, &response, dispatch_suppressed),
+                Tool::Select => {
+                    self.handle_select_input(ui, rect, &response, panning, dispatch_suppressed)
+                }
             }
         }
 
@@ -1291,6 +1314,7 @@ impl App {
         // the lift and the release).
         self.draw_selection_overlay(&painter, rect);
         self.draw_move_overlay(rect);
+        self.draw_paste_overlay(rect);
 
         // The zoom % label (owner request 2026-11-10): its painted galley
         // rect is stored for the Layers window's first-open lift (owner
@@ -1306,17 +1330,32 @@ impl App {
         ));
 
         if response.hovered() {
+            // The pending paste's cursor (owner request 2026-12-22): the
+            // MOVE arrow over the floating piece (the press there starts
+            // the drag) — the per-tool cursor logic stands down while the
+            // piece owns the canvas input.
+            if self.paste_drag.is_some()
+                && let Some(hover) = ui.input(|i| i.pointer.hover_pos())
+            {
+                let inside = self.paste_hit(self.canvas_pos(rect, hover));
+                if inside {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
+                }
+            }
             let tool = self.tools.tool;
-            if matches!(
-                tool,
-                Tool::Eyedropper | Tool::Line | Tool::Shape | Tool::Text
-            ) {
+            if self.paste_drag.is_none()
+                && matches!(
+                    tool,
+                    Tool::Eyedropper | Tool::Line | Tool::Shape | Tool::Text
+                )
+            {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
             // The Select tool's cursor (owner request 2026-11-20): a
             // crosshair over empty canvas, the MOVE arrow over the selection
             // (the press there starts the move drag).
             if tool == Tool::Select
+                && self.paste_drag.is_none()
                 && let Some(hover) = ui.input(|i| i.pointer.hover_pos())
                 && rect.contains(hover)
             {
@@ -1334,6 +1373,7 @@ impl App {
             // above); egui-winit dedupes by Arc identity, so pushing the
             // same image every frame is cheap.
             if tool == Tool::Eyedropper
+                && self.paste_drag.is_none()
                 && let Some(image) = self
                     .tool_icons
                     .as_ref()

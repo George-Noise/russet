@@ -1,10 +1,10 @@
 //! The selection's overlay rendering: the marching-ants boundary loops
 //! (white underlay + black dashes) for the committed selection and the
-//! pending gesture, plus the move drag's FOREGROUND overlay (the floating
-//! pixels visible past the canvas bounds with the ants riding along).
-//! Never touches the Pixmap. Pure code motion out of the parent (the
-//! 2026-12-15 split round): every line moved verbatim, no behavior
-//! change.
+//! pending gesture, plus the move drag's and the pending paste's
+//! FOREGROUND overlays (the floating pixels visible past the canvas
+//! bounds with the ants riding along). Never touches the Pixmap. Pure
+//! code motion out of the parent (the 2026-12-15 split round): every
+//! line moved verbatim, no behavior change.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke};
 
@@ -118,6 +118,67 @@ impl App {
         Rect::from_min_size(
             min,
             egui::vec2(origin.w as f32 * scale, origin.h as f32 * scale),
+        )
+    }
+
+    /// The pending paste's floating piece as a SEPARATE element ABOVE
+    /// everything (owner request 2026-12-22): the move overlay's contract
+    /// applies verbatim — the piece is visible past the canvas bounds
+    /// until its commit, and the canvas texture is not touched while it
+    /// waits. Painted on `Order::Foreground` with the whole-screen clip:
+    /// the floating texture at the pending position plus the piece's
+    /// dashed RECT loop (the commit selects this rect — the same ants the
+    /// committed selection will show).
+    pub(in crate::app) fn draw_paste_overlay(&self, canvas_rect: Rect) {
+        let Some(paste) = &self.paste_drag else {
+            return;
+        };
+        let painter = egui::Painter::new(
+            self.ctx.clone(),
+            egui::LayerId::new(
+                egui::Order::Foreground,
+                // Id::unique hashes deterministically (fixed seeds) — a
+                // stable layer id across frames; `Id::new` is deprecated
+                // in egui 0.37.
+                egui::Id::unique("paste_overlay"),
+            ),
+            self.ctx.viewport_rect(),
+        );
+        let (x, y) = paste.rect_xy();
+        let to_screen = |p: Pos2| self.screen_pos(canvas_rect, p);
+        let corners = [
+            Pos2::new(x as f32, y as f32),
+            Pos2::new((x + paste.origin.w as i64) as f32, y as f32),
+            Pos2::new(
+                (x + paste.origin.w as i64) as f32,
+                (y + paste.origin.h as i64) as f32,
+            ),
+            Pos2::new(x as f32, (y + paste.origin.h as i64) as f32),
+        ];
+        let screen: Vec<Pos2> = corners.iter().map(|p| to_screen(*p)).collect();
+        draw_ant_loop(&painter, &screen, self.ctx.pixels_per_point());
+        let rect = self.paste_overlay_rect(canvas_rect);
+        painter.image(
+            paste.overlay.id(),
+            rect,
+            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+
+    /// The screen rect the pending paste's piece is drawn at for the
+    /// CURRENT offset (the move overlay rect's twin — the same geometry
+    /// contract, unit-testable). `Rect::NOTHING` when no pending is live.
+    pub(super) fn paste_overlay_rect(&self, canvas_rect: Rect) -> Rect {
+        let Some(paste) = &self.paste_drag else {
+            return Rect::NOTHING;
+        };
+        let (x, y) = paste.rect_xy();
+        let min = self.screen_pos(canvas_rect, Pos2::new(x as f32, y as f32));
+        let scale = self.zoom / self.ctx.pixels_per_point();
+        Rect::from_min_size(
+            min,
+            egui::vec2(paste.origin.w as f32 * scale, paste.origin.h as f32 * scale),
         )
     }
 }

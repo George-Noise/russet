@@ -33,15 +33,17 @@
 //! dashed boundary loops — white underlay + black dashes) draws under
 //! EVERY tool via [`App::draw_selection_overlay`]. The clipboard is
 //! in-app (not the OS image clipboard) and survives document switches;
-//! paste stamps immediately — a floating drag-after-paste is a follow-up
-//! (DEBTS-functional).
+//! paste floats FIRST (owner request 2026-12-22: the pending paste — the
+//! clipboard's piece hovers above the canvas until the user places it, the
+//! DEBTS-functional F18 half), stamping only at the commit.
 //!
 //! The owner's 2026-12-15 split round took the grown file apart along its
 //! task seams (pure code motion): [`gesture`] (the press/drag/release
 //! dispatch + the wand), [`move_drag`] (the lift/commit/cancel), [`ops`]
-//! (the clipboard + Select All + crop), [`overlay`] (the ants + the
-//! foreground move overlay). This parent keeps the shared gesture TYPES
-//! and the clip helper every tool borrows.
+//! (the clipboard + Select All + crop), [`paste_drag`] (the pending
+//! paste's interaction + commit — owner request 2026-12-22), [`overlay`]
+//! (the ants + the foreground move/paste overlays). This parent keeps the
+//! shared gesture TYPES and the clip helper every tool borrows.
 
 use eframe::egui::{self, Pos2};
 
@@ -51,6 +53,7 @@ mod gesture;
 mod move_drag;
 mod ops;
 mod overlay;
+mod paste_drag;
 
 /// The pending gesture of the Select tool. Borrow discipline: every frame
 /// step TAKES the gesture out (`std::mem::replace` with
@@ -102,6 +105,40 @@ impl SelectGesture {
     pub(super) fn is_active(&self) -> bool {
         !matches!(self, SelectGesture::None)
     }
+}
+
+/// The pending paste (owner request 2026-12-22, the DEBTS-functional F18
+/// half): the clipboard's piece floats ABOVE the canvas — nothing is
+/// stamped until the user places it, so the paste no longer lands at the
+/// viewport center and forces a move dance (the old paste + move pair
+/// recorded TWO nodes). Seeded by [`App::paste_clipboard`] at the old
+/// stamp position (viewport-centered, clamped inside the canvas); the
+/// interaction, the commit and the cancel live in [`paste_drag`], the
+/// rendering in [`overlay`]. While the piece waits, `App::paste_drag` is
+/// `Some` and the canvas input belongs to the paste (the per-tool
+/// dispatch stands down — the modal contract), the hotkey ladder's
+/// GLOBAL Esc stands down (the piece's own Esc cancels it), and the
+/// pixels ride a GPU overlay texture like the move drag's (kept alive by
+/// the state, dropped at the commit).
+pub(super) struct PasteDrag {
+    /// The floating pixels: the clipboard's mask-shaped extract.
+    floating: tiny_skia::Pixmap,
+    /// The seed rect the piece occupies at the pending's start (the old
+    /// paste's viewport-centered, canvas-clamped position); `origin` plus
+    /// `offset` is the piece's CURRENT rect.
+    origin: crate::selection::IRect,
+    /// The canvas point the drag grabbed (`Some` from the press inside
+    /// the piece to the release; `None` while the piece waits for its
+    /// first grab).
+    grab: Option<Pos2>,
+    /// The live integer shift from `origin` while the drag rides (the
+    /// layer is never written during it — the overlay carries the pixels).
+    offset: (i64, i64),
+    /// The floating pixels as a GPU texture (premultiplied sRGBA), drawn
+    /// by [`App::draw_paste_overlay`]. The texture-dies-with-handle rule:
+    /// the state keeps the handle alive for as long as the id is sampled
+    /// and drops it at the commit.
+    overlay: egui::TextureHandle,
 }
 
 /// What the region gesture does to the existing selection at release —

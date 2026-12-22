@@ -1,3 +1,25 @@
+### 2026-12-22 — the floating-paste GUI probe: three input/pixel traps cost ~40 min
+
+- **What happened:** the new Xvfb probe for the floating-paste feature kept failing
+  against a CODE-PASSING implementation: (1) the xdotool press/move/release sequence
+  issued back-to-back coalesced into ONE egui frame — the Select handler consumed the
+  press and returned, the release was dropped, the select drag never engaged, and every
+  later combo no-op'd silently against the empty selection; (2) the calibration scan
+  matched the raw X root cursor (a bold dark ✕ at the parked pointer) instead of the
+  drawn mark, so the probe "verified" geometry against a phantom; (3) the canvas
+  snapshot checks read RGB darkness — erased (alpha-0) pixels convert to black, so the
+  cut hole read as ink.
+- **How it showed up:** green checks that contradicted each other (the piece "floating"
+  while the cut never fired), then a mouse-drag commit that landed the ink exactly right
+  while the tree check reported no node (the tree text is one-line JSON; the line-based
+  kind parser returned one kind for the whole tree).
+- **What it cost:** ~40 min of probe iterations plus one wasted full-delivery cycle;
+  no rebuilds (the code was green the whole time).
+- **What could improve:** done in the same round — SANDBOX.md pitfall 14 carries all
+  three traps + the deterministic window-pinning recipe; a future canvas-drag probe
+  copies the working paste_probe.py pattern (sleeps between pointer calls, the pointer
+  parked off-canvas before detection shots, alpha-channel snapshot checks).
+
 ### 2026-12-21 — the recycled sandbox triple cost: re-clone + rustup + the mcp lane's first compile
 
 - What happened: the session started from a RECYCLED sandbox (AGENTS.md's standing

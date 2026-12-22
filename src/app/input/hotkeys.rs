@@ -105,13 +105,16 @@ impl App {
         // drops it. The pending gestures keep their own Esc meanings — the
         // guards run BEFORE consume_key so the local consumers still see
         // their key: a select drag cancels via the Select handler, a
-        // line/shape/text preview via preview.rs, the Text input window
+        // line/shape/text preview via preview.rs, the pending paste via
+        // its own handler (paste_drag.rs — the piece's Esc discards it,
+        // the selection stays), the Text input window
         // closes itself (and typing holds the keyboard, the early return
         // above). Consuming the key also keeps the Select tool's own
         // Esc branch from logging a second "Deselected".
         if !self.select_gesture.is_active()
             && matches!(self.preview, super::super::preview::PreviewState::None)
             && self.text_edit.is_none()
+            && self.paste_drag.is_none()
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
             && !self.selection.is_empty()
         {
@@ -166,6 +169,10 @@ impl App {
             });
             op
         });
+        // Paste SEEDS the floating pending (owner request 2026-12-22,
+        // §3.13): the piece floats until the user places it — a drag's
+        // release, any canvas press or Enter commits, Esc discards. A
+        // re-paste restarts the pending at the seed position.
         match key_op.or(dedicated_op) {
             Some(ClipboardOp::Copy) => self.copy_selection(),
             Some(ClipboardOp::Cut) => self.cut_selection(),

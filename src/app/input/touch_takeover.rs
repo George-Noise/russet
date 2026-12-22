@@ -32,7 +32,7 @@ impl App {
     /// 4. The Tool Log rows the session pushed truncate back to the
     ///    baseline's length; the pending visual states a first finger
     ///    may have opened are cancelled (the Line/Shape preview, the
-    ///    Text entry, the Select gesture).
+    ///    Text entry, the Select gesture, the pending paste).
     ///
     /// The session's own suppression (the caller's `panning` flag) keeps
     /// every later gesture frame paint-free until the last finger lifts.
@@ -41,6 +41,7 @@ impl App {
         self.cancel_preview();
         self.cancel_text_edit();
         self.cancel_select_gesture();
+        self.cancel_paste();
         if let Some((layer, baseline, log_len)) = self.touch_baseline
             && self.layers.active_layer() == layer
             && self.layers.head_descends_from(baseline)
