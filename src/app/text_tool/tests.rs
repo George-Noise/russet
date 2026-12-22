@@ -1,12 +1,17 @@
-//! The Text commit's no-op contract (owner request 2026-12-05): a commit
-//! that writes NO pixel records no history node and no Tool Log row —
-//! the anchor fully outside the canvas, or every glyph pixel masked out
-//! by the selection, commit nothing. An on-canvas commit records as
-//! before.
+//! The Text tool's tests: the commit's no-op contract (owner request
+//! 2026-12-05) here, the 2026-12-22 owner requests split by topic
+//! (AGENTS.md "Tests" rule 7 — the file grew past the ~300-line guard):
+//! [`common`] carries the shared canvas-pass harness, [`placement`] the
+//! drag-placement rules, [`enter`] the Enter keys (bare commits,
+//! Ctrl/Shift/Alt break the line).
 
 use super::*;
 use crate::selection::Region;
 use eframe::egui::{Color32, pos2};
+
+mod common;
+mod enter;
+mod placement;
 
 /// A pending entry anchored at `anchor` with a one-word buffer.
 fn entry(anchor: Pos2) -> TextEditState {
@@ -15,6 +20,7 @@ fn entry(anchor: Pos2) -> TextEditState {
         buffer: "hi".into(),
         color: Color32::BLACK,
         reposition: false,
+        placing: false,
     }
 }
 

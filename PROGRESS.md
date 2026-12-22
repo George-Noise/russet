@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests 2026-12-22) | done — full gate green (613 default / 626 mcp, +7 tests net); the standard visual_driver run green AFTER the two-layer staleness fix; a real-input xdotool probe green (3 checks); the wasm check not re-run (no web-facing code — the §Commands economy rule) | the entry field is a MULTILINE editor now: the widget's `return_key` is DISABLED (`.return_key(None)`) and the frame's Enter presses classify by the key event's OWN modifier state (`plan_enter` over the public `i.events` — the TextEdit never consumes them): a bare Enter (or Place) commits as before, Enter under ANY of Ctrl/Shift/Alt inserts a break at the field's cursor through the public `TextEditState` (char-index→byte mapping, `insert_line_break`; repeats stack); the commit rasterizes the whole buffer and the preview renders the same breaks. The anchor is NOT click-only: a held press follows the pointer every frame (hover-independent, clamped into the canvas rect — `clamp_anchor`; the Text window follows), the release keeps the drop point, a plain click still places. Tests split by topic (rule 7): `text_tool/tests/{common,placement,enter}.rs`. The standard driver's `layers_independent` was STALE against the two-layer startup (one-layer index arithmetic since the HEAD round — caught + fixed this round). V139 born |
 | Feat: the new-document stack starts with TWO layers — the white "Background" below, the transparent ACTIVE "Layer 1" above; the first stroke lands on its own layer (owner request 2026-12-22) | done — full gate green (606 default / 619 mcp, +1 test net); the wasm check not re-run (no web-facing code — the §Commands economy rule); the Xvfb MCP startup probe (8 checks) + an x11grab frame green | `LayerStack::new` builds the two-layer document: index 0 "Background" filled WHITE (the §3.8 white New canvas kept at the bottom), index 1 "Layer 1" fully TRANSPARENT and ACTIVE — the first stroke lands on its own layer while the canvas still reads white; the Start roots take ids 1/2/3, `next_node_id` 4, `next_layer_number` stays 2; Open (`with_root`) and the startup prompt keep ONE layer — the loaded picture. SPEC §3.6 + §3.7 (New) + §3.12 (--canvas-size) amended in the same edit; 21 test files updated to the new promise (the layers flows, the app-level probes that read the active layer, the Layers-window row indices). V138 born |
 | Build: the Windows release lane — `.github/workflows/windows.yml` packs the release x64 exe + INSTALL.txt into Russet-windows-x64.zip on a prerelease (owner request 2026-12-22) | done — full gate green (605 default / 618 mcp, +0 tests); NO Rust changes — the lane rides the existing Windows release path (build.rs embeds the .ico via rc.exe from the runner's VS Build Tools) | NEW `.github/workflows/windows.yml`: manual dispatch ("create release" off = artifacts-only dry run) → pinned 1.99.1 → unit tests (`--profile gates`, fail fast) → fat-LTO release build → the `--help` smoke → the zip → `gh release create` prerelease (tag windows-YYYYMMDD-runN); the exe is UNSIGNED — SmartScreen's first-run fix (More info → Run anyway) rides in the notes + INSTALL.txt; SPEC §8 + README.md updated in the same edit; V137 born |
 | Feat: the paste floats first — the pending paste seeds on Ctrl+V/the Edit menu/the Select panel, the piece hovers above the canvas until the user places it (the DEBTS-functional F18 drag-after-paste half, owner request 2026-12-22) | done — full gate green (605 default / 618 mcp, +10 tests net); the wasm check not re-run (no web-facing code — the §Commands economy rule) | `App::paste_drag` (`app/selection/paste_drag.rs`, NEW) + the `PasteDrag` type: the clipboard's piece floats as the Foreground overlay + a dashed rect loop at the old stamp position (viewport-centered, canvas-clamped); while it waits the canvas dispatch stands down (the modal contract) and the ladder's GLOBAL Esc stands down; commit = a drag's release / any canvas press / Enter (the lazy fit + the stamp + the bounds-only sync + the clipped pasted-rect selection + ONE `paste` node + "Paste"); a fully-off drop falls back to the cancel; cancel = Esc/pan/tool switch/resizes/crops/resets/touch takeover (a PURE STATE DROP — the piece never touched a pixel); a re-paste restarts at the seed; the clipboard survives everything; the cursor shows the MOVE arrow over the piece. SPEC §3.9 row + §3.13 bullet; V136 born |
@@ -44,7 +45,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 606 green (± `--features mcp` → 619; 1 ignored) — 2026-12-22, the two-layer-startup round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 613 green (± `--features mcp` → 626; 1 ignored) — 2026-12-22, the text-tool round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -53,6 +54,46 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
+
+### 2026-12-22 — `Feat:` the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests in chat)
+
+- **What:** two owner asks. (1) The entry field is a MULTILINE editor: Enter under ANY of
+  Ctrl/Shift/Alt inserts a line break at the field's cursor instead of committing; a bare
+  Enter (or Place) commits as before. The key event's OWN modifier state decides
+  (`plan_enter` scans the public `i.events` — the TextEdit never consumes key events), the
+  widget's `return_key` is DISABLED (`.return_key(None)`: the singleline default would
+  surrender focus, the multiline default would break on the commit key too), the breaks
+  insert through the public `TextEditState` cursor (`insert_line_break` maps the
+  char-index cursor into bytes; key repeats stack breaks); the commit rasterizes the whole
+  buffer (`rasterize_text` already breaks rows at the explicit `\n`) and the preview
+  renders the same breaks. (2) The anchor is NOT click-only: while the press that started
+  it stays HELD, the anchor follows the pointer every frame (hover-independent, clamped
+  into the canvas rect — `clamp_anchor`; the Text window follows via the reposition flag),
+  the release keeps the drop point, a plain click still places at the click point. Hints
+  updated (the window's weak lines + the Tools panel's Text hints).
+- **Files:** `src/app/text_tool.rs` (both features + the helpers), `src/app/text_tool/tests.rs`
+  + NEW `src/app/text_tool/tests/{common,placement,enter}.rs` (the topic split per rule 7;
+  +7 tests, 10 in the module), `src/app/windows/settings_panel.rs` (the Text hint line),
+  `scripts/visual_driver.py` (`layers_independent` is two-layer-aware — see below),
+  `SPEC.md` (§3.2 grew the Text-entry paragraph), `docs/agents/egui-quirks.md` (the
+  TextEdit/Enter fact), `TIMING.md`, `DEBTS-verification.md` (V139), PROGRESS.md (this entry).
+- **Note:** the standard driver run FAILED at `layers_independent` BEFORE any fix — a
+  PRE-EXISTING staleness: the scenario still encoded the ONE-layer startup's index
+  arithmetic (its `set_active 0` = the drawing layer) while the two-layer round (master
+  HEAD) made index 0 the Background; the MCP surface itself works per the promise (a state
+  probe verified the layer list + the tree switching). The scenario is two-layer-aware
+  now; all three scenarios green.
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (fmt, clippy default/mcp/fill-bench
+  `-D warnings`, cargo test 613 default / 626 mcp, +7 tests net, 1 ignored); the wasm check
+  not re-run (no web-facing code — the §Commands economy rule); the Xvfb GUI pass GREEN
+  through the real mcp binary TWICE — the standard `visual_driver.py` run (15 checks, all
+  three scenarios) + a REAL-input probe (xdotool, window focus per the SANDBOX trap 11:
+  Shift+Enter committed TWO rows on the canvas as distinct ink bands, a held press dragged
+  the anchor, the release committed at the moved position with the original spot empty —
+  3 checks; the probe script lives OUTSIDE the repo).
+- **Owner-checks:** V139 born (the Windows click-through of both behaviors).
+- **Commit title:** `Feat: the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests in chat)`
 
 ### 2026-12-22 — `Feat:` the new-document stack starts with TWO layers — the white "Background" below, the transparent ACTIVE "Layer 1" above (owner request in chat)
 

@@ -525,7 +525,7 @@ impl App {
                 Tool::Text => {
                     // Two short lines: the single long hint would make the
                     // auto-sized panel too wide (owner 2026-11-10).
-                    ui.weak("Click the canvas to place text;");
+                    ui.weak("Click or drag on the canvas to place text;");
                     ui.weak("font size is set in the Text window.");
                 }
                 Tool::Fill => {

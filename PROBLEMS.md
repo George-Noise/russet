@@ -1,3 +1,10 @@
+### 2026-12-22 — The standard visual_driver ran stale against master (the two-layer round never updated it)
+
+- What happened: the text-tool round's done-gate includes a green `visual_driver.py` run — the run FAILED at `layers_independent` before any of the round's own probes. Expected: a fresh layer at index 2 holding root + its own stroke; actual: the previous scenario's fork tree.
+- Why: the scenario still encoded the ONE-layer startup's index arithmetic (`set_active 0` = "the drawing layer"), while the two-layer-startup round (master HEAD, the same day) made index 0 the Background — that round updated 21 Rust test files but not the Python driver.
+- Cost: ~15 min of forensics (a state probe replaying the exact MCP sequence to separate "stale scenario" from "MCP surface regression") plus a fix pass; the standard driver had silently been red since the two-layer round landed.
+- What could improve: rounds that change the STARTUP/document shape should grep `scripts/visual_driver.py` in the same edit (the driver is the done-gate for GUI-visible features — a stale scenario makes every later round's gate look broken).
+
 ### 2026-12-22 — the floating-paste GUI probe: three input/pixel traps cost ~40 min
 
 - **What happened:** the new Xvfb probe for the floating-paste feature kept failing

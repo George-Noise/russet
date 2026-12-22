@@ -2,10 +2,13 @@
 //! a small input window ("Text"); the text is placed at that point and
 //! committed through [`crate::text::rasterize_text`], so the committed
 //! pixels match the on-canvas preview. Only the font size is configurable
-//! for now. A child module of `app`, so it can touch `App`'s private
-//! fields; `app.rs` stays the orchestrator.
+//! for now. 2026-12-22 additions (owner requests in chat): the anchor
+//! follows a HELD press (drag placement), and Enter under any of
+//! Ctrl/Shift/Alt inserts a line break instead of committing. A child
+//! module of `app`, so it can touch `App`'s private fields; `app.rs` stays
+//! the orchestrator.
 
-use eframe::egui::{self, Color32, Context, Key, PointerButton, Pos2, Rect};
+use eframe::egui::{self, Color32, Context, Event, Id, Key, PointerButton, Pos2, Rect};
 
 use super::App;
 use super::dialogs::dialog_button_row;
@@ -14,19 +17,30 @@ use super::dialogs::dialog_button_row;
 pub(super) struct TextEditState {
     /// Where the text box's top-left sits, in canvas coordinates.
     anchor: Pos2,
+    /// The field is a multiline editor (owner request 2026-12-22): Enter
+    /// under any of Ctrl/Shift/Alt inserts `\n` at the cursor; the commit
+    /// rasterizes the whole buffer (rasterize_text breaks rows at the
+    /// explicit `\n`).
     buffer: String,
     /// Color frozen when the anchor was placed: LMB → primary,
     /// RMB → secondary, like every other tool.
     color: Color32,
     /// Move the input window next to the anchor (and focus the field) on
-    /// the next frame — set when the anchor (re)placed.
+    /// the next frame — set when the anchor (re)placed, and kept while a
+    /// placement drag carries the anchor (the window follows).
     reposition: bool,
+    /// A live placement drag (owner request 2026-12-22): the press that
+    /// started on the canvas holds the anchor under the pointer until the
+    /// release, not only on the press's own frame.
+    placing: bool,
 }
 
 impl App {
-    /// Click handling on the canvas while the Text tool is active: each
-    /// click (re)places the anchor; a second click while the window is open
-    /// moves it.
+    /// Pointer handling on the canvas while the Text tool is active: each
+    /// press (re)places the anchor; while the press STAYS held the anchor
+    /// follows the pointer (owner request 2026-12-22 — drag placement:
+    /// a plain click still places at the click point, but a held press
+    /// keeps moving the anchor, so the position can be chosen precisely).
     pub(super) fn handle_text_input(
         &mut self,
         ui: &egui::Ui,
@@ -34,7 +48,32 @@ impl App {
         response: &egui::Response,
         panning: bool,
     ) {
-        if panning || !response.hovered() {
+        if panning {
+            return;
+        }
+        // The placement drag: while the press that started it stays held,
+        // the anchor follows the pointer EVERY frame — regardless of hover
+        // (the pointer may leave the canvas rect mid-drag and the Text
+        // window may occlude it); the anchor clamps into the canvas so the
+        // placement stays on-canvas. The release ends the gesture and the
+        // anchor stays where the drag left it.
+        let placing = self.text_edit.as_ref().is_some_and(|s| s.placing);
+        if placing {
+            let (cursor, down) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.any_down()));
+            if down {
+                if let Some(cursor) = cursor {
+                    let anchor = self.clamp_anchor(rect, cursor);
+                    if let Some(state) = self.text_edit.as_mut() {
+                        state.anchor = anchor;
+                        state.reposition = true;
+                    }
+                }
+            } else if let Some(state) = self.text_edit.as_mut() {
+                state.placing = false;
+            }
+            return;
+        }
+        if !response.hovered() {
             return;
         }
         let (cursor, primary_pressed, secondary_pressed) = ui.input(|i| {
@@ -54,7 +93,7 @@ impl App {
         let Some((button, cursor)) = button.zip(cursor) else {
             return;
         };
-        let anchor = self.canvas_pos(rect, cursor);
+        let anchor = self.clamp_anchor(rect, cursor);
         let color = if button == PointerButton::Primary {
             self.tools.primary
         } else {
@@ -65,6 +104,7 @@ impl App {
                 state.anchor = anchor;
                 state.color = color;
                 state.reposition = true;
+                state.placing = true;
             }
             None => {
                 self.text_edit = Some(TextEditState {
@@ -72,13 +112,28 @@ impl App {
                     buffer: String::new(),
                     color,
                     reposition: true,
+                    placing: true,
                 });
             }
         }
     }
 
-    /// The small "Text" input window (font size + one-line text field).
-    /// Enter or "Place" commits; Esc, "Cancel" or the window's X discards.
+    /// A pointer position mapped into canvas coordinates and clamped into
+    /// the canvas rect: the Text anchor never leaves the canvas (the
+    /// click path already cannot — it requires hover — the drag path
+    /// can).
+    fn clamp_anchor(&self, rect: Rect, screen: Pos2) -> Pos2 {
+        let p = self.canvas_pos(rect, screen);
+        Pos2::new(
+            p.x.clamp(0.0, self.canvas.width as f32),
+            p.y.clamp(0.0, self.canvas.height as f32),
+        )
+    }
+
+    /// The small "Text" input window (font size + a multiline text
+    /// field). A bare Enter or "Place" commits; Esc, "Cancel" or the
+    /// window's X discards. Enter under any of Ctrl/Shift/Alt breaks the
+    /// line instead (owner request 2026-12-22).
     pub(super) fn text_tool_window(&mut self, ctx: &Context) {
         if self.text_edit.is_none() {
             return;
@@ -87,6 +142,7 @@ impl App {
         let mut cancel = false;
         let mut open = true;
         let window_id = egui::Id::unique("text_tool_window");
+        let mut field_id: Option<Id> = None;
         egui::Window::new("Text")
             .id(window_id)
             .collapsible(false)
@@ -100,24 +156,44 @@ impl App {
                     ui.label("Size");
                     ui.add(egui::Slider::new(&mut self.tools.font_size, 8.0..=200.0));
                 });
+                // The field is a multiline editor (owner request
+                // 2026-12-22): the buffer may hold `\n`, and the widget
+                // grows with the content (desired_rows is the MINIMUM).
+                // `return_key(None)` makes the widget NEVER touch Enter —
+                // the bare Enter's commit and the modified Enter's break
+                // are both decided below from the key events' own
+                // modifier states; the singleline default would make the
+                // field surrender focus and a multiline default would
+                // insert a break on the commit key too.
                 let response = ui.add(
-                    egui::TextEdit::singleline(&mut state.buffer)
+                    egui::TextEdit::multiline(&mut state.buffer)
+                        .desired_rows(1)
+                        .return_key(None)
                         .desired_width(240.0)
                         .hint_text("Type text…"),
                 );
                 if state.reposition {
                     response.request_focus();
                 }
+                field_id = Some(response.id);
                 let (place_hit, cancel_hit) =
                     dialog_button_row(ui, "Place (Enter)", "Cancel (Esc)");
                 commit = place_hit;
                 cancel = cancel_hit;
-                ui.weak("Click the canvas to move the text; Enter places, Esc cancels.");
+                ui.weak("Click or drag on the canvas to move the text;");
+                ui.weak("Enter places, Ctrl/Shift/Alt+Enter breaks the line, Esc cancels.");
             });
 
-        let (enter, escape) =
-            ctx.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-        if commit || enter {
+        // egui's Key events carry the modifier state of their own moment:
+        // a bare Enter commits, Enter under any of Ctrl/Shift/Alt breaks
+        // the line at the field's cursor (key repeats stack breaks).
+        let (plan, escape) = ctx.input(|i| (plan_enter(&i.events), i.key_pressed(Key::Escape)));
+        if plan.new_lines > 0
+            && let Some(id) = field_id
+        {
+            self.insert_line_breaks(ctx, id, plan.new_lines);
+        }
+        if plan.commit || commit {
             self.commit_text();
         } else if cancel || escape || !open {
             self.text_edit = None;
@@ -190,6 +266,30 @@ impl App {
         self.text_edit = None;
     }
 
+    /// Inserts `count` line breaks into the entry field's buffer at the
+    /// field's CURRENT cursor (owner request 2026-12-22: Enter under any
+    /// of Ctrl/Shift/Alt breaks the line instead of committing), advancing
+    /// the stored cursor past the last break. With no stored cursor state
+    /// (the field was never focused) the breaks append at the end.
+    fn insert_line_breaks(&mut self, ctx: &Context, field_id: Id, count: usize) {
+        let Some(state) = self.text_edit.as_mut() else {
+            return;
+        };
+        let mut edit =
+            egui::widgets::text_edit::TextEditState::load(ctx, field_id).unwrap_or_default();
+        let mut cursor = edit.cursor.char_range().map_or_else(
+            || egui::text::CCursor::new(state.buffer.chars().count()),
+            |range| range.primary,
+        );
+        for _ in 0..count {
+            let after = insert_line_break(&mut state.buffer, cursor.index.into());
+            cursor = egui::text::CCursor::new(after);
+        }
+        edit.cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(cursor)));
+        edit.store(ctx, field_id);
+    }
+
     /// The on-canvas preview: an anchor marker plus the text rendered with
     /// the same engine that will rasterize it on commit.
     pub(super) fn draw_text_preview(&self, painter: &egui::Painter, canvas_rect: Rect) {
@@ -238,6 +338,55 @@ impl App {
             );
         }
     }
+}
+
+/// The decision for the frame's Enter presses (owner request 2026-12-22):
+/// `commit` — at least one BARE Enter arrived (none of Ctrl/Shift/Alt
+/// held); `new_lines` — how many modified Enters arrived (each breaks the
+/// line; holding the key stacks breaks via the repeats).
+#[derive(Default)]
+struct EnterPlan {
+    commit: bool,
+    new_lines: usize,
+}
+
+/// Classifies the frame's key events (egui's Key events carry the
+/// modifier state of their own moment — no cross-frame tracking).
+fn plan_enter(events: &[Event]) -> EnterPlan {
+    let mut plan = EnterPlan::default();
+    for event in events {
+        let Event::Key {
+            key: Key::Enter,
+            pressed: true,
+            modifiers,
+            ..
+        } = event
+        else {
+            continue;
+        };
+        if modifiers.ctrl || modifiers.shift || modifiers.alt {
+            plan.new_lines += 1;
+        } else {
+            plan.commit = true;
+        }
+    }
+    plan
+}
+
+/// Inserts ONE `\n` into `buffer` at the CHARACTER index `at_chars` (the
+/// TextEdit cursor's `CCursor` counts characters, not bytes), returning
+/// the new cursor position in characters (right after the break).
+fn insert_line_break(buffer: &mut String, at_chars: usize) -> usize {
+    let at_bytes = buffer
+        .char_indices()
+        .nth(at_chars)
+        .map_or(buffer.len(), |(byte, _)| byte);
+    buffer.insert(at_bytes, '\n');
+    // The cursor moves right after the break. Counting the characters
+    // BEFORE the break keeps the answer sane for a cursor that pointed
+    // past the end (the break appended there; the cursor is the new last
+    // position, not `at_chars + 1`).
+    buffer[..at_bytes].chars().count() + 1
 }
 
 #[cfg(test)]

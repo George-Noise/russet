@@ -141,3 +141,19 @@ Reading route: UI / windows / egui work → this file.
   height reserve the previous frame; `layers_scroll_max_height`). Corollary: a `ScrollArea`
   NEVER scrolls below its content unless a `max_height` cap forces the viewport smaller —
   `auto_shrink.y = true` only shrinks the viewport down TO the content, never past it.
+- Key events that reach a focused `TextEdit` are NOT consumed by it (verified against the
+  installed 0.37.0 source, 2026-12-22: the widget mutates its state from the shared event
+  list and never removes events — `builder.rs` has zero `consume` calls; egui's own doc
+  pattern `response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))` reads the key
+  AFTER the widget ran). `Event::Key` carries the modifier state of its own moment, so
+  per-event classification needs no cross-frame tracking; `InputState::events` is a public
+  `Vec<Event>` and `key_pressed` counts the same stream (`input_state/mod.rs`). The
+  widget's OWN Enter handling is `return_key` (default `Modifiers::NONE` + Enter): on
+  multiline it inserts `\n`, on singleline it surrenders focus — `.return_key(None)`
+  disables BOTH, leaving every Enter event untouched for the app to classify (russet's
+  Text entry: bare Enter commits, Ctrl/Shift/Alt+Enter breaks the line). The multiline
+  widget's `desired_rows` is the MINIMUM height — it grows with the content
+  (`size.y = size.y.at_least(min_inner_height)`). The field's cursor is reachable through
+  the public `egui::widgets::text_edit::TextEditState` (`load`/`store` +
+  `cursor.char_range()` / `set_char_range`; `CCursor.index` counts CHARACTERS, not bytes —
+  epaint 0.37's `CharIndex`).

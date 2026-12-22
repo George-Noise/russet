@@ -242,20 +242,29 @@ def scenario_fork_after_undo(d, rep):
 
 
 def scenario_layers_independent(d, rep):
-    """A third layer: tree layers hold independent node lists (ids are global)."""
-    while len(d.tool("get_layers")["layers"]) < 3:
+    """A fresh layer: tree layers hold independent node lists (ids are global).
+
+    Two-layer-aware (the 2026-12-22 startup round did not update this
+    scenario — it still encoded the ONE-layer startup's index arithmetic,
+    so it failed against the two-layer master): plain_undo's strokes live
+    on index 0 (the white Background), the startup Layer 1 (index 1) is
+    untouched, and the fresh layer here is the NEXT index past them.
+    """
+    fresh = len(d.tool("get_layers")["layers"])
+    while len(d.tool("get_layers")["layers"]) < fresh + 1:
         d.tool("add_layer")
-    d.tool("set_active_layer", {"index": 2})
+    d.tool("set_active_layer", {"index": fresh})
     d.stroke(40, 380, 90, 420, "#33aa55")
     rows, _spans = d.layout()
     rep.check(len(rows) == 2 and all(r["branch"] == 0 for r in rows),
-              f"the new layer starts from its own root (got {[(r['id'], r['branch']) for r in rows]})")
+              f"the fresh layer starts from its own root (got {[(r['id'], r['branch']) for r in rows]})")
     d.tool("set_active_layer", {"index": 0})
     rows, _spans = d.layout()
     rep.check(len(rows) == 4, f"layer 0 still holds its root + 3 strokes (got {len(rows)})")
     d.tool("set_active_layer", {"index": 1})
     rows, _spans = d.layout()
-    rep.check(len(rows) == 4, f"layer 1 still holds root + tail + fork (got {len(rows)})")
+    rep.check(len(rows) == 1,
+              f"layer 1 (the startup Layer 1) still holds its root only (got {len(rows)})")
 
 
 SCENARIOS = [
