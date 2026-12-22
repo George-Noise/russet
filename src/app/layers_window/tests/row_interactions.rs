@@ -9,14 +9,14 @@ use eframe::egui::{self, PointerButton};
 #[test]
 fn a_row_click_selects_the_layer() {
     let mut app = App::new_headless();
-    app.add_layer(); // active = 1 (Layer 2); display: L2, L1
+    app.add_layer(); // active = 2 (Layer 2); display: L2, L1, Background
     let ctx = egui::Context::default();
 
     for _ in 0..3 {
         layers_pass(&ctx, vec![], &mut app);
     }
     let rects = app.layer_row_rects.clone();
-    let pos = rects[1].center(); // display row 1 = the bottom layer (L1)
+    let pos = rects[2].center(); // display row 2 = the bottom layer (Background)
 
     layers_pass(
         &ctx,
@@ -34,7 +34,7 @@ fn a_row_click_selects_the_layer() {
         0,
         "the click selected the bottom layer"
     );
-    assert_eq!(app.layers.active_layer_name(), "Layer 1");
+    assert_eq!(app.layers.active_layer_name(), "Background");
 }
 
 #[test]
@@ -69,7 +69,10 @@ fn a_row_double_click_starts_the_inline_rename() {
     );
 
     let (index, buffer) = app.layer_rename.clone().expect("the rename editor opened");
-    assert_eq!(index, 0);
+    assert_eq!(
+        index, 1,
+        "display row 0 is Layer 1 (stack index 1, above the Background)"
+    );
     assert_eq!(buffer, "Layer 1", "the buffer seeds from the layer's name");
 }
 

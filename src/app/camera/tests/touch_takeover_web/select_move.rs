@@ -37,7 +37,11 @@ fn a_lone_finger_move_select_drag_survives_the_duplicate_press_pass() {
     app.tools.tool = Tool::Select;
     let ctx = egui::Context::default();
     let panel_rect = Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(300.0, 300.0));
-    let baseline_nodes = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let baseline_nodes = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
     let baseline_log = app.action_log.items().len();
     let canvas_rect = app.canvas_rect(panel_rect);
     let press = app.canvas_pos(canvas_rect, Pos2::new(100.0, 100.0));
@@ -150,7 +154,10 @@ fn a_lone_finger_move_select_drag_survives_the_duplicate_press_pass() {
         "ONE move node for the gesture"
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes + 1,
         "exactly one node was added"
     );

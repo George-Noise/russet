@@ -23,7 +23,11 @@ fn a_lone_tap_fills_once() {
     app.tools.primary = Color32::RED;
     let ctx = egui::Context::default();
     let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
-    let baseline_nodes = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let baseline_nodes = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
     let baseline_log = app.action_log.items().len();
     let (probe_x, probe_y) = (100u32, 100u32);
     let untouched = app.layers.active().pixmap().pixel(probe_x, probe_y);
@@ -45,7 +49,10 @@ fn a_lone_tap_fills_once() {
         "the tap's first press filled"
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes + 1,
         "the first press recorded its node"
     );
@@ -62,7 +69,10 @@ fn a_lone_tap_fills_once() {
         panel_rect,
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes + 1,
         "the emulated press did not fill a second time"
     );
@@ -92,7 +102,10 @@ fn a_lone_tap_fills_once() {
         panel_rect,
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes + 1,
         "a deliberate tap keeps its node"
     );
@@ -115,7 +128,10 @@ fn a_lone_tap_fills_once() {
         panel_rect,
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes + 2,
         "the second tap filled once more — still exactly one node per tap"
     );
@@ -135,7 +151,11 @@ fn the_fill_of_the_first_press_pass_is_removed_too() {
     let ctx = egui::Context::default();
     let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
     let baseline = app.layers.head();
-    let baseline_nodes = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let baseline_nodes = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
     let baseline_log = app.action_log.items().len();
     let (probe_x, probe_y) = (100u32, 100u32);
     let untouched = app.layers.active().pixmap().pixel(probe_x, probe_y);
@@ -152,7 +172,10 @@ fn the_fill_of_the_first_press_pass_is_removed_too() {
         panel_rect,
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes + 1,
         "the first press recorded its fill node"
     );
@@ -193,7 +216,10 @@ fn the_fill_of_the_first_press_pass_is_removed_too() {
         "the history returned to the pre-touch head"
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes,
         "the fill node created before the touch existed is gone — no fork"
     );

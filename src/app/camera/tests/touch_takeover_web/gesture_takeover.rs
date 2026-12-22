@@ -24,7 +24,11 @@ fn a_two_finger_gesture_leaves_no_node_at_all() {
     let ctx = egui::Context::default();
     let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
     let baseline = app.layers.head();
-    let baseline_nodes = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let baseline_nodes = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
     let baseline_log = app.action_log.items().len();
     let dot = app.canvas_pos(app.canvas_rect(panel_rect), Pos2::new(100.0, 100.0));
     let (dot_x, dot_y) = (dot.x.floor() as u32, dot.y.floor() as u32);
@@ -92,7 +96,10 @@ fn a_two_finger_gesture_leaves_no_node_at_all() {
         "the history returned to the pre-touch head"
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes,
         "NO node at all — not even an undone fork"
     );

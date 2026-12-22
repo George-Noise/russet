@@ -283,11 +283,19 @@ fn a_tap_release_commits_the_in_flight_stroke_as_a_node() {
     // WRITE — the arm-state alone records nothing.
     app.stroke_painted = true;
 
-    let before = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let before = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
 
     app.commit_stroke_gesture();
 
-    let after = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let after = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
     assert_eq!(after, before + 1, "one node for the completed stroke");
     assert!(!app.is_stroking, "the gesture state is ground zero again");
     assert!(app.stroke_paint.is_none());

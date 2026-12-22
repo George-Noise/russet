@@ -111,16 +111,17 @@ fn a_translucent_fill_reaches_transparent_pixels() {
 #[test]
 fn a_flood_entirely_outside_the_selection_paints_nothing_and_survives() {
     // THE OWNER'S CRASH: after a cut the selection stays around the hole,
-    // but the hole is INVISIBLE on screen (the canvas shows white beneath
-    // the transparent pixels — the same white as the background). A fill
-    // click that lands on the surrounding white floods EVERY white pixel,
-    // the mask skips them all, and the bbox arithmetic
-    // `i64::MIN - i64::MAX` used to overflow → debug panic → the app
-    // died. Two layers of defense: the click gate
-    // ([`App::fill_click_inside_selection`]) now stops such a click before
-    // the flood, and this test pins the deeper layer — a zero written-bbox
-    // (the sentinel (0, 0, 0, 0)) plus the caller's early return — so a
-    // future regression cannot reintroduce the overflow.
+    // but the hole is INVISIBLE on screen (the canvas shows the white
+    // Background beneath the active layer's transparent pixels — the same
+    // white as the background). A fill click that lands on the surrounding
+    // band floods EVERY pixel of that band (the transparent one on the
+    // two-layer startup document, owner request 2026-12-22), the mask
+    // skips them all, and the bbox arithmetic `i64::MIN - i64::MAX` used
+    // to overflow → debug panic → the app died. Two layers of defense: the
+    // click gate ([`App::fill_click_inside_selection`]) now stops such a
+    // click before the flood, and this test pins the deeper layer — a zero
+    // written-bbox (the sentinel (0, 0, 0, 0)) plus the caller's early
+    // return — so a future regression cannot reintroduce the overflow.
     let mut app = App::new_headless();
     if let Some(black) = tiny_skia::PremultipliedColorU8::from_rgba(0, 0, 0, 255) {
         let layer = app.layers.active_mut().pixmap_mut();
@@ -132,8 +133,8 @@ fn a_flood_entirely_outside_the_selection_paints_nothing_and_survives() {
         }
     }
     // The selection sits over the square; the fill click happens on the
-    // white background far away (e.g. (80, 80)) — the flood spreads over
-    // every white pixel, ALL of them outside the mask.
+    // surrounding band far away (e.g. (80, 80)) — the flood spreads over
+    // every pixel of the clicked band, ALL of them outside the mask.
     app.selection.replace(
         Some(Region::Rect {
             a: pos2(10.0, 10.0),
@@ -151,7 +152,7 @@ fn a_flood_entirely_outside_the_selection_paints_nothing_and_survives() {
                 .map(crate::tools::sample_bytes_of)
         })
     };
-    assert!(!spans.is_empty(), "the white flood is huge");
+    assert!(!spans.is_empty(), "the clicked band's flood is huge");
     let bounds = app.paint_flood_spans(&spans, app.tools.primary, clip.as_ref());
     assert_eq!(
         bounds,
@@ -224,7 +225,11 @@ fn a_fill_click_outside_an_active_selection_never_fires() {
         head_before,
         "a gated click records no node"
     );
-    assert_eq!(alpha_at(&app, 80, 80), 255, "the background stays white");
+    assert_eq!(
+        alpha_at(&app, 80, 80),
+        0,
+        "the transparent band stays unpainted"
+    );
     assert_eq!(alpha_at(&app, 15, 15), 255, "the square stays black");
 }
 

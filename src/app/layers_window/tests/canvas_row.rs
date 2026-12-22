@@ -128,20 +128,20 @@ fn the_painted_label_reads_the_model_and_follows_a_resize() {
 #[test]
 fn the_canvas_row_aligns_with_the_thumb_column_and_sits_after_the_rows() {
     let mut app = App::new_headless();
-    app.add_layer(); // two layer rows + the pinned row below the scroll
+    app.add_layer(); // three layer rows + the pinned row below the scroll
     let ctx = egui::Context::default();
 
     for _ in 0..4 {
         layers_pass(&ctx, vec![], &mut app);
     }
     let rects = app.layer_row_rects.clone();
-    assert_eq!(rects.len(), 2, "one rect per LAYER only");
+    assert_eq!(rects.len(), 3, "one rect per LAYER only");
     let pseudo = canvas_row_rect(&ctx).expect("the pinned row painted");
     assert!(
-        pseudo.top() >= rects[1].bottom() && pseudo.top() - rects[1].bottom() < 8.0,
+        pseudo.top() >= rects[2].bottom() && pseudo.top() - rects[2].bottom() < 8.0,
         "the pinned row sits right below the bottom layer's row (after the scroll's rect): {} vs {}",
         pseudo.top(),
-        rects[1].bottom()
+        rects[2].bottom()
     );
 
     let label = canvas_row_label(app.layers.canvas_size().0, app.layers.canvas_size().1);

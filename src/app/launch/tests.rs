@@ -1,8 +1,9 @@
 //! Tests of the launch arguments: the PURE parser (`parse`) and the parsed
 //! config's application to a REAL headless `App` (`new_headless_with` — the
 //! same `build` path the entry points run). The startup-canvas promise: the
-//! arguments set the STARTUP document (buffers + the white initial layer +
-//! the Resize-dialog prefill), while the New dialog keeps its 800×600
+//! arguments set the STARTUP document (buffers + the two-layer startup —
+//! the white Background + the active transparent "Layer 1" — + the
+//! Resize-dialog prefill), while the New dialog keeps its 800×600
 //! constants.
 
 use super::App;
@@ -59,10 +60,17 @@ fn every_argument_reaches_the_real_app() {
     let app = App::new_headless_with(&config);
 
     assert_eq!((app.canvas.width, app.canvas.height), (1024, 768));
-    let layer = app.layers.layer(0).expect("the initial layer");
+    assert_eq!(app.layers.count(), 2, "the two-layer startup document");
+    let background = app.layers.layer(0).expect("the Background");
+    assert_eq!(background.name(), "Background");
     assert_eq!(
-        (layer.pixmap().width(), layer.pixmap().height()),
+        (background.pixmap().width(), background.pixmap().height()),
         (1024, 768)
+    );
+    assert_eq!(
+        app.layers.active_layer(),
+        1,
+        "the transparent top layer starts selected"
     );
     assert_eq!(app.tools.tool, Tool::Brush);
     assert_eq!(
@@ -75,8 +83,9 @@ fn every_argument_reaches_the_real_app() {
         app.tools.secondary,
         Color32::from_rgba_unmultiplied(0, 255, 0, 136)
     );
-    // The white initial layer fills the custom startup canvas (the same
-    // §3.8 promise the default document has).
+    // The white Background fills the custom startup canvas (the same
+    // §3.8 promise the default document has): the composite shows white
+    // through the transparent active layer.
     let corner = app
         .canvas
         .pixmap()
@@ -85,6 +94,54 @@ fn every_argument_reaches_the_real_app() {
         .demultiply();
     assert_eq!(
         (corner.red(), corner.green(), corner.blue(), corner.alpha()),
+        (255, 255, 255, 255)
+    );
+}
+
+#[test]
+fn the_startup_document_starts_with_a_white_background_and_an_active_transparent_layer() {
+    // Owner request 2026-12-22: opening the app builds TWO layers — the
+    // white "Background" at the bottom and the transparent "Layer 1"
+    // above it, SELECTED, so the first stroke lands on its own layer
+    // while the canvas still reads white.
+    let app = App::new_headless_with(&LaunchConfig::parse(args(&[])));
+
+    assert_eq!(app.layers.count(), 2);
+    let background = app.layers.layer(0).expect("the Background");
+    assert_eq!(background.name(), "Background");
+    assert!(background.visible());
+    assert!(
+        background.pixmap().data().iter().all(|&byte| byte == 255),
+        "the Background is filled white"
+    );
+    let layer = app.layers.layer(1).expect("Layer 1");
+    assert_eq!(layer.name(), "Layer 1");
+    assert!(
+        layer.pixmap().data().iter().all(|&byte| byte == 0),
+        "the top layer starts fully transparent"
+    );
+    assert_eq!(
+        app.layers.active_layer(),
+        1,
+        "the transparent layer starts selected"
+    );
+    assert_eq!(
+        app.layers.active_layer_name(),
+        "Layer 1",
+        "the Layers window highlights the transparent layer"
+    );
+
+    // The display promise: the fresh canvas reads WHITE — the Background
+    // shows through the transparent active layer, so the first stroke the
+    // user makes lands on Layer 1 over a white-looking canvas.
+    let shown = app
+        .canvas
+        .pixmap()
+        .pixel(5, 5)
+        .expect("in bounds")
+        .demultiply();
+    assert_eq!(
+        (shown.red(), shown.green(), shown.blue(), shown.alpha()),
         (255, 255, 255, 255)
     );
 }

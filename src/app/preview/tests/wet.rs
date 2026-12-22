@@ -67,24 +67,29 @@ fn the_wet_overlap_shows_the_committed_bytes_at_a_dimmed_layer() {
     app.wet_show(&[], false, Some(&pending));
 
     // The overlap's interior: the committed look is black at the layer's
-    // own display byte (128 = 50% of opaque) — the ink covers the red
-    // INSIDE the layer. The former tinted overlay stacked the dimmed
-    // pending ink OVER the dimmed red: alpha 192, red bleeding through —
-    // the owner's "the overlap reads more opaque" report.
+    // own display byte (128 = 50% of opaque), BLENDED OVER the white
+    // Background beneath (the two-layer document of owner request
+    // 2026-12-22: the active layer is transparent, so the dimmed ink
+    // composites onto white — out = 0 + 255·(1−128/255) = 127, fully
+    // opaque). The ink covers the red INSIDE the layer. The former tinted
+    // overlay stacked the dimmed pending ink OVER the dimmed red: alpha
+    // 192, red bleeding through — the owner's "the overlap reads more
+    // opaque" report.
     let overlap = app.canvas.pixmap().pixel(25, 25).expect("in bounds");
     assert_eq!(
         premultiplied(overlap),
-        (0, 0, 0, 128),
+        (127, 127, 127, 255),
         "the overlap shows the committed bytes, never the double-blend"
     );
 
     // The pending ink's own interior (over empty layer): same byte.
     let solo = app.canvas.pixmap().pixel(35, 35).expect("in bounds");
-    assert_eq!(premultiplied(solo), (0, 0, 0, 128));
+    assert_eq!(premultiplied(solo), (127, 127, 127, 255));
 
-    // The untouched red square keeps its committed bytes.
+    // The untouched red square keeps its committed bytes (dimmed over
+    // white: r = 128 + 127 = 255, g = 127).
     let red = app.canvas.pixmap().pixel(12, 12).expect("in bounds");
-    assert_eq!(premultiplied(red), (128, 0, 0, 128));
+    assert_eq!(premultiplied(red), (255, 127, 127, 255));
 }
 
 #[test]
@@ -128,18 +133,19 @@ fn a_moved_tail_erases_its_previous_display() {
     app.wet_show(&stable_refs, false, Some(&tail_b));
 
     // The old tail's rect is back to the committed bytes (the erase):
-    // the layer's own white at the dimmed display byte.
+    // the empty active layer over the white Background — plain white at
+    // full opacity.
     let gone = app.canvas.pixmap().pixel(74, 74).expect("in bounds");
     assert_eq!(
         premultiplied(gone),
-        (128, 128, 128, 128),
+        (255, 255, 255, 255),
         "the old tail's display is erased"
     );
-    // The new tail and the stable piece show the ink.
+    // The new tail and the stable piece show the ink (dimmed over white).
     let fresh = app.canvas.pixmap().pixel(94, 94).expect("in bounds");
-    assert_eq!(premultiplied(fresh), (0, 0, 0, 128));
+    assert_eq!(premultiplied(fresh), (127, 127, 127, 255));
     let kept = app.canvas.pixmap().pixel(44, 44).expect("in bounds");
-    assert_eq!(premultiplied(kept), (0, 0, 0, 128));
+    assert_eq!(premultiplied(kept), (127, 127, 127, 255));
 }
 
 #[test]
@@ -171,9 +177,10 @@ fn the_wet_restart_follows_the_active_layer() {
         "the restart previews the ink on the layer the release will commit to"
     );
     // The old layer's wet ink is gone from the display (only its
-    // committed red square remains around the region).
+    // committed red square remains around the region — dimmed over
+    // white).
     let restored = app.canvas.pixmap().pixel(12, 12).expect("in bounds");
-    assert_eq!(premultiplied(restored), (128, 0, 0, 128));
+    assert_eq!(premultiplied(restored), (255, 127, 127, 255));
 }
 
 #[test]

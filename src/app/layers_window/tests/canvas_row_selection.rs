@@ -195,7 +195,7 @@ fn undo_redo_step_the_canvas_tree_while_the_canvas_row_is_selected() {
     // CANVAS tree's head one resize node at a time — size AND placement
     // follow, the active layer's history and buffer never move.
     let mut app = App::new_headless();
-    app.add_layer(); // active = 1
+    app.add_layer(); // active = 2 (the added layer above Background + Layer 1)
     let ctx = egui::Context::default();
 
     for _ in 0..3 {
@@ -219,10 +219,11 @@ fn undo_redo_step_the_canvas_tree_while_the_canvas_row_is_selected() {
     );
     assert!(!app.can_redo_now());
 
-    let layer_nodes_before = app.layers.layer_nodes(1).map(|nodes| nodes.len());
+    let active = app.layers.active_layer();
+    let layer_nodes_before = app.layers.layer_nodes(active).map(|nodes| nodes.len());
     let layer_size_before = app
         .layers
-        .layer(1)
+        .layer(active)
         .map(|l| (l.pixmap().width(), l.pixmap().height()));
 
     app.apply_resize(
@@ -263,15 +264,15 @@ fn undo_redo_step_the_canvas_tree_while_the_canvas_row_is_selected() {
 
     // The ACTIVE layer (the row click never changed it) kept its own
     // history and its native buffer through every canvas step.
-    assert_eq!(app.layers.active_layer(), 1);
+    assert_eq!(app.layers.active_layer(), active);
     assert_eq!(
-        app.layers.layer_nodes(1).map(|nodes| nodes.len()),
+        app.layers.layer_nodes(active).map(|nodes| nodes.len()),
         layer_nodes_before,
         "the layer's tree never grew"
     );
     assert_eq!(
         app.layers
-            .layer(1)
+            .layer(active)
             .map(|l| (l.pixmap().width(), l.pixmap().height())),
         layer_size_before,
         "the layer's buffer never moved"

@@ -26,7 +26,11 @@ fn a_lone_finger_pencil_stroke_survives_the_duplicate_press_pass() {
     app.tools.primary = Color32::RED;
     let ctx = egui::Context::default();
     let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
-    let baseline_nodes = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let baseline_nodes = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
     let baseline_log = app.action_log.items().len();
 
     canvas_pass(&ctx, vec![], &mut app, panel_rect);
@@ -103,7 +107,10 @@ fn a_lone_finger_pencil_stroke_survives_the_duplicate_press_pass() {
     );
     assert!(!app.is_stroking, "the release ended the gesture");
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes + 1,
         "the lone finger's draw committed exactly ONE node"
     );
@@ -133,7 +140,11 @@ fn a_lone_finger_brush_stroke_survives_the_duplicate_press_pass() {
     app.tools.primary = Color32::RED;
     let ctx = egui::Context::default();
     let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
-    let baseline_nodes = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let baseline_nodes = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
     let baseline_log = app.action_log.items().len();
 
     canvas_pass(&ctx, vec![], &mut app, panel_rect);
@@ -200,7 +211,10 @@ fn a_lone_finger_brush_stroke_survives_the_duplicate_press_pass() {
         panel_rect,
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes + 1,
         "the brush gesture committed exactly ONE node"
     );

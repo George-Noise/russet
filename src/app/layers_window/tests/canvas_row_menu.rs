@@ -50,15 +50,15 @@ fn a_canvas_row_double_click_opens_the_resize_canvas_dialog() {
     );
     assert_eq!(
         app.layers.active_layer(),
-        0,
-        "the pseudo-row never becomes the active layer"
+        1,
+        "the pseudo-row never becomes the active layer (the startup active is Layer 1)"
     );
 }
 
 #[test]
 fn a_canvas_row_right_click_opens_a_resize_and_history_menu() {
     let mut app = App::new_headless();
-    app.add_layer(); // two layers, so the layer menus' items would differ
+    app.add_layer(); // three rows, so the layer menus' items would differ
     let ctx = egui::Context::default();
 
     for _ in 0..3 {
@@ -115,7 +115,7 @@ fn a_canvas_row_right_click_opens_a_resize_and_history_menu() {
 #[test]
 fn a_canvas_row_click_selects_the_row_and_starts_no_drag() {
     let mut app = App::new_headless();
-    app.add_layer(); // active = 1
+    app.add_layer(); // active = 2
     let ctx = egui::Context::default();
 
     for _ in 0..3 {
@@ -166,7 +166,7 @@ fn a_canvas_row_click_selects_the_row_and_starts_no_drag() {
     );
     assert_eq!(
         app.layers.active_layer(),
-        1,
+        2,
         "the click never changed the active layer"
     );
     assert!(
@@ -176,9 +176,9 @@ fn a_canvas_row_click_selects_the_row_and_starts_no_drag() {
 
     // A layer-row click hands the selection back (the selection is
     // exclusive): the flag clears, the clicked layer becomes active —
-    // display row 1 is the BOTTOM layer (stack index 0), not the one that
-    // was active.
-    let row = app.layer_row_rects[1].center();
+    // display row 2 is the BOTTOM layer (Background, stack index 0), not
+    // the one that was active.
+    let row = app.layer_row_rects[2].center();
     layers_pass(
         &ctx,
         vec![button(row, PointerButton::Primary, true)],

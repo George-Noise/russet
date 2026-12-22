@@ -91,8 +91,16 @@ fn copy_cut_paste_round_trip_moves_the_selected_pixels() {
     app.commit_paste();
     let bounds = app.selection.bounds().expect("the paste selects its rect");
     assert_eq!(head_kind(&app), ActionKind::Paste, "ONE paste node");
-    let px = (bounds.x as u32).min(99);
-    let py = (bounds.y as u32).min(99);
+    // The piece floats at the viewport center (clamped inside the canvas)
+    // and the commit stamps it there — the bounds ARE the stamped rect.
+    // The extract is the opaque black square, so its top-left pixel is
+    // opaque on the (otherwise transparent) active layer.
+    let px = bounds.x as u32;
+    let py = bounds.y as u32;
+    assert!(
+        px < app.canvas.width && py < app.canvas.height,
+        "the piece stayed on canvas"
+    );
     assert!(
         alpha_at(&app, px, py) == 255,
         "the pasted square is at the selection the paste set"
@@ -203,9 +211,11 @@ fn a_translucent_paste_blends_with_its_alpha() {
     app.commit_paste();
 
     let bounds = app.selection.bounds().expect("the paste selected");
-    // The fresh canvas's layer is WHITE (owner request 2026-11-13): the
-    // 128-alpha black blends over it into an OPAQUE half-gray pixel —
-    // premultiplied src-over: out_rgb = 0 + 255·(1−128/255) = 127.
+    // The fresh canvas's ACTIVE layer is transparent (owner request
+    // 2026-12-22), so the layer itself stores the piece AS-IS — the
+    // 128-alpha black lands unblended — while the DISPLAY composite
+    // blends it over the white Background beneath: premultiplied
+    // src-over on white: out_rgb = 0 + 255·(1−128/255) = 127.
     let pixel = app
         .layers
         .active()
@@ -214,10 +224,21 @@ fn a_translucent_paste_blends_with_its_alpha() {
         .expect("in bounds");
     assert_eq!(
         pixel.alpha(),
-        255,
-        "the blend over an opaque layer stays opaque"
+        128,
+        "the translucent piece lands on the transparent layer as-is"
     );
-    assert_eq!(pixel.red(), 127, "the black half-alpha halves the white");
+    let shown = app
+        .canvas
+        .pixmap()
+        .pixel(bounds.x as u32 + 1, bounds.y as u32 + 1)
+        .expect("in bounds")
+        .demultiply();
+    assert_eq!(
+        shown.alpha(),
+        255,
+        "the display blends over the opaque white Background"
+    );
+    assert_eq!(shown.red(), 127, "the black half-alpha halves the white");
 }
 
 #[test]
@@ -343,8 +364,10 @@ fn a_move_partially_off_canvas_clips_the_selection() {
         }),
         "the clipped shape, not the healed 20×20"
     );
-    // The strip (BLACK pixels) landed at (35..40); the headless canvas is
-    // WHITE everywhere else, so "no pixels" reads as red == 255 there.
+    // The strip (BLACK pixels) landed at (35..40); the active layer is
+    // TRANSPARENT everywhere else (owner request 2026-12-22 — the white
+    // the canvas shows comes from the Background beneath), so "no pixels"
+    // reads as alpha == 0 there.
     let strip = app
         .layers
         .active()
@@ -359,9 +382,9 @@ fn a_move_partially_off_canvas_clips_the_selection() {
         .pixel(50, 15)
         .expect("in bounds");
     assert_eq!(
-        healed_corner.red(),
-        255,
-        "the canvas beyond the strip is untouched — no healed stamp"
+        healed_corner.alpha(),
+        0,
+        "the transparent layer beyond the strip is untouched — no healed stamp"
     );
     assert!(
         !app.selection.contains(egui::pos2(50.0, 15.0)),
@@ -739,7 +762,11 @@ fn a_commit_partially_off_canvas_clips_the_selection() {
         .pixmap()
         .pixel(750, (origin.y + 10) as u32)
         .expect("in bounds");
-    assert_eq!(beyond.red(), 255, "the canvas beyond the strip is white");
+    assert_eq!(
+        beyond.alpha(),
+        0,
+        "the transparent layer beyond the strip is untouched"
+    );
 }
 
 #[test]

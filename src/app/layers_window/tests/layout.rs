@@ -28,7 +28,7 @@ fn display_row_at_maps_the_pointer_onto_display_rows() {
 #[test]
 fn every_row_keeps_one_uniform_height_and_pitch() {
     let mut app = App::new_headless();
-    app.add_layer(); // two layers
+    app.add_layer(); // three rows: Background, Layer 1, the added one
     let ctx = egui::Context::default();
 
     for _ in 0..3 {
@@ -36,7 +36,7 @@ fn every_row_keeps_one_uniform_height_and_pitch() {
     }
 
     let rects = app.layer_row_rects.clone();
-    assert_eq!(rects.len(), 2, "one rect per layer, display order");
+    assert_eq!(rects.len(), 3, "one rect per layer, display order");
     for pair in rects.windows(2) {
         assert_eq!(pair[0].height(), pair[1].height(), "uniform row height");
         assert_eq!(pair[1].top(), pair[0].bottom(), "rows sit back-to-back");

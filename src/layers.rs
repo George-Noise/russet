@@ -203,18 +203,52 @@ pub struct LayerStack {
 }
 
 impl LayerStack {
-    /// A new document: ONE layer ("Layer 1") filled WHITE, whose Start root
-    /// holds that white canvas. The initial layer is white AGAIN as of the
-    /// owner request 2026-11-13 — it restores the §3.8 white New canvas
-    /// that the layers rewrite had turned transparent; every layer ADDED
-    /// later is fully transparent (see [`LayerStack::add_layer`]). The
-    /// canvas's own history starts at the SAME size (the document's
-    /// initial size — the Start root's state).
+    /// A new document: TWO layers (owner request 2026-12-22) — the bottom
+    /// "Background" filled WHITE (the §3.8 white New canvas) and the top
+    /// "Layer 1" fully TRANSPARENT and ACTIVE, so the very first stroke
+    /// lands on its own layer while the canvas still reads white. The
+    /// white initial canvas is white AGAIN as of the owner request
+    /// 2026-11-13 — it restores the §3.8 white New canvas that the layers
+    /// rewrite had turned transparent; every layer ADDED later is fully
+    /// transparent (see [`LayerStack::add_layer`]). The canvas's own
+    /// history starts at the SAME size (the document's initial size — the
+    /// Start root's state). The document-wide node ids: the Background's,
+    /// the canvas's and "Layer 1"'s Start roots take ids 1, 2 and 3.
     pub fn new(width: u32, height: u32) -> Self {
-        let mut pixmap = pixmap_of(width, height);
+        let mut background = pixmap_of(width, height);
         // Opaque white premultiplies to itself, so the fill is bit-exact.
-        pixmap.fill(tiny_skia::Color::WHITE);
-        Self::with_root(pixmap)
+        background.fill(tiny_skia::Color::WHITE);
+        let background_tree = LayerTree::new(1, encode_snapshot(&background));
+        // `pixmap_of` hands out a fully transparent buffer — exactly the
+        // second layer's start.
+        let layer_pixmap = pixmap_of(width, height);
+        let layer_tree = LayerTree::new(3, encode_snapshot(&layer_pixmap));
+        Self {
+            canvas: CanvasState::new((width, height), 2),
+            layers: vec![
+                Layer {
+                    name: "Background".to_string(),
+                    visible: true,
+                    opacity: 100,
+                    pixmap: background,
+                    pos: (0, 0),
+                    tree: background_tree,
+                },
+                Layer {
+                    name: "Layer 1".to_string(),
+                    visible: true,
+                    opacity: 100,
+                    pixmap: layer_pixmap,
+                    pos: (0, 0),
+                    tree: layer_tree,
+                },
+            ],
+            // The transparent layer is the one the user draws on right
+            // away — it starts selected (owner request 2026-12-22).
+            active: 1,
+            next_node_id: 4,
+            next_layer_number: 2,
+        }
     }
 
     /// A single layer from a ready buffer (Open Image): the loaded picture

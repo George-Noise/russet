@@ -72,7 +72,12 @@ fn a_second_finger_reverts_the_first_fingers_pencil_dot() {
     let ctx = egui::Context::default();
     let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
     let baseline = app.layers.head();
-    let baseline_nodes = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let baseline_layer = app.layers.active_layer();
+    let baseline_nodes = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
     let baseline_log = app.action_log.items().len();
     // The canvas (800×600 at zoom 100%) centers in the 300×300 panel, so
     // the screen press (100,100) lands at its own CANVAS coordinates —
@@ -102,7 +107,7 @@ fn a_second_finger_reverts_the_first_fingers_pencil_dot() {
     assert!(app.is_stroking, "one finger still paints");
     assert_eq!(
         app.touch_baseline,
-        Some((0, baseline, baseline_log)),
+        Some((baseline_layer, baseline, baseline_log)),
         "the rolling baseline latches the pre-touch state"
     );
     assert_ne!(
@@ -131,7 +136,10 @@ fn a_second_finger_reverts_the_first_fingers_pencil_dot() {
         "the history returned to the pre-touch head"
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes,
         "the takeover leaves NO node — not even an undone fork"
     );
@@ -187,7 +195,7 @@ fn a_second_finger_reverts_the_first_fingers_pencil_dot() {
     );
     assert_eq!(
         app.touch_baseline,
-        Some((0, baseline, baseline_log)),
+        Some((baseline_layer, baseline, baseline_log)),
         "the baseline stays latched at the pre-session state"
     );
 }
@@ -203,7 +211,11 @@ fn a_second_finger_reverts_a_fill_that_fired_on_the_first_tap() {
     let ctx = egui::Context::default();
     let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
     let baseline = app.layers.head();
-    let baseline_nodes = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let baseline_nodes = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
     let baseline_log = app.action_log.items().len();
     let (probe_x, probe_y) = (100u32, 100u32);
     let untouched = app.layers.active().pixmap().pixel(probe_x, probe_y);
@@ -227,7 +239,10 @@ fn a_second_finger_reverts_a_fill_that_fired_on_the_first_tap() {
         "the fill fired on the first finger's tap"
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes + 1,
         "the flood recorded its node"
     );
@@ -249,7 +264,10 @@ fn a_second_finger_reverts_a_fill_that_fired_on_the_first_tap() {
         "the history returned to the pre-touch head"
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes,
         "the takeover removed the fill's node — no fork"
     );
@@ -291,7 +309,11 @@ fn the_second_finger_reverts_the_stroke_with_no_gesture_at_all() {
     let ctx = egui::Context::default();
     let panel_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 300.0));
     let baseline = app.layers.head();
-    let baseline_nodes = app.layers.layer_nodes(0).expect("layer 0 exists").len();
+    let baseline_nodes = app
+        .layers
+        .layer_nodes(app.layers.active_layer())
+        .expect("the active layer exists")
+        .len();
 
     canvas_pass(&ctx, vec![], &mut app, panel_rect);
     canvas_pass(&ctx, vec![], &mut app, panel_rect);
@@ -322,7 +344,10 @@ fn the_second_finger_reverts_the_stroke_with_no_gesture_at_all() {
         "the history returned to the pre-touch head with NO gesture engaged"
     );
     assert_eq!(
-        app.layers.layer_nodes(0).expect("layer 0 exists").len(),
+        app.layers
+            .layer_nodes(app.layers.active_layer())
+            .expect("the active layer exists")
+            .len(),
         baseline_nodes,
         "the in-flight stroke left no node behind — no fork"
     );

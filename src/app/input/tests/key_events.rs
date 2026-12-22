@@ -72,9 +72,11 @@ fn the_platform_clipboard_combos_arrive_as_dedicated_events() {
         app.handle_hotkeys(ctx);
     });
     output.textures_delta.clear();
+    // The pending paste (owner request 2026-12-22): Event::Paste seeds the
+    // FLOATING piece — the layer is written only when it commits.
     assert!(
-        app.layers.active().pixmap().data().iter().any(|&b| b != 0),
-        "Event::Paste stamped the clipboard back"
+        app.paste_drag.is_some(),
+        "Event::Paste seeded the floating pending"
     );
 }
 

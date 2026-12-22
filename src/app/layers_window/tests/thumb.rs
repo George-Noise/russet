@@ -71,7 +71,7 @@ fn the_row_thumbnail_texture_has_the_fitted_size() {
         layers_pass(&ctx, vec![], &mut app);
     }
 
-    assert_eq!(app.layer_thumbs.len(), 2);
+    assert_eq!(app.layer_thumbs.len(), 3);
     let (fw, fh) = fit_size(800, 600, THUMB_WIDTH, THUMB_HEIGHT);
     for slot in &app.layer_thumbs {
         let t = slot.as_ref().expect("the thumbnail texture built");

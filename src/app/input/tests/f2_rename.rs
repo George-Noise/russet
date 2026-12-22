@@ -26,7 +26,10 @@ fn f2_opens_the_rename_editor_for_the_active_layer() {
     output.textures_delta.clear();
 
     let (index, buffer) = app.layer_rename.clone().expect("the editor opened");
-    assert_eq!(index, 1, "the ACTIVE layer's index");
+    assert_eq!(
+        index, 2,
+        "the ACTIVE layer's index (Background + Layer 1 start, the add switched to Layer 2)"
+    );
     assert_eq!(buffer, "Layer 2", "the buffer seeds from the layer's name");
 }
 

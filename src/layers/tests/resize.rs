@@ -238,7 +238,10 @@ fn fit_active_to_canvas_pads_and_crops_top_left_and_records_a_layer_node() {
     assert_eq!((inside.red(), inside.alpha()), (255, 255));
     let pad = fitted.pixmap().pixel(25, 25).expect("in bounds");
     assert_eq!(pad.alpha(), 0, "top-left anchored: padding right/bottom");
-    let node = stack.layer_nodes(0).expect("nodes")[1].clone();
+    // The fit belongs to the ACTIVE layer (the initial transparent one —
+    // the small buffer was set on it).
+    let active = stack.active_layer();
+    let node = stack.layer_nodes(active).expect("nodes")[1].clone();
     assert_eq!(
         node.resize.expect("recorded").summary(),
         "canvas 10×8→30×30",
@@ -249,7 +252,7 @@ fn fit_active_to_canvas_pads_and_crops_top_left_and_records_a_layer_node() {
 
     // A second fit is a no-op: the layer already matches (no double node).
     assert!(!stack.fit_active_to_canvas());
-    assert_eq!(stack.layer_nodes(0).map(|nodes| nodes.len()), Some(2));
+    assert_eq!(stack.layer_nodes(active).map(|nodes| nodes.len()), Some(2));
 
     // A BIGGER-than-canvas layer crops from the top-left (the padded
     // columns/rows past the canvas were never visible).
@@ -262,7 +265,7 @@ fn fit_active_to_canvas_pads_and_crops_top_left_and_records_a_layer_node() {
         (fitted.pixmap().width(), fitted.pixmap().height()),
         (30, 30)
     );
-    let node = stack.layer_nodes(0).expect("nodes")[2].clone();
+    let node = stack.layer_nodes(active).expect("nodes")[2].clone();
     assert_eq!(
         node.resize.expect("recorded").summary(),
         "canvas 40×20→30×30"

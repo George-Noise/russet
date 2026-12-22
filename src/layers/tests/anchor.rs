@@ -235,7 +235,10 @@ fn a_crop_after_an_anchored_resize_keeps_the_selected_plane_pixels() {
         (0, 3),
         "the origin lands on the rect"
     );
-    let layer = stack.layer(0).expect("the layer");
+    // The painted pixmap was set on the ACTIVE layer (the initial
+    // transparent one) — the crop re-anchors every layer identically.
+    let active = stack.active_layer();
+    let layer = stack.layer(active).expect("the layer");
     assert_eq!((layer.pixmap().width(), layer.pixmap().height()), (10, 8));
     assert_eq!(layer.pos(), (0, 3));
     // New row 0 = plane row 3 (red), new row 2 = plane row 5 (green).
@@ -279,7 +282,10 @@ fn an_image_rescale_moves_a_fitted_layer_with_the_plane() {
     );
     stack.rescale_all_layers(30, 15, 60, 30, ResizeFilter::Bicubic);
 
-    let layer = stack.layer(0).expect("the layer");
+    // The FITTED layer is the active one (the initial transparent layer
+    // took the fit); the Image rescale moved it with the plane.
+    let active = stack.active_layer();
+    let layer = stack.layer(active).expect("the layer");
     assert_eq!((layer.pixmap().width(), layer.pixmap().height()), (60, 30));
     assert_eq!(layer.pos(), (-10, -4));
     assert_eq!(stack.canvas_origin(), (-10, -4));
@@ -289,9 +295,9 @@ fn an_image_rescale_moves_a_fitted_layer_with_the_plane() {
         "a fitted layer stays glued"
     );
     // The layer's resize node carries the moved placement.
-    let head = stack.layer_head(0).expect("the layer's head");
+    let head = stack.layer_head(active).expect("the layer's head");
     let node = stack
-        .layer_nodes(0)
+        .layer_nodes(active)
         .expect("nodes")
         .iter()
         .find(|n| n.id == head)
@@ -315,9 +321,10 @@ fn record_action_stamps_the_layer_s_current_plane_position() {
     stack
         .record_action(ActionKind::Pencil, Color32::BLACK, None)
         .expect("recorded");
-    let head = stack.layer_head(0).expect("the layer's head");
+    let active = stack.active_layer();
+    let head = stack.layer_head(active).expect("the layer's head");
     let node = stack
-        .layer_nodes(0)
+        .layer_nodes(active)
         .expect("nodes")
         .iter()
         .find(|n| n.id == head)

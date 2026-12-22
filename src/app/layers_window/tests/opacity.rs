@@ -54,7 +54,7 @@ fn the_slider_owns_the_bottom_band_at_the_name_fields_width() {
 #[test]
 fn a_click_at_the_slider_rail_sets_the_layers_opacity() {
     let mut app = App::new_headless();
-    app.add_layer(); // active = 1 (Layer 2); display: L2, L1
+    app.add_layer(); // active = 2 (Layer 2); display: L2, L1, Background
     let ctx = egui::Context::default();
 
     for _ in 0..3 {
@@ -77,14 +77,19 @@ fn a_click_at_the_slider_rail_sets_the_layers_opacity() {
     );
 
     assert_eq!(
-        app.layers.layer(0).expect("the layer exists").opacity(),
+        app.layers.layer(1).expect("the layer exists").opacity(),
         0,
-        "the click moved the bottom layer's slider to 0"
+        "the click moved the clicked row's (Layer 1's) slider to 0"
     );
     assert_eq!(
-        app.layers.layer(1).expect("the layer exists").opacity(),
+        app.layers.layer(0).expect("the layer exists").opacity(),
         100,
-        "the other layer's opacity is untouched"
+        "the other layers' opacity is untouched"
+    );
+    assert_eq!(
+        app.layers.layer(2).expect("the layer exists").opacity(),
+        100,
+        "the other layers' opacity is untouched"
     );
     assert!(app.dirty, "the document turned dirty with the composite");
 }
@@ -92,13 +97,15 @@ fn a_click_at_the_slider_rail_sets_the_layers_opacity() {
 #[test]
 fn a_slider_click_stays_off_the_row_selection_and_rename() {
     let mut app = App::new_headless();
-    app.add_layer(); // active = 1; display: L2 (active), L1
+    app.add_layer(); // active = 2; display: L2 (active), L1, Background
     let ctx = egui::Context::default();
 
     for _ in 0..3 {
         layers_pass(&ctx, vec![], &mut app);
     }
-    let slider = row_paint::opacity_slider_rect(app.layer_row_rects[1]);
+    // The BACKGROUND row's slider (stack 0 — NOT the active layer): if the
+    // click selected the row, the active index would follow it.
+    let slider = row_paint::opacity_slider_rect(app.layer_row_rects[2]);
     let pos = Pos2::new(slider.left() + 1.0, slider.center().y);
 
     layers_pass(
@@ -124,10 +131,14 @@ fn a_slider_click_stays_off_the_row_selection_and_rename() {
 
     assert_eq!(
         app.layers.active_layer(),
-        1,
+        2,
         "the slider click never selects the row (the eye's rule)"
     );
-    assert_eq!(stack_names(&app), vec!["Layer 1", "Layer 2"], "no rename");
+    assert_eq!(
+        stack_names(&app),
+        vec!["Background", "Layer 1", "Layer 2"],
+        "no rename"
+    );
     assert!(
         app.layer_rename.is_none(),
         "a slider click never starts the inline rename"

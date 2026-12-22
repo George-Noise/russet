@@ -65,16 +65,17 @@ fn a_straight_commit_follows_the_cap_snapshot() {
         None,
     );
     assert_ne!(app.layers.head(), head_before, "the line records");
-    // The headless canvas is WHITE (alpha 255 everywhere) — the RED
-    // channel carries the painted/unpainted probe (black ink paints r 0).
+    // The active layer is TRANSPARENT (owner request 2026-12-22) — the
+    // ALPHA channel carries the painted/unpainted probe (black ink paints
+    // a=255, the untouched layer stays a=0).
     assert_eq!(
         app.layers
             .active()
             .pixmap()
             .pixel(22, 20)
             .expect("in bounds")
-            .red(),
-        0,
+            .alpha(),
+        255,
         "both caps off: the body starts at the endpoint..."
     );
     assert_eq!(
@@ -83,8 +84,8 @@ fn a_straight_commit_follows_the_cap_snapshot() {
             .pixmap()
             .pixel(14, 20)
             .expect("in bounds")
-            .red(),
-        255,
+            .alpha(),
+        0,
         "...and nothing lands beyond it (no round cap)"
     );
 }

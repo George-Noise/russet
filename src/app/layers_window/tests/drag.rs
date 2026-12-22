@@ -12,16 +12,16 @@ use eframe::egui::{self, Color32, PointerButton};
 fn a_primary_row_drag_reorders_the_stack() {
     let mut app = App::new_headless();
     app.add_layer();
-    app.add_layer(); // bottom→top: L1, L2, L3; display top first: L3, L2, L1
+    app.add_layer(); // bottom→top: Background, L1, L2, L3; display top first: L3, L2, L1, Background
     let ctx = egui::Context::default();
 
     for _ in 0..3 {
         layers_pass(&ctx, vec![], &mut app);
     }
     let rects = app.layer_row_rects.clone();
-    assert_eq!(rects.len(), 3);
-    let from = rects[0].center(); // display row 0 = the TOP layer (L3, stack 2)
-    let to = rects[2].center(); // display row 2 = the bottom slot (stack 0)
+    assert_eq!(rects.len(), 4);
+    let from = rects[0].center(); // display row 0 = the TOP layer (L3, stack 3)
+    let to = rects[3].center(); // display row 3 = the bottom slot (stack 0)
 
     layers_pass(
         &ctx,
@@ -37,7 +37,7 @@ fn a_primary_row_drag_reorders_the_stack() {
 
     assert_eq!(
         stack_names(&app),
-        vec!["Layer 3", "Layer 1", "Layer 2"],
+        vec!["Layer 3", "Background", "Layer 1", "Layer 2"],
         "Layer 3 moved to the bottom of the composite"
     );
     assert_eq!(
@@ -58,15 +58,19 @@ fn a_primary_row_drag_reorders_the_stack() {
 fn the_reorder_request_moves_a_layer_to_the_target_slot() {
     let mut app = App::new_headless();
     app.add_layer();
-    app.add_layer(); // bottom→top: L1, L2, L3
+    app.add_layer(); // bottom→top: Background, L1, L2, L3
 
-    // A context-menu move (no drag session): (from, to) stack indices.
+    // A context-menu move (no drag session): (from, to) stack indices —
+    // the top layer (L3, stack 3) moves to the bottom slot.
     app.apply_layer_request(LayerRequest {
-        reorder: Some((2, 0)),
+        reorder: Some((3, 0)),
         ..Default::default()
     });
 
-    assert_eq!(stack_names(&app), vec!["Layer 3", "Layer 1", "Layer 2"]);
+    assert_eq!(
+        stack_names(&app),
+        vec!["Layer 3", "Background", "Layer 1", "Layer 2"]
+    );
     let moved = app
         .action_log
         .items()

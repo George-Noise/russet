@@ -773,9 +773,10 @@ impl App {
         // tweaks existing fields; see `launch::LaunchConfig::apply_to`).
         launch.apply_to(&mut app);
         // The canvas pixmap is created TRANSPARENT above, but the fresh
-        // stack's initial layer is WHITE (owner request 2026-11-13): blend
-        // it into the display buffer once, or the first frame would show
-        // the checkerboard through a white layer.
+        // stack's bottom Background layer is WHITE (owner request
+        // 2026-11-13, the two-layer startup of 2026-12-22): blend it into
+        // the display buffer once, or the first frame would show the
+        // checkerboard through the white Background.
         app.refresh_composite();
         app
     }

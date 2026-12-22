@@ -20,13 +20,14 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-22 | the two-layer-startup round's detached gates-lane warm-up at session start (clippy + `cargo test --no-run`; fresh clone, no target/, rustup + the pinned 1.99.1 installed just before) | **1m 38s** | observed from the warm-up log ≈ |
 | 2026-12-22 | the floating-paste round's first `cargo check` after the edits (the dev lane's dependency graph + the crate — the dev lane had nothing compiled: the session's detached warm-up built only the gates lane; rustup + the pinned 1.99.1 installed just before) | **1m 24s** | the cargo print |
 | 2026-12-21 | the delete-selection round's full gate after the edits (rules + fmt + clippy default/mcp/fill-bench + cargo test 595 default / 608 mcp, +3 tests net, 1 ignored) — the GATES lane cold in the fresh sandbox (fresh clone, no target/; the dev lane's cargo check warmed nothing for it) | verify.sh **248 s** | verify.sh print |
 | 2026-12-21 | the delete-selection round's first `cargo check` (the dev lane's dependency graph + the crate; the sandbox recycled — the repo re-cloned, rustup + the pinned 1.99.1 installed just before, everything cold) | **1m 34s** | the cargo print |
 | 2026-12-21 | the startup-prompt round's mcp-feature FIRST gates-lane compile (clippy + the mcp test binary — no mcp fingerprint in the recycled sandbox; two 600-s command timeouts killed mid-compile, the work completed in their wakes) | **≈ 12–15 min total** | observed from the background logs ≈ |
-| 2026-12-21 | the startup-prompt round's wasm check (`cargo check --target wasm32-unknown-unknown`; the wasm lane cold in this sandbox) | **41 s** | `time` print |
 
 ## Hot
+| 2026-12-22 | the two-layer-startup round's full gate after the edits (rules + fmt + clippy default/mcp/fill-bench + cargo test 606 default / 619 mcp, +1 test net, 1 ignored) — the gates lane warmed by the session's detached warm-up | verify.sh **68 s** | verify.sh print |
 | 2026-12-22 | the floating-paste round's full gate after the edits (rules + fmt + clippy default/mcp/fill-bench + cargo test 605 default / 618 mcp, +10 tests net, 1 ignored) — the gates lane warmed by the session's detached warm-up | verify.sh **55 s** (first pass; the final green pass 40 s) | verify.sh print |
 | 2026-12-21 | the startup-prompt round's full gate after the edits (rules + fmt + clippy default/mcp/fill-bench + cargo test 592 default / 605 mcp, +12 tests net, 1 ignored) — the gates lane warmed by the session's warm-up and the direct test runs | verify.sh **42 s** | verify.sh print |
 | 2026-12-21 | this round's full gate after the wet-display edits (rules + fmt + clippy default/mcp/fill-bench + cargo test 580 default / 593 mcp, +10 tests net, 1 ignored) — the gates lane warmed by the session's early `cargo check --profile gates` | verify.sh **155 s** | verify.sh print |
