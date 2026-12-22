@@ -1,11 +1,12 @@
 //! The GLOBAL hotkeys (SPEC §3.9): the tool keys, F2's inline layer
 //! rename, the GLOBAL Esc deselect, the clipboard combos (the plain
 //! Ctrl+C/X/V keys plus the web backend's dedicated Copy/Cut/Paste
-//! events), the GLOBAL Select All (Ctrl+A), the bracket size nudges and
-//! the undo/redo pair — one `consume_key` ladder with the ordering rules
-//! (the clipboard keys before the plain tool keys, redo before undo).
-//! Pure code motion out of the parent (the 2026-12-15 split round):
-//! every line moved verbatim, no behavior change.
+//! events), the clipboard-less Delete selection op, the GLOBAL Select
+//! All (Ctrl+A), the bracket size nudges and the undo/redo pair — one
+//! `consume_key` ladder with the ordering rules (the clipboard keys
+//! before the plain tool keys, redo before undo). Pure code motion out of
+//! the parent (the 2026-12-15 split round): every line moved verbatim, no
+//! behavior change.
 
 use eframe::egui::{self, Key, Modifiers};
 
@@ -170,6 +171,18 @@ impl App {
             Some(ClipboardOp::Cut) => self.cut_selection(),
             Some(ClipboardOp::Paste) => self.paste_clipboard(),
             None => {}
+        }
+        // Delete (owner request 2026-12-21, §3.13): the selection op
+        // WITHOUT the clipboard — the selected pixels erased exactly like
+        // a cut, but nothing is saved anywhere (the in-app clipboard keeps
+        // whatever it held). GLOBAL like the clipboard combos — the
+        // selection is document state, any tool's Delete runs it; the no-op
+        // with an empty selection lives inside the op (the clipboard-ops
+        // convention). A focused text field never sees the key (the
+        // wants-keyboard gate above) — the Text tool keeps its own
+        // delete-a-character semantics.
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) {
+            self.delete_selection();
         }
         // Ctrl+A (owner request 2026-11-24: "Ctrl+A needs to select
         // everything on the current layer") — the GLOBAL Select All: one Rect

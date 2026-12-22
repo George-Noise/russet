@@ -89,6 +89,10 @@ pub enum ActionKind {
     /// A cut-to-clipboard commit (owner request 2026-11-20): the selected
     /// pixels erased from the active layer.
     Cut,
+    /// A delete-selection commit (owner request 2026-12-21): the cut's
+    /// erase WITHOUT the clipboard — the selected pixels erased from the
+    /// active layer, nothing saved anywhere.
+    Delete,
     /// A paste-from-clipboard commit (owner request 2026-11-20): the
     /// clipboard stamped into the active layer.
     Paste,
@@ -120,6 +124,7 @@ impl ActionKind {
             ActionKind::Resize => "resize",
             ActionKind::Crop => "crop",
             ActionKind::Cut => "cut",
+            ActionKind::Delete => "delete",
             ActionKind::Paste => "paste",
             ActionKind::Move => "move",
             ActionKind::Fill => "fill",

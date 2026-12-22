@@ -1,5 +1,39 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-18 — `Feat:` layer duplication — the toolbar's "Dup" button copies the ACTIVE layer right above itself, the clone's history is its OWN fresh Start root at the clone point (no tree cloning, no shared nodes, owner request in chat)
+
+- **What:** the Layers window's bottom toolbar gains "Dup" (right after `+`; a short WORD for
+  now, no icon yet — the "Duplicate layer" tooltip names it, owner's wording). It duplicates the
+  ACTIVE layer: the copy lands directly ABOVE its original (one step later in the composite),
+  takes the active slot, and carries the original's CURRENT state — pixels, plane position,
+  visibility, opacity; the name is "<name> copy" (the "Layer N" numbering stays for added
+  layers); ONE "Layer duplicated" Tool Log row; composite re-blend + dirty. THE HISTORY IS NOT
+  CLONED (the owner's rule): the copy's tree is ONE fresh Start root BEGUN at the clone point —
+  a deep copy of the original's HEAD-node snapshot (its own bytes, its own document-wide node
+  id, the head's placement as the root's `pos`; `LayerTree::new_at` is the new constructor,
+  `new` delegates at (0,0)). Clone and original keep PERSONAL nodes — no `TreeNode`/snapshot is
+  shared — so a future node-edit feature changes either side without the other ever moving.
+  Out-of-range indices are refused (`None`), no panic.
+- **Files:** `src/history_tree.rs` (`LayerTree::new_at`), `src/layers.rs`
+  (`LayerStack::duplicate_layer` + the module doc), `src/app/layers_window.rs`
+  (`LayerRequest::duplicate`), `src/app/layers_window/toolbar.rs` (the "Dup" button,
+  `App::duplicate_layer`, the module doc), `SPEC.md` §3.6 (the duplication bullet),
+  DEBTS-verification.md (V132), TIMING.md (+2 rows), PROGRESS.md (this entry + the snapshot +
+  the stamp). Tests (+3): `layers/tests.rs` (+2: the clone-point copy with its own Start root /
+  the mutual independence of the two trees), `app/layers_window/tests/toolbar.rs` (+1: the
+  request copies the active layer above itself, carries the display state, logs ONE row,
+  refuses out-of-range). No files added or removed.
+- **Dependencies:** none added, none changed.
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
+  default/mcp/fill-bench `-D warnings` clean, cargo test **572 default / 585 mcp**, +3 tests,
+  1 ignored) — 51 s hot; the SANDBOX.md Xvfb rider: ALL VISUAL-DRIVER SCENARIOS GREEN through
+  the real mcp binary, and an x11grab frame shows the toolbar reading `+ | Dup | × | ▲ | ▼`
+  (no xdotool in this sandbox — the click path itself is the toolbar request test's).
+- **Owner-checks:** V132 born — the human pass on Windows: the Dup look/tooltip, the copy above
+  the original with the carried pixels/opacity/visibility, the clone's Start-root-only tree,
+  the two trees' mutual independence.
+- **Commit title:** `Feat: layer duplication — the Layers toolbar's Dup copies the active layer above itself, its history a fresh Start root at the clone point (own nodes, no tree cloning)`
+
 ### 2026-12-18 — `Fix:` the in-flight Line/Shape preview draws at the ACTIVE layer's opacity — the pending ink shows the transparency the committed pixels will (the slider's follow-up, owner request in chat)
 
 - **What:** the preview-then-commit gestures (the straight/curve/Bezier line, the shape) drew their

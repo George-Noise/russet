@@ -20,11 +20,11 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-21 | the delete-selection round's full gate after the edits (rules + fmt + clippy default/mcp/fill-bench + cargo test 595 default / 608 mcp, +3 tests net, 1 ignored) — the GATES lane cold in the fresh sandbox (fresh clone, no target/; the dev lane's cargo check warmed nothing for it) | verify.sh **248 s** | verify.sh print |
+| 2026-12-21 | the delete-selection round's first `cargo check` (the dev lane's dependency graph + the crate; the sandbox recycled — the repo re-cloned, rustup + the pinned 1.99.1 installed just before, everything cold) | **1m 34s** | the cargo print |
 | 2026-12-21 | the startup-prompt round's mcp-feature FIRST gates-lane compile (clippy + the mcp test binary — no mcp fingerprint in the recycled sandbox; two 600-s command timeouts killed mid-compile, the work completed in their wakes) | **≈ 12–15 min total** | observed from the background logs ≈ |
 | 2026-12-21 | the startup-prompt round's wasm check (`cargo check --target wasm32-unknown-unknown`; the wasm lane cold in this sandbox) | **41 s** | `time` print |
 | 2026-12-21 | this session's detached gates warm-up (`cargo clippy --profile gates --all-targets` + `cargo test --profile gates --no-run`; no `target/` anywhere — fresh clone after the sandbox recycle) | **≈ 1m 39s** | observed from the warm-up log ≈ |
-| 2026-12-21 | this session's first `cargo check` (the dev lane's dependency graph + the crate; the sandbox recycled — the repo re-cloned, rustup + the pinned 1.99.1 installed just before, everything cold) | **≈ 1m 22s** | the cargo print ≈ |
-| 2026-12-18 | the duplication round's first `cargo check` (the dev lane; deps warm from the round's warm-up — a fresh sandbox, the crate rebuilt) | **1m 24s** | the cargo print |
 
 ## Hot
 | 2026-12-21 | the startup-prompt round's full gate after the edits (rules + fmt + clippy default/mcp/fill-bench + cargo test 592 default / 605 mcp, +12 tests net, 1 ignored) — the gates lane warmed by the session's warm-up and the direct test runs | verify.sh **42 s** | verify.sh print |

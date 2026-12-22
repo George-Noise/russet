@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: the Delete key erases the selection like a cut but saves NOTHING — the clipboard-less delete op, ONE `delete` node, the selection stays (owner request 2026-12-21) | done — full gate green (595 default / 608 mcp, +3 tests net); the wasm check not re-run (no web-facing code touched — the §Commands economy rule) | `App::delete_selection` (`app/selection/ops.rs`, next to the cut) — the cut's exact machinery minus the extract: the canvas-space mask, the lazy-fit draw gate, the bounds-only composite/texture sync, ONE `ActionKind::Delete` node (the tree row prints "delete"), the selection STAYS, the in-app clipboard keeps whatever it held (an empty one stays empty); the §3.9 ladder's Delete branch — GLOBAL like the clipboard combos (any tool; no-op on an empty selection inside the op; the wants-keyboard gate keeps the Text tool its own delete-a-character). SPEC §3.9 row + §3.13 bullet; V135 born |
 | Feat: the startup prompt "Edit last screenshot?" — a screenshot written within the last minute (the Windows folder probe) offers itself for editing at app open, Enter=Yes/Esc=No; debts F29 (the Linux/macOS reach) + F28 (the Bezier optimization) born | done — full gate green (592 default / 605 mcp, +12 tests net); wasm check green | The probe (`file_io/screenshots.rs`, NEW — `std::fs` only, no dependency) runs ONCE in `App::new_with`: the newest image (the §3.7 extensions) with an mtime within the inclusive 60-s window in `Pictures\Screenshots` + the OneDrive redirect (a future mtime saturates to fresh); Windows only (the non-Windows stub answers None — F29). The modal (`dialogs::startup_prompt_dialog`, §3.7 helpers) renders the question as its whole text, Yes rightmost with the ONE-TIME default focus; Enter=Yes opens through the Open route (`file_io::open_image_at`, the worker-thread decode → `apply_loaded`), Esc/No/✕ decline; the §3.9 hotkey ladder stands down while the modal is open. SPEC §3.15 added + the §6 exception; V134 born (the Windows pass). |
 | Fix: the pending Line/Shape ink integrates into the display composite (wet display) — the in-flight preview shows the committed bytes at any layer opacity (the owner's overlap bug, F27 paid) | done — full gate green (580 default / 593 mcp, +10 tests net); the Xvfb visual-driver pass green through the real mcp binary | The pending ink stamps into the wet view of the active layer's plane content (`app/preview/wet.rs`) and the display recomposites with the layer's pixels substituted (`layers::composite_with_wet`) — byte-exact at any opacity, over any backdrop, under the upper layers. The layers' pixmaps and history stay pristine (the commit remains the single writer); cancel restores the plain composite over the touched rect; Save mid-gesture encodes no pending ink; undo/composite_dirty drop or restart the wet. The multi-calque split survives as the rasters' cache. `preview_tint`, `display_alpha` and the three preview textures are retired. SPEC §3.5 amended; V133 born (supersedes V131's wording). |
 | Feat: layer duplication — the toolbar's "Dup" button copies the ACTIVE layer right above itself, the clone's history is its OWN fresh Start root at the clone point (no tree cloning, no shared nodes; owner request 2026-12-18) | done — full gate green (572 default / 585 mcp, +3 tests); the Xvfb visual-driver pass green + an x11grab frame eyeballed the toolbar (+ \| Dup \| × \| ▲ \| ▼) | The Layers window's bottom toolbar gains "Dup" (right after `+`; a short WORD for now, no icon — the "Duplicate layer" tooltip names it). The copy lands directly ABOVE its original, takes the active slot, and carries the original's CURRENT pixels, plane position, visibility and opacity; "<name> copy" naming; ONE "Layer duplicated" Tool Log row; composite re-blend + dirty. THE HISTORY IS NOT CLONED (the owner's rule): the copy's tree is ONE fresh Start root begun at the clone point — a deep copy of the original's HEAD-node snapshot (own bytes, own document-wide id, the head's placement as the root's `pos` via the new `LayerTree::new_at`). Clone and original keep PERSONAL nodes — no `TreeNode`/snapshot shared — so a future node-edit feature changes either side without the other ever moving. SPEC §3.6 amended; V132 born. |
@@ -78,7 +79,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 592 green (± `--features mcp` → 605; 1 ignored), wasm check green — 2026-12-21, the startup-prompt round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 595 green (± `--features mcp` → 608; 1 ignored) — 2026-12-21, the startup-prompt round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -87,8 +88,43 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted FOURTEEN times 2026-12-15..21;
-## the fourteenth moved the 2026-12-18 opacity-fix entry).
+## older entries live in PROGRESS-archive.md (compacted FIFTEEN times 2026-12-15..21;
+## the fifteenth moved the 2026-12-18 layer-duplication entry).
+
+### 2026-12-21 — `Feat:` the Delete key erases the selection like a cut but saves NOTHING — the clipboard-less delete op with ONE `delete` node (owner request in chat)
+
+- **What:** the owner's ask: "Delete does almost the same as Ctrl+X but does not save the selected
+  anywhere". The §3.9 `Delete` hotkey runs the NEW §3.13 op `delete_selection`: the selected pixels
+  of the ACTIVE layer erased through the cut's exact machinery (the canvas-space mask, the lazy-fit
+  draw gate, the bounds-only composite/texture sync) — ONE `delete` history node (the NEW
+  `ActionKind::Delete`, the tree row prints "delete", the white swatch like the cut's), the
+  selection STAYS (Paint.NET-style, the cut's rule), the Tool Log gets "Delete" — and NOTHING is
+  saved anywhere: no extract runs, the in-app clipboard keeps whatever it held (an empty one stays
+  empty; a later Ctrl+V still pastes the pre-delete content). GLOBAL like the clipboard combos
+  (the selection is document state, any tool's Delete runs it); a no-op with an empty selection
+  (inside the op — no node, no Tool Log row, the clipboard-ops convention); the ladder's
+  `egui_wants_keyboard_input` gate keeps a focused text field its own delete-a-character (and the
+  startup prompt's stand-down covers the §3.15 modal). The key branch sits right after the
+  clipboard ops in the ladder. SPEC §3.9's table grew the row; §3.13 grew the Delete bullet.
+- **Files:** `src/history_tree.rs` (`ActionKind::Delete` + the "delete" label), `src/app/
+  selection/ops.rs` (`delete_selection` next to the cut + the module doc), `src/app/input/
+  hotkeys.rs` (the ladder's Delete branch + the module doc), tests: `src/app/selection/tests.rs`
+  (+2: the erase/clipboard-survival round with the byte-identical clipboard, the empty-selection
+  no-op), `src/app/input/tests/key_events.rs` (+1: the plain Delete key event through the real
+  ladder), SPEC.md, TIMING.md (+2 cold rows, the table trimmed back to 5), PROGRESS.md (this
+  entry + the snapshot + the stamp).
+- **Dependencies:** none added, none changed.
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
+  default/mcp/fill-bench `-D warnings`, cargo test **595 default / 608 mcp**, +3 tests net, 1
+  ignored) — 248 s COLD (the sandbox recycled: the repo re-cloned, the gates lane had no
+  target/). The wasm check NOT re-run (no web-facing code touched — the §Commands economy rule).
+  The Xvfb visual-driver pass NOT re-run (no rendering/window change — the pixels ride the cut's
+  already-human-verified machinery, and the headless passes exercise the real op + the real
+  ladder).
+- **Owner-checks:** V135 born — the human pass on Windows: Delete erases the selected pixels, the
+  ants stay, ONE "delete" tree row, Ctrl+Z restores; Copy then Delete-elsewhere then Ctrl+V still
+  pastes the copied thing; nothing selected = a silent no-op; no new menu/panel button anywhere.
+- **Commit title:** `Feat: the Delete key erases the selection like a cut but saves nothing — the clipboard-less delete op with one delete history node (owner request in chat)`
 
 ### 2026-12-21 — `Feat:` the startup prompt asks "Edit last screenshot?" — a screenshot written within the last minute offers itself for editing at app open (the Windows folder probe; Enter=Yes, Esc=No; debts F29 the Linux/macOS reach + F28 the Bezier optimization born, owner request in chat)
 
@@ -174,38 +210,4 @@
   leave no trace, undo between a polyline's clicks restarts cleanly, Save mid-polyline
   encodes no pending ink, the affordances stay full-color. F27 paid (DEBTS-functional).
 - **Commit title:** `Fix: the pending Line/Shape ink integrates into the display composite (wet display) — the preview shows the committed bytes at any layer opacity; the tinted-overlay path retired`
-
-### 2026-12-18 — `Feat:` layer duplication — the toolbar's "Dup" button copies the ACTIVE layer right above itself, the clone's history is its OWN fresh Start root at the clone point (no tree cloning, no shared nodes, owner request in chat)
-
-- **What:** the Layers window's bottom toolbar gains "Dup" (right after `+`; a short WORD for
-  now, no icon yet — the "Duplicate layer" tooltip names it, owner's wording). It duplicates the
-  ACTIVE layer: the copy lands directly ABOVE its original (one step later in the composite),
-  takes the active slot, and carries the original's CURRENT state — pixels, plane position,
-  visibility, opacity; the name is "<name> copy" (the "Layer N" numbering stays for added
-  layers); ONE "Layer duplicated" Tool Log row; composite re-blend + dirty. THE HISTORY IS NOT
-  CLONED (the owner's rule): the copy's tree is ONE fresh Start root BEGUN at the clone point —
-  a deep copy of the original's HEAD-node snapshot (its own bytes, its own document-wide node
-  id, the head's placement as the root's `pos`; `LayerTree::new_at` is the new constructor,
-  `new` delegates at (0,0)). Clone and original keep PERSONAL nodes — no `TreeNode`/snapshot is
-  shared — so a future node-edit feature changes either side without the other ever moving.
-  Out-of-range indices are refused (`None`), no panic.
-- **Files:** `src/history_tree.rs` (`LayerTree::new_at`), `src/layers.rs`
-  (`LayerStack::duplicate_layer` + the module doc), `src/app/layers_window.rs`
-  (`LayerRequest::duplicate`), `src/app/layers_window/toolbar.rs` (the "Dup" button,
-  `App::duplicate_layer`, the module doc), `SPEC.md` §3.6 (the duplication bullet),
-  DEBTS-verification.md (V132), TIMING.md (+2 rows), PROGRESS.md (this entry + the snapshot +
-  the stamp). Tests (+3): `layers/tests.rs` (+2: the clone-point copy with its own Start root /
-  the mutual independence of the two trees), `app/layers_window/tests/toolbar.rs` (+1: the
-  request copies the active layer above itself, carries the display state, logs ONE row,
-  refuses out-of-range). No files added or removed.
-- **Dependencies:** none added, none changed.
-- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
-  default/mcp/fill-bench `-D warnings` clean, cargo test **572 default / 585 mcp**, +3 tests,
-  1 ignored) — 51 s hot; the SANDBOX.md Xvfb rider: ALL VISUAL-DRIVER SCENARIOS GREEN through
-  the real mcp binary, and an x11grab frame shows the toolbar reading `+ | Dup | × | ▲ | ▼`
-  (no xdotool in this sandbox — the click path itself is the toolbar request test's).
-- **Owner-checks:** V132 born — the human pass on Windows: the Dup look/tooltip, the copy above
-  the original with the carried pixels/opacity/visibility, the clone's Start-root-only tree,
-  the two trees' mutual independence.
-- **Commit title:** `Feat: layer duplication — the Layers toolbar's Dup copies the active layer above itself, its history a fresh Start root at the clone point (own nodes, no tree cloning)`
 

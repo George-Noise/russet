@@ -1,10 +1,11 @@
 //! The selection's clipboard + document ops: the in-app clipboard
 //! (copy / cut / paste — Paint.NET-style cut keeps the selection, paste
-//! stamps centered and selects), the GLOBAL Select All (the full-canvas
-//! rect replace) and the crop (every layer, one node per layer through
-//! the Resize machinery). Pure code motion out of the parent (the
-//! 2026-12-15 split round): every line moved verbatim, no behavior
-//! change.
+//! stamps centered and selects), the clipboard-less delete (the cut's
+//! erase, nothing saved — owner request 2026-12-21), the GLOBAL Select
+//! All (the full-canvas rect replace) and the crop (every layer, one
+//! node per layer through the Resize machinery). Pure code motion out of
+//! the parent (the 2026-12-15 split round): every line moved verbatim, no
+//! behavior change.
 
 use eframe::egui::{Color32, Pos2};
 
@@ -58,6 +59,34 @@ impl App {
         self.dirty = true;
         self.record_active_action(ActionKind::Cut, Color32::WHITE, None);
         self.action_log.push("Cut");
+    }
+
+    /// Delete (owner request 2026-12-21, the §3.9 hotkey): the Cut WITHOUT
+    /// the clipboard — the selected pixels erased from the active layer,
+    /// ONE `delete` node, the selection stays (Paint.NET-style, the cut's
+    /// rule). NOTHING is saved anywhere: no extract runs, the in-app
+    /// clipboard keeps whatever it held (an empty one stays empty).
+    pub(in crate::app) fn delete_selection(&mut self) {
+        let Some(mask) = self
+            .selection
+            .build_mask(self.canvas.width, self.canvas.height)
+        else {
+            return;
+        };
+        let bounds = self.selection.bounds();
+        // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): the erase
+        // below writes to the active layer's own buffer — a layer
+        // smaller/larger than the canvas fits FIRST (the visually neutral,
+        // node-carrying lazy fit); the Delete node lands on top of it.
+        self.fit_active_layer_to_canvas();
+        selection::erase_masked(self.layers.active_mut().pixmap_mut(), &mask);
+        if let Some(rect) = bounds {
+            self.composite_dirty(rect.x.max(0) as u32, rect.y.max(0) as u32, rect.w, rect.h);
+            self.sync_texture(rect.x.max(0) as u32, rect.y.max(0) as u32, rect.w, rect.h);
+        }
+        self.dirty = true;
+        self.record_active_action(ActionKind::Delete, Color32::WHITE, None);
+        self.action_log.push("Delete");
     }
 
     /// Paste: stamp the clipboard into the ACTIVE layer, centered in the

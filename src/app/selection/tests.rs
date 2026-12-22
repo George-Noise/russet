@@ -468,6 +468,57 @@ fn select_all_replaces_the_previous_selection() {
 }
 
 #[test]
+fn delete_selection_erases_like_a_cut_but_never_touches_the_clipboard() {
+    // Owner request 2026-12-21: Delete = the cut WITHOUT the clipboard —
+    // the pixels erased, nothing saved anywhere.
+    let mut app = app_with_square();
+    app.copy_selection();
+    let seeded = app
+        .clipboard
+        .clone()
+        .expect("the copy seeded the clipboard");
+
+    app.delete_selection();
+
+    assert_eq!(alpha_at(&app, 15, 15), 0, "the delete erased the square");
+    assert_eq!(head_kind(&app), ActionKind::Delete, "ONE delete node");
+    assert!(
+        app.selection.bounds().is_some(),
+        "the selection survives the delete (the cut's rule)"
+    );
+    assert!(
+        app.clipboard.is_some(),
+        "the clipboard did not go empty through the delete"
+    );
+    assert_eq!(
+        app.clipboard.as_ref().expect("still holds").data(),
+        seeded.data(),
+        "the clipboard keeps whatever it held — byte-identical to the seed"
+    );
+}
+
+#[test]
+fn delete_selection_with_nothing_selected_records_nothing() {
+    let mut app = App::new_headless();
+    let head_before = app.layers.head();
+    let log_before = app.action_log.items().len();
+
+    app.delete_selection();
+
+    assert_eq!(
+        app.layers.head(),
+        head_before,
+        "an empty selection is a no-op: no node"
+    );
+    assert_eq!(
+        app.action_log.items().len(),
+        log_before,
+        "no Tool Log row either"
+    );
+    assert!(app.clipboard.is_none(), "the empty clipboard stays empty");
+}
+
+#[test]
 fn a_click_inside_the_selection_without_a_drag_records_no_move_node() {
     let mut app = app_with_square();
     let head_before = app.layers.head();
