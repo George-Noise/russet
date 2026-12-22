@@ -1,5 +1,91 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-22 — `Build:` the Windows release lane — GitHub Actions packs the x64 exe into Russet-windows-x64.zip on a prerelease (owner request in chat)
+
+- **What:** the owner's ask — a GitHub Actions RELEASE build for Windows, the macOS lane's shape
+  (`.github/workflows/macos.yml`) mirrored. NEW `.github/workflows/windows.yml` ("Windows builds",
+  manual `workflow_dispatch`, the owner-approved build-tooling change): a windows-latest runner,
+  the pinned 1.99.1 (rust-toolchain.toml installs it on the first cargo command) → the unit tests
+  first (`--profile gates`, fail fast) → `cargo build --release` (the fat-LTO x64 exe; build.rs
+  embeds the .ico icon resource — rc.exe ships with the runner's VS Build Tools) → the `--help`
+  smoke (prints and exits without a window) → the zip (russet.exe + INSTALL.txt, Compress-Archive
+  — no Info-ZIP `zip` in the runner's Git Bash) → a prerelease via `gh release create` (tag
+  `windows-YYYYMMDD-runN`; "create_release" off = artifacts-only dry run). The exe is UNSIGNED:
+  SmartScreen's "Windows protected your PC" clears via More info → Run anyway — in the release
+  notes AND the INSTALL.txt (the macOS lane's Gatekeeper situation mirrored; a code-signing
+  certificate stays out of scope). SPEC §8 grew the lane paragraph; README.md's Windows section
+  grew the prebuilt-zip note (the macOS section's pattern). NO Rust changes, no new dependencies;
+  §6 untouched — Windows native was never out of scope (the owner's daily platform, §8 already
+  documents `cargo build --release`).
+- **Files:** `.github/workflows/windows.yml` (NEW — the release lane), `SPEC.md` (§8), `README.md`
+  (the Windows section), PROGRESS.md (this entry + the snapshot + the stamp + the Log compaction —
+  the 2026-12-21 startup-prompt entry moved to PROGRESS-archive.md verbatim),
+  DEBTS-verification.md (V137 born).
+- **Dependencies:** none added, none changed.
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
+  default/mcp/fill-bench `-D warnings`, cargo test **605 default / 618 mcp**, +0 tests, 1 ignored)
+  — 56 s hot; no command crossed the ~1-minute TIMING bar. The workflow YAML parse-checked and the
+  staging script (version/SHA extraction + the heredoc) dry-run locally; the lane itself verifies
+  only through its first GitHub run — V137 born. The wasm check not re-run (no web-facing code —
+  the §Commands economy rule).
+- **Owner-checks:** V137 born — run the lane once on GitHub (Actions → Windows builds → Run
+  workflow; master only), download Russet-windows-x64.zip on Windows, launch (SmartScreen → More
+  info → Run anyway), check the icon and the basics; optionally the dry-run variant (no release).
+- **Commit title:** `Build: the Windows release lane — CI packs the x64 exe into Russet-windows-x64.zip`
+
+
+### 2026-12-22 — `Feat:` the paste floats first — Ctrl+V / the Edit menu / the Select panel seed the pending paste; the piece hovers above the canvas until the user places it (owner request in chat; the DEBTS-functional F18 drag-after-paste half)
+
+- **What:** the owner's ask — "не сразу вставлять, а дать сначала переместить куда хочет". Paste (ONE shared op:
+  `paste_clipboard`, all three surfaces) no longer stamps: it SEEDS `App::paste_drag` — the clipboard's piece floats
+  ABOVE the canvas as the move overlay's contract (a Foreground painter + the piece's dashed rect ants), seeded at the
+  old stamp position (viewport-centered, canvas-clamped); NOTHING stamped, no node, no Tool Log row. While the piece
+  waits, the canvas input belongs to the paste (the per-tool dispatch stands down — the modal contract: the click that
+  resolves the piece never also starts a stroke/region/text gesture) and the hotkey ladder's GLOBAL Esc stands down
+  (the paste handler consumes its Esc first: the piece is discarded, the selection stays). COMMIT paths: a drag's
+  release (press inside the piece → the move's integer-offset overlay ride — the layer is never written mid-drag; a
+  same-frame press+release accepts in place), any canvas press (inside = accept in place, outside = accept where it
+  floats — the Paint.NET commit-on-outside-click), Enter (the keyboard path; the wants-keyboard + §3.15 prompt gates).
+  The commit: the lazy-fit draw gate, the stamp (the layer's ONLY write), the bounds-only composite/texture sync, the
+  selection = the pasted rect clipped to the canvas (the move's off-canvas rule), ONE `paste` node, the Tool Log
+  "Paste"; a FULLY-off-canvas drop places nothing and falls back to the cancel's semantics. CANCEL: Esc, a pan, a tool
+  switch, a document reset, a resize, a crop, a canvas-tree move, a touch takeover — a PURE STATE DROP (the piece never
+  touched a pixel; no node, no row, the selection and the clipboard untouched). A re-paste while pending RESTARTS at
+  the seed (the Paint.NET re-paste); a paste under a live canvas gesture is a silent no-op (the Select All rule — the
+  pending would freeze the gesture's per-frame dispatch); the clipboard SURVIVES everything; the cursor shows the MOVE
+  arrow over the piece (the per-tool cursor logic stands down). SPEC §3.9's combo row grew the seed note; §3.13 grew
+  the "Paste floats first" bullet; the parent selection.rs doc's "paste stamps immediately" line retired; DEBTS
+  F18: the floating half PAID, the OS-clipboard interop half stays.
+- **Files:** `src/app/selection.rs` (the `PasteDrag` type + the module docs), `src/app/selection/paste_drag.rs` (NEW —
+  the frame handler, the commit, the cancel, the hit test), `src/app/selection/ops.rs` (`paste_clipboard` as the seed),
+  `src/app/selection/overlay.rs` (`draw_paste_overlay` + `paste_overlay_rect`), `src/app.rs` (the field + init, the
+  dispatch gate, the draw call, the cursor block, the cancel sites), `src/app/input/hotkeys.rs` (the Esc guard + the
+  seed note), `src/app/document.rs` + `src/app/input/touch_takeover.rs` (the cancel sites), tests: `src/app/selection/
+  tests.rs` (+9 — the seed/cancel/commit/off-canvas-clip/restart/texture/no-clipboard/gesture-wait rounds; the round-
+  trip and translucent rounds updated to the commit flow), `src/app/input/tests/key_events.rs` (+1 the Ctrl+V ladder
+  seed; the dedicated-twin round reworded to the pending invariants), SPEC.md, SANDBOX.md (pitfall 14), TIMING.md
+  (+2 rows), PROGRESS.md (this entry + the snapshot + the stamp), DEBTS-verification.md (V136 born), DEBTS-functional.md (F18).
+- **Dependencies:** none added, none changed.
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy default/mcp/fill-bench
+  `-D warnings`, cargo test **605 default / 618 mcp**, +10 tests net, 1 ignored) — 55 s first pass / 40 s final (the
+  gates lane hot). The Xvfb visual-driver pass: the NEW floating-paste probe — 14 checks ALL GREEN through the real
+  mcp binary: the blob lands, the cut erases + records, the piece FLOATS (the screen shows it at the viewport center
+  while the canvas snapshot stays white and no paste node exists), the drag commits at the destination (the ink bbox
+  within ±8 px of the commanded delta), ONE paste node, a second paste dies on Esc with nothing changed. SANDBOX.md
+  pitfall 14 records the round's three probe traps (the coalescing pointer sequence needs sleeps between the calls;
+  the ✕ root cursor pollutes dark-pixel scans; the snapshot checks must ride the ALPHA channel). An ad-hoc
+  `cargo test --features mcp` outside the gate stalled after its green summary twice — the SANDBOX pitfall 10 pipe
+  (no `< /dev/null`); verify.sh itself never stalled. The wasm check NOT re-run (no web-facing code — the §Commands
+  economy rule).
+- **Owner-checks:** V136 born — the human pass on Windows (SPEC §3.13): Cut a piece, Ctrl+V — the piece floats at the
+  viewport center (the piece + the ants, the canvas under it unchanged); drag it — the release stamps there (ONE
+  "paste" tree row, the ants now around the pasted rect); a plain click accepts it where it floats; Enter accepts in
+  place; Esc discards (nothing stamped, no node, the selection stays); a re-paste restarts the piece at the center;
+  the piece stays visible PAST the canvas bounds while floating; Ctrl+S mid-float encodes no piece; the brush cannot
+  paint while the piece waits (the modal contract) but paints right after the commit.
+- **Commit title:** `Feat: the paste floats first — Ctrl+V seeds the pending paste, the piece hovers until the user places it (the F18 drag-after-paste half, owner request in chat)`
+
+
 ### 2026-12-21 — `Feat:` the startup prompt asks "Edit last screenshot?" — a screenshot written within the last minute offers itself for editing at app open (the Windows folder probe; Enter=Yes, Esc=No; debts F29 the Linux/macOS reach + F28 the Bezier optimization born, owner request in chat)
 
 - **What:** the owner's two asks landed together. (1) The §3.15 STARTUP PROMPT: if an image file

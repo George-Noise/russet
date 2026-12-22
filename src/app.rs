@@ -565,9 +565,13 @@ impl App {
         // The startup prompt's probe (owner request 2026-12-21, SPEC
         // §3.15): the app's opening moment — a screenshot written within
         // the last minute asks for editing (the Windows scan; the
-        // non-Windows stub answers None). The TEST-only constructors skip
-        // this line (no filesystem, no wall-clock in tests).
-        app.startup_prompt = crate::file_io::find_recent_screenshot(std::time::SystemTime::now());
+        // non-Windows stub answers None). The call passes NO clock
+        // argument: the wall-clock read lives INSIDE the Windows probe —
+        // on wasm32 std::time is unimplemented and a call-site
+        // `SystemTime::now()` argument panicked before the stub body ran
+        // (the 2026-12-22 web launch crash). The TEST-only constructors
+        // skip this line (no filesystem, no wall-clock in tests).
+        app.startup_prompt = crate::file_io::find_recent_screenshot();
         app
     }
 

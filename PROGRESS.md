@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Fix: the WEB launch crash — the startup prompt's wall-clock read moves INSIDE the Windows probe (a call-site `SystemTime::now()` argument panicked on wasm32, where std::time is unimplemented; owner report 2026-12-22) | done — full gate green (614 default / 627 mcp, +1 test net); the wasm check GREEN (the wasm32 lane cold, 42 s); the grep proof: the only production `SystemTime::now()` left sits inside `#[cfg(windows)]` | `find_recent_screenshot()` takes NO clock argument — the Windows probe's body reads the clock itself; the non-Windows stub loses the `let _ = now` parameter; the `App::new_with` call site passes nothing. The crash (the owner's Firefox console: "time not implemented on this platform" → "Uncaught RuntimeError: unreachable executed", the app dead before any UI): Rust evaluates call-site ARGUMENTS before the callee's body runs — the cfg'd stub half never protected the argument. The pure `newest_recent_entry` keeps its injected `now`; +1 regression test. V140 born |
 | Feat: the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests 2026-12-22) | done — full gate green (613 default / 626 mcp, +7 tests net); the standard visual_driver run green AFTER the two-layer staleness fix; a real-input xdotool probe green (3 checks); the wasm check not re-run (no web-facing code — the §Commands economy rule) | the entry field is a MULTILINE editor now: the widget's `return_key` is DISABLED (`.return_key(None)`) and the frame's Enter presses classify by the key event's OWN modifier state (`plan_enter` over the public `i.events` — the TextEdit never consumes them): a bare Enter (or Place) commits as before, Enter under ANY of Ctrl/Shift/Alt inserts a break at the field's cursor through the public `TextEditState` (char-index→byte mapping, `insert_line_break`; repeats stack); the commit rasterizes the whole buffer and the preview renders the same breaks. The anchor is NOT click-only: a held press follows the pointer every frame (hover-independent, clamped into the canvas rect — `clamp_anchor`; the Text window follows), the release keeps the drop point, a plain click still places. Tests split by topic (rule 7): `text_tool/tests/{common,placement,enter}.rs`. The standard driver's `layers_independent` was STALE against the two-layer startup (one-layer index arithmetic since the HEAD round — caught + fixed this round). V139 born |
 | Feat: the new-document stack starts with TWO layers — the white "Background" below, the transparent ACTIVE "Layer 1" above; the first stroke lands on its own layer (owner request 2026-12-22) | done — full gate green (606 default / 619 mcp, +1 test net); the wasm check not re-run (no web-facing code — the §Commands economy rule); the Xvfb MCP startup probe (8 checks) + an x11grab frame green | `LayerStack::new` builds the two-layer document: index 0 "Background" filled WHITE (the §3.8 white New canvas kept at the bottom), index 1 "Layer 1" fully TRANSPARENT and ACTIVE — the first stroke lands on its own layer while the canvas still reads white; the Start roots take ids 1/2/3, `next_node_id` 4, `next_layer_number` stays 2; Open (`with_root`) and the startup prompt keep ONE layer — the loaded picture. SPEC §3.6 + §3.7 (New) + §3.12 (--canvas-size) amended in the same edit; 21 test files updated to the new promise (the layers flows, the app-level probes that read the active layer, the Layers-window row indices). V138 born |
 | Build: the Windows release lane — `.github/workflows/windows.yml` packs the release x64 exe + INSTALL.txt into Russet-windows-x64.zip on a prerelease (owner request 2026-12-22) | done — full gate green (605 default / 618 mcp, +0 tests); NO Rust changes — the lane rides the existing Windows release path (build.rs embeds the .ico via rc.exe from the runner's VS Build Tools) | NEW `.github/workflows/windows.yml`: manual dispatch ("create release" off = artifacts-only dry run) → pinned 1.99.1 → unit tests (`--profile gates`, fail fast) → fat-LTO release build → the `--help` smoke → the zip → `gh release create` prerelease (tag windows-YYYYMMDD-runN); the exe is UNSIGNED — SmartScreen's first-run fix (More info → Run anyway) rides in the notes + INSTALL.txt; SPEC §8 + README.md updated in the same edit; V137 born |
@@ -45,7 +46,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 613 green (± `--features mcp` → 626; 1 ignored) — 2026-12-22, the text-tool round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 614 green (± `--features mcp` → 627; 1 ignored) — 2026-12-22, the web-launch-crash round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -54,6 +55,38 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
+
+### 2026-12-22 — `Fix:` the web build launches again — the startup prompt's wall-clock read moves INSIDE the Windows probe (owner report in chat)
+
+- **What:** the owner's Firefox console showed the web build dying at launch: a panic "time not
+  implemented on this platform" (`library/std/src/sys/time/unsupported.rs`) → the JS trap
+  "Uncaught RuntimeError: unreachable executed" → eframe unsubscribed its 5 events and the page
+  went dead before any UI. ROOT CAUSE: the §3.15 startup-prompt probe is Windows-only BY BODY
+  (the `#[cfg(not(windows))]` stub answers None), but the shared call site in `App::new_with`
+  passed `std::time::SystemTime::now()` as the probe's ARGUMENT — Rust evaluates arguments at
+  the call site BEFORE the callee's body runs, and on wasm32-unknown-unknown std::time is
+  unimplemented, so `SystemTime::now()` panicked there; the cfg'd stub half never protected the
+  argument. THE FIX: `find_recent_screenshot()` takes NO clock argument — the wall-clock read
+  lives INSIDE the Windows probe's body; the call site passes nothing; nothing on the web lane
+  touches std::time any more. The pure `newest_recent_entry` keeps its injected `now` (the
+  tests stay literal-time). +1 regression test (`the_non_windows_stub_answers_none_without_a_clock`,
+  the non-Windows lanes — it cannot compile against the old signature). SPEC §3.15's web
+  sentence amended; the full why lives in the `file_io/screenshots.rs` module doc.
+- **Files:** `src/file_io/screenshots.rs` (the signature, the clock move, the doc), `src/app.rs`
+  (the call site), `src/file_io/tests/screenshots.rs` (+1 test, the `now()` doc line), `SPEC.md`
+  (§3.15), TIMING.md (+2 rows), DEBTS-verification.md (V140), PROGRESS.md (this entry + the
+  snapshot + the stamp + the Log compaction — the 2026-12-22 Windows-lane and floating-paste
+  entries moved to PROGRESS-archive.md verbatim; the Log's ORPHAN "Delete key" heading — its
+  body was lost in an earlier compaction, the content lives in the snapshot row + git — dropped).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (fmt, clippy default/mcp/fill-bench
+  `-D warnings`, cargo test 614 default / 627 mcp, +1 test net, 1 ignored) — 61 s hot; the wasm
+  check GREEN (`cargo check --target wasm32-unknown-unknown`, the wasm32 lane cold: 42 s after
+  the component download — this change IS web-facing, the §Commands economy rule requires it);
+  the grep proof: the only production `SystemTime::now()` left sits inside `#[cfg(windows)]`,
+  and `fill_bench.rs`'s time calls compile only under `fill-bench` (never the web build).
+- **Owner-checks:** V140 born (the browser pass: the page loads, no console panic, the app draws).
+- **Commit title:** `Fix: the web launch crash — the startup prompt's clock read moves inside the Windows probe (a call-site SystemTime::now() argument panicked on wasm)`
 
 ### 2026-12-22 — `Feat:` the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests in chat)
 
@@ -102,93 +135,7 @@
 - **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (fmt, clippy default/mcp/fill-bench `-D warnings`, cargo test 606 default / 619 mcp, +1 test net, 1 ignored); the Xvfb GUI pass GREEN through the real mcp binary — an MCP startup probe (8 checks: two layers, the names, visible, active=1, the white composite, the stroke lands on Layer 1, the Background untouched) + an x11grab frame eyeballed (the Layers window: "Layer 1" selected with the checker thumb above the white-thumbed "Background", "Canvas size: 800 × 600").
 - **Owner-checks:** V138 born (the Windows click-through of the two-layer startup).
 - **Commit title:** `Feat: the new-document stack starts with two layers — the white Background below and the transparent, ACTIVE Layer 1 above (owner request in chat)`
-## older entries live in PROGRESS-archive.md (compacted SIXTEEN times 2026-12-15..22;
-## the sixteenth moved the 2026-12-21 startup-prompt entry).
-
-### 2026-12-22 — `Build:` the Windows release lane — GitHub Actions packs the x64 exe into Russet-windows-x64.zip on a prerelease (owner request in chat)
-
-- **What:** the owner's ask — a GitHub Actions RELEASE build for Windows, the macOS lane's shape
-  (`.github/workflows/macos.yml`) mirrored. NEW `.github/workflows/windows.yml` ("Windows builds",
-  manual `workflow_dispatch`, the owner-approved build-tooling change): a windows-latest runner,
-  the pinned 1.99.1 (rust-toolchain.toml installs it on the first cargo command) → the unit tests
-  first (`--profile gates`, fail fast) → `cargo build --release` (the fat-LTO x64 exe; build.rs
-  embeds the .ico icon resource — rc.exe ships with the runner's VS Build Tools) → the `--help`
-  smoke (prints and exits without a window) → the zip (russet.exe + INSTALL.txt, Compress-Archive
-  — no Info-ZIP `zip` in the runner's Git Bash) → a prerelease via `gh release create` (tag
-  `windows-YYYYMMDD-runN`; "create_release" off = artifacts-only dry run). The exe is UNSIGNED:
-  SmartScreen's "Windows protected your PC" clears via More info → Run anyway — in the release
-  notes AND the INSTALL.txt (the macOS lane's Gatekeeper situation mirrored; a code-signing
-  certificate stays out of scope). SPEC §8 grew the lane paragraph; README.md's Windows section
-  grew the prebuilt-zip note (the macOS section's pattern). NO Rust changes, no new dependencies;
-  §6 untouched — Windows native was never out of scope (the owner's daily platform, §8 already
-  documents `cargo build --release`).
-- **Files:** `.github/workflows/windows.yml` (NEW — the release lane), `SPEC.md` (§8), `README.md`
-  (the Windows section), PROGRESS.md (this entry + the snapshot + the stamp + the Log compaction —
-  the 2026-12-21 startup-prompt entry moved to PROGRESS-archive.md verbatim),
-  DEBTS-verification.md (V137 born).
-- **Dependencies:** none added, none changed.
-- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
-  default/mcp/fill-bench `-D warnings`, cargo test **605 default / 618 mcp**, +0 tests, 1 ignored)
-  — 56 s hot; no command crossed the ~1-minute TIMING bar. The workflow YAML parse-checked and the
-  staging script (version/SHA extraction + the heredoc) dry-run locally; the lane itself verifies
-  only through its first GitHub run — V137 born. The wasm check not re-run (no web-facing code —
-  the §Commands economy rule).
-- **Owner-checks:** V137 born — run the lane once on GitHub (Actions → Windows builds → Run
-  workflow; master only), download Russet-windows-x64.zip on Windows, launch (SmartScreen → More
-  info → Run anyway), check the icon and the basics; optionally the dry-run variant (no release).
-- **Commit title:** `Build: the Windows release lane — CI packs the x64 exe into Russet-windows-x64.zip`
-
-
-### 2026-12-22 — `Feat:` the paste floats first — Ctrl+V / the Edit menu / the Select panel seed the pending paste; the piece hovers above the canvas until the user places it (owner request in chat; the DEBTS-functional F18 drag-after-paste half)
-
-- **What:** the owner's ask — "не сразу вставлять, а дать сначала переместить куда хочет". Paste (ONE shared op:
-  `paste_clipboard`, all three surfaces) no longer stamps: it SEEDS `App::paste_drag` — the clipboard's piece floats
-  ABOVE the canvas as the move overlay's contract (a Foreground painter + the piece's dashed rect ants), seeded at the
-  old stamp position (viewport-centered, canvas-clamped); NOTHING stamped, no node, no Tool Log row. While the piece
-  waits, the canvas input belongs to the paste (the per-tool dispatch stands down — the modal contract: the click that
-  resolves the piece never also starts a stroke/region/text gesture) and the hotkey ladder's GLOBAL Esc stands down
-  (the paste handler consumes its Esc first: the piece is discarded, the selection stays). COMMIT paths: a drag's
-  release (press inside the piece → the move's integer-offset overlay ride — the layer is never written mid-drag; a
-  same-frame press+release accepts in place), any canvas press (inside = accept in place, outside = accept where it
-  floats — the Paint.NET commit-on-outside-click), Enter (the keyboard path; the wants-keyboard + §3.15 prompt gates).
-  The commit: the lazy-fit draw gate, the stamp (the layer's ONLY write), the bounds-only composite/texture sync, the
-  selection = the pasted rect clipped to the canvas (the move's off-canvas rule), ONE `paste` node, the Tool Log
-  "Paste"; a FULLY-off-canvas drop places nothing and falls back to the cancel's semantics. CANCEL: Esc, a pan, a tool
-  switch, a document reset, a resize, a crop, a canvas-tree move, a touch takeover — a PURE STATE DROP (the piece never
-  touched a pixel; no node, no row, the selection and the clipboard untouched). A re-paste while pending RESTARTS at
-  the seed (the Paint.NET re-paste); a paste under a live canvas gesture is a silent no-op (the Select All rule — the
-  pending would freeze the gesture's per-frame dispatch); the clipboard SURVIVES everything; the cursor shows the MOVE
-  arrow over the piece (the per-tool cursor logic stands down). SPEC §3.9's combo row grew the seed note; §3.13 grew
-  the "Paste floats first" bullet; the parent selection.rs doc's "paste stamps immediately" line retired; DEBTS
-  F18: the floating half PAID, the OS-clipboard interop half stays.
-- **Files:** `src/app/selection.rs` (the `PasteDrag` type + the module docs), `src/app/selection/paste_drag.rs` (NEW —
-  the frame handler, the commit, the cancel, the hit test), `src/app/selection/ops.rs` (`paste_clipboard` as the seed),
-  `src/app/selection/overlay.rs` (`draw_paste_overlay` + `paste_overlay_rect`), `src/app.rs` (the field + init, the
-  dispatch gate, the draw call, the cursor block, the cancel sites), `src/app/input/hotkeys.rs` (the Esc guard + the
-  seed note), `src/app/document.rs` + `src/app/input/touch_takeover.rs` (the cancel sites), tests: `src/app/selection/
-  tests.rs` (+9 — the seed/cancel/commit/off-canvas-clip/restart/texture/no-clipboard/gesture-wait rounds; the round-
-  trip and translucent rounds updated to the commit flow), `src/app/input/tests/key_events.rs` (+1 the Ctrl+V ladder
-  seed; the dedicated-twin round reworded to the pending invariants), SPEC.md, SANDBOX.md (pitfall 14), TIMING.md
-  (+2 rows), PROGRESS.md (this entry + the snapshot + the stamp), DEBTS-verification.md (V136 born), DEBTS-functional.md (F18).
-- **Dependencies:** none added, none changed.
-- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy default/mcp/fill-bench
-  `-D warnings`, cargo test **605 default / 618 mcp**, +10 tests net, 1 ignored) — 55 s first pass / 40 s final (the
-  gates lane hot). The Xvfb visual-driver pass: the NEW floating-paste probe — 14 checks ALL GREEN through the real
-  mcp binary: the blob lands, the cut erases + records, the piece FLOATS (the screen shows it at the viewport center
-  while the canvas snapshot stays white and no paste node exists), the drag commits at the destination (the ink bbox
-  within ±8 px of the commanded delta), ONE paste node, a second paste dies on Esc with nothing changed. SANDBOX.md
-  pitfall 14 records the round's three probe traps (the coalescing pointer sequence needs sleeps between the calls;
-  the ✕ root cursor pollutes dark-pixel scans; the snapshot checks must ride the ALPHA channel). An ad-hoc
-  `cargo test --features mcp` outside the gate stalled after its green summary twice — the SANDBOX pitfall 10 pipe
-  (no `< /dev/null`); verify.sh itself never stalled. The wasm check NOT re-run (no web-facing code — the §Commands
-  economy rule).
-- **Owner-checks:** V136 born — the human pass on Windows (SPEC §3.13): Cut a piece, Ctrl+V — the piece floats at the
-  viewport center (the piece + the ants, the canvas under it unchanged); drag it — the release stamps there (ONE
-  "paste" tree row, the ants now around the pasted rect); a plain click accepts it where it floats; Enter accepts in
-  place; Esc discards (nothing stamped, no node, the selection stays); a re-paste restarts the piece at the center;
-  the piece stays visible PAST the canvas bounds while floating; Ctrl+S mid-float encodes no piece; the brush cannot
-  paint while the piece waits (the modal contract) but paints right after the commit.
-- **Commit title:** `Feat: the paste floats first — Ctrl+V seeds the pending paste, the piece hovers until the user places it (the F18 drag-after-paste half, owner request in chat)`
-
-
-### 2026-12-21 — `Feat:` the Delete key erases the selection like a cut but saves NOTHING — the clipboard-less delete op with ONE `delete` node (owner request in chat)
+## older entries live in PROGRESS-archive.md (compacted SEVENTEEN times 2026-12-15..22;
+## the seventeenth moved the 2026-12-22 Windows-lane + floating-paste entries and
+## dropped the Log's orphan Delete-key heading — its body was lost in an earlier
+## compaction; the content lives in the snapshot row + the git commit).

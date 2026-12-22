@@ -12,8 +12,8 @@ use std::time::{Duration, SystemTime};
 use super::super::screenshots::{RECENT_WINDOW, newest_recent_entry, screenshot_candidate_dirs};
 
 /// The probe moment every test measures against (an arbitrary fixed
-/// instant; the helpers take `now` as a parameter — production passes
-/// `SystemTime::now()`, tests pass this).
+/// instant; the helpers take `now` as a parameter — the Windows probe
+/// reads `SystemTime::now()` inside its own body, tests pass this).
 fn now() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(10_000)
 }
@@ -118,4 +118,17 @@ fn the_probe_scans_the_pictures_and_onedrive_screenshot_folders() {
                 .join("Screenshots"),
         ]
     );
+}
+
+/// The non-Windows stub (debt F29): the probe answers "nothing" and
+/// takes NO clock argument — the wall-clock read lives inside the
+/// Windows probe. The web launch crash (2026-12-22): the old shared
+/// call site passed `SystemTime::now()` as the stub's ARGUMENT, and on
+/// wasm32 std::time is unimplemented, so the panic fired BEFORE the
+/// stub body could run. The no-argument signature pins that call-site
+/// hazard shut (this test could not even compile against the old one).
+#[cfg(not(windows))]
+#[test]
+fn the_non_windows_stub_answers_none_without_a_clock() {
+    assert_eq!(crate::file_io::find_recent_screenshot(), None);
 }

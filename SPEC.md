@@ -824,7 +824,11 @@ fresh — a lagging clock still means "just now"). A missing or unreadable folde
 contributes nothing; a failed metadata read skips just that file. Windows ONLY for
 now — Linux and macOS are the recorded debt F29 (the non-Windows probe answers
 "nothing", the prompt never fires, and the shared call sites carry no `cfg`); the
-web build (§3.10) has no filesystem probe — same "nothing". The scan reads the
+web build (§3.10) has no filesystem probe and NO wall-clock read — same "nothing"
+(std::time is unimplemented on wasm32 and its `now()` calls PANIC there; the clock
+read lives INSIDE the Windows probe's body — the 2026-12-22 web launch crash was a
+call-site `SystemTime::now()` argument evaluated before the non-Windows stub ran).
+The scan reads the
 filesystem ONCE at startup and nothing else; clipboard-only shots (a Snipping Tool
 without auto-save never writes a file) are NOT seen — seeing them would need the
 Windows clipboard API (a new dependency — the approval flow applies before that can

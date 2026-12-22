@@ -21,16 +21,28 @@
 //! the shared call sites compile unchanged. Clipboard-only shots (the
 //! Snipping Tool without auto-save never writes a file) are NOT seen —
 //! seeing them would need the Windows clipboard API (a dependency).
+//!
+//! The WALL-CLOCK read lives INSIDE the Windows probe's body — never at
+//! a shared call site. On wasm32-unknown-unknown std::time is
+//! unimplemented: `SystemTime::now()` / `Instant::now()` panic with
+//! "time not implemented on this platform", and an unhandled Rust panic
+//! in wasm compiles to the JS trap "unreachable executed" that kills
+//! the app before any UI renders. The 2026-12-22 web launch crash was
+//! exactly that: `App::new_with` passed `SystemTime::now()` as the
+//! probe's ARGUMENT, and Rust evaluates arguments at the call site
+//! BEFORE the (non-Windows) stub body could answer "nothing" — the
+//! stub's cfg half never protected the argument. The probe now takes no
+//! clock argument; the pure [`newest_recent_entry`] keeps the injected
+//! `now` (the tests pin it with literal times).
 
-// `PathBuf`/`SystemTime` serve every cfg half (the stub's signature
-// included); `Path`/`Duration` are the cfg'd-out helpers' types — on a
-// non-Windows non-test build they would otherwise sit unused.
+// `PathBuf` serves every cfg half (the stub's signature included);
+// `Path`/`Duration`/`SystemTime` are the cfg'd-out helpers' types — on
+// a non-Windows non-test build they would otherwise sit unused.
 #[cfg(any(windows, test))]
 use std::path::Path;
 use std::path::PathBuf;
 #[cfg(any(windows, test))]
-use std::time::Duration;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 /// How fresh a screenshot must be to trigger the startup prompt (owner
 /// request 2026-12-21: "made a screenshot within the last minute").
@@ -97,15 +109,18 @@ fn is_image_extension(path: &Path) -> bool {
         })
 }
 
-/// The production probe (Windows): collects every image file of the
-/// candidate folders with its modification time and answers
-/// [`newest_recent_entry`]. A missing or unreadable folder contributes
+/// The production probe (Windows): reads the wall clock HERE in its own
+/// body (never at the shared call site — see the module doc's web-crash
+/// note), collects every image file of the candidate folders with its
+/// modification time and answers [`newest_recent_entry`]. A missing or
+/// unreadable folder contributes
 /// nothing (no OneDrive, no auto-save — the scan stays silent); a failed
 /// metadata read skips just that file. The USERPROFILE env var is the
 /// probe's only key — its absence answers "nothing" (never a panic; the
 /// §3.7 error rule).
 #[cfg(windows)]
-pub(crate) fn find_recent_screenshot(now: SystemTime) -> Option<PathBuf> {
+pub(crate) fn find_recent_screenshot() -> Option<PathBuf> {
+    let now = SystemTime::now();
     let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
         return None;
     };
@@ -135,9 +150,10 @@ pub(crate) fn find_recent_screenshot(now: SystemTime) -> Option<PathBuf> {
 
 /// The non-Windows stub (debt F29 — Linux and macOS are future work by
 /// the owner's explicit sequencing, 2026-12-21): the probe answers
-/// "nothing" and the startup prompt never fires there.
+/// "nothing", takes NO clock argument (the 2026-12-22 web launch crash
+/// existed because the call site did pass one — see the module doc) and
+/// the startup prompt never fires there.
 #[cfg(not(windows))]
-pub(crate) fn find_recent_screenshot(now: SystemTime) -> Option<PathBuf> {
-    let _ = now;
+pub(crate) fn find_recent_screenshot() -> Option<PathBuf> {
     None
 }
