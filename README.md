@@ -55,6 +55,20 @@ cargo build --release
 
 The finished binary is `target\release\russet.exe`.
 
+Prebuilt Windows binaries (no setup at all) are produced by GitHub Actions:
+**Actions → Windows builds → Run workflow** (`.github/workflows/windows.yml`,
+a manual-dispatch lane that first runs the unit tests). With "create release"
+on (the default) a prerelease carries:
+
+- `Russet-windows-x64.zip` — 64-bit Windows 10/11 (x64 MSVC). Unzip anywhere
+  and run `russet.exe`; INSTALL.txt rides inside.
+
+The exe is unsigned (no code-signing certificate behind it), so SmartScreen
+shows "Windows protected your PC" on the first launch: click **More info →
+Run anyway** (it asks once per downloaded copy). The exe carries the app
+icon — build.rs embeds the generated `.ico` resource on Windows release
+builds.
+
 ## macOS
 
 Prerequisites (building from source — Apple silicon and Intel alike):

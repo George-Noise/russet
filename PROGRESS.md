@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Build: the Windows release lane — `.github/workflows/windows.yml` packs the release x64 exe + INSTALL.txt into Russet-windows-x64.zip on a prerelease (owner request 2026-12-22) | done — full gate green (605 default / 618 mcp, +0 tests); NO Rust changes — the lane rides the existing Windows release path (build.rs embeds the .ico via rc.exe from the runner's VS Build Tools) | NEW `.github/workflows/windows.yml`: manual dispatch ("create release" off = artifacts-only dry run) → pinned 1.99.1 → unit tests (`--profile gates`, fail fast) → fat-LTO release build → the `--help` smoke → the zip → `gh release create` prerelease (tag windows-YYYYMMDD-runN); the exe is UNSIGNED — SmartScreen's first-run fix (More info → Run anyway) rides in the notes + INSTALL.txt; SPEC §8 + README.md updated in the same edit; V137 born |
 | Feat: the paste floats first — the pending paste seeds on Ctrl+V/the Edit menu/the Select panel, the piece hovers above the canvas until the user places it (the DEBTS-functional F18 drag-after-paste half, owner request 2026-12-22) | done — full gate green (605 default / 618 mcp, +10 tests net); the wasm check not re-run (no web-facing code — the §Commands economy rule) | `App::paste_drag` (`app/selection/paste_drag.rs`, NEW) + the `PasteDrag` type: the clipboard's piece floats as the Foreground overlay + a dashed rect loop at the old stamp position (viewport-centered, canvas-clamped); while it waits the canvas dispatch stands down (the modal contract) and the ladder's GLOBAL Esc stands down; commit = a drag's release / any canvas press / Enter (the lazy fit + the stamp + the bounds-only sync + the clipped pasted-rect selection + ONE `paste` node + "Paste"); a fully-off drop falls back to the cancel; cancel = Esc/pan/tool switch/resizes/crops/resets/touch takeover (a PURE STATE DROP — the piece never touched a pixel); a re-paste restarts at the seed; the clipboard survives everything; the cursor shows the MOVE arrow over the piece. SPEC §3.9 row + §3.13 bullet; V136 born |
 | Feat: the Delete key erases the selection like a cut but saves NOTHING — the clipboard-less delete op, ONE `delete` node, the selection stays (owner request 2026-12-21) | done — full gate green (595 default / 608 mcp, +3 tests net); the wasm check not re-run (no web-facing code touched — the §Commands economy rule) | `App::delete_selection` (`app/selection/ops.rs`, next to the cut) — the cut's exact machinery minus the extract: the canvas-space mask, the lazy-fit draw gate, the bounds-only composite/texture sync, ONE `ActionKind::Delete` node (the tree row prints "delete"), the selection STAYS, the in-app clipboard keeps whatever it held (an empty one stays empty); the §3.9 ladder's Delete branch — GLOBAL like the clipboard combos (any tool; no-op on an empty selection inside the op; the wants-keyboard gate keeps the Text tool its own delete-a-character). SPEC §3.9 row + §3.13 bullet; V135 born |
 | Feat: the startup prompt "Edit last screenshot?" — a screenshot written within the last minute (the Windows folder probe) offers itself for editing at app open, Enter=Yes/Esc=No; debts F29 (the Linux/macOS reach) + F28 (the Bezier optimization) born | done — full gate green (592 default / 605 mcp, +12 tests net); wasm check green | The probe (`file_io/screenshots.rs`, NEW — `std::fs` only, no dependency) runs ONCE in `App::new_with`: the newest image (the §3.7 extensions) with an mtime within the inclusive 60-s window in `Pictures\Screenshots` + the OneDrive redirect (a future mtime saturates to fresh); Windows only (the non-Windows stub answers None — F29). The modal (`dialogs::startup_prompt_dialog`, §3.7 helpers) renders the question as its whole text, Yes rightmost with the ONE-TIME default focus; Enter=Yes opens through the Open route (`file_io::open_image_at`, the worker-thread decode → `apply_loaded`), Esc/No/✕ decline; the §3.9 hotkey ladder stands down while the modal is open. SPEC §3.15 added + the §6 exception; V134 born (the Windows pass). |
@@ -42,7 +43,7 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 605 green (± `--features mcp` → 618; 1 ignored) — 2026-12-22, the floating-paste round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 605 green (± `--features mcp` → 618; 1 ignored) — 2026-12-22, the Windows-release-lane round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -51,8 +52,42 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-## older entries live in PROGRESS-archive.md (compacted FIFTEEN times 2026-12-15..21;
-## the fifteenth moved the 2026-12-18 layer-duplication entry).
+## older entries live in PROGRESS-archive.md (compacted SIXTEEN times 2026-12-15..22;
+## the sixteenth moved the 2026-12-21 startup-prompt entry).
+
+### 2026-12-22 — `Build:` the Windows release lane — GitHub Actions packs the x64 exe into Russet-windows-x64.zip on a prerelease (owner request in chat)
+
+- **What:** the owner's ask — a GitHub Actions RELEASE build for Windows, the macOS lane's shape
+  (`.github/workflows/macos.yml`) mirrored. NEW `.github/workflows/windows.yml` ("Windows builds",
+  manual `workflow_dispatch`, the owner-approved build-tooling change): a windows-latest runner,
+  the pinned 1.99.1 (rust-toolchain.toml installs it on the first cargo command) → the unit tests
+  first (`--profile gates`, fail fast) → `cargo build --release` (the fat-LTO x64 exe; build.rs
+  embeds the .ico icon resource — rc.exe ships with the runner's VS Build Tools) → the `--help`
+  smoke (prints and exits without a window) → the zip (russet.exe + INSTALL.txt, Compress-Archive
+  — no Info-ZIP `zip` in the runner's Git Bash) → a prerelease via `gh release create` (tag
+  `windows-YYYYMMDD-runN`; "create_release" off = artifacts-only dry run). The exe is UNSIGNED:
+  SmartScreen's "Windows protected your PC" clears via More info → Run anyway — in the release
+  notes AND the INSTALL.txt (the macOS lane's Gatekeeper situation mirrored; a code-signing
+  certificate stays out of scope). SPEC §8 grew the lane paragraph; README.md's Windows section
+  grew the prebuilt-zip note (the macOS section's pattern). NO Rust changes, no new dependencies;
+  §6 untouched — Windows native was never out of scope (the owner's daily platform, §8 already
+  documents `cargo build --release`).
+- **Files:** `.github/workflows/windows.yml` (NEW — the release lane), `SPEC.md` (§8), `README.md`
+  (the Windows section), PROGRESS.md (this entry + the snapshot + the stamp + the Log compaction —
+  the 2026-12-21 startup-prompt entry moved to PROGRESS-archive.md verbatim),
+  DEBTS-verification.md (V137 born).
+- **Dependencies:** none added, none changed.
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
+  default/mcp/fill-bench `-D warnings`, cargo test **605 default / 618 mcp**, +0 tests, 1 ignored)
+  — 56 s hot; no command crossed the ~1-minute TIMING bar. The workflow YAML parse-checked and the
+  staging script (version/SHA extraction + the heredoc) dry-run locally; the lane itself verifies
+  only through its first GitHub run — V137 born. The wasm check not re-run (no web-facing code —
+  the §Commands economy rule).
+- **Owner-checks:** V137 born — run the lane once on GitHub (Actions → Windows builds → Run
+  workflow; master only), download Russet-windows-x64.zip on Windows, launch (SmartScreen → More
+  info → Run anyway), check the icon and the basics; optionally the dry-run variant (no release).
+- **Commit title:** `Build: the Windows release lane — CI packs the x64 exe into Russet-windows-x64.zip`
+
 
 ### 2026-12-22 — `Feat:` the paste floats first — Ctrl+V / the Edit menu / the Select panel seed the pending paste; the piece hovers above the canvas until the user places it (owner request in chat; the DEBTS-functional F18 drag-after-paste half)
 
@@ -107,81 +142,3 @@
 
 
 ### 2026-12-21 — `Feat:` the Delete key erases the selection like a cut but saves NOTHING — the clipboard-less delete op with ONE `delete` node (owner request in chat)
-
-- **What:** the owner's ask: "Delete does almost the same as Ctrl+X but does not save the selected
-  anywhere". The §3.9 `Delete` hotkey runs the NEW §3.13 op `delete_selection`: the selected pixels
-  of the ACTIVE layer erased through the cut's exact machinery (the canvas-space mask, the lazy-fit
-  draw gate, the bounds-only composite/texture sync) — ONE `delete` history node (the NEW
-  `ActionKind::Delete`, the tree row prints "delete", the white swatch like the cut's), the
-  selection STAYS (Paint.NET-style, the cut's rule), the Tool Log gets "Delete" — and NOTHING is
-  saved anywhere: no extract runs, the in-app clipboard keeps whatever it held (an empty one stays
-  empty; a later Ctrl+V still pastes the pre-delete content). GLOBAL like the clipboard combos
-  (the selection is document state, any tool's Delete runs it); a no-op with an empty selection
-  (inside the op — no node, no Tool Log row, the clipboard-ops convention); the ladder's
-  `egui_wants_keyboard_input` gate keeps a focused text field its own delete-a-character (and the
-  startup prompt's stand-down covers the §3.15 modal). The key branch sits right after the
-  clipboard ops in the ladder. SPEC §3.9's table grew the row; §3.13 grew the Delete bullet.
-- **Files:** `src/history_tree.rs` (`ActionKind::Delete` + the "delete" label), `src/app/
-  selection/ops.rs` (`delete_selection` next to the cut + the module doc), `src/app/input/
-  hotkeys.rs` (the ladder's Delete branch + the module doc), tests: `src/app/selection/tests.rs`
-  (+2: the erase/clipboard-survival round with the byte-identical clipboard, the empty-selection
-  no-op), `src/app/input/tests/key_events.rs` (+1: the plain Delete key event through the real
-  ladder), SPEC.md, TIMING.md (+2 cold rows, the table trimmed back to 5), PROGRESS.md (this
-  entry + the snapshot + the stamp).
-- **Dependencies:** none added, none changed.
-- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
-  default/mcp/fill-bench `-D warnings`, cargo test **595 default / 608 mcp**, +3 tests net, 1
-  ignored) — 248 s COLD (the sandbox recycled: the repo re-cloned, the gates lane had no
-  target/). The wasm check NOT re-run (no web-facing code touched — the §Commands economy rule).
-  The Xvfb visual-driver pass NOT re-run (no rendering/window change — the pixels ride the cut's
-  already-human-verified machinery, and the headless passes exercise the real op + the real
-  ladder).
-- **Owner-checks:** V135 born — the human pass on Windows: Delete erases the selected pixels, the
-  ants stay, ONE "delete" tree row, Ctrl+Z restores; Copy then Delete-elsewhere then Ctrl+V still
-  pastes the copied thing; nothing selected = a silent no-op; no new menu/panel button anywhere.
-- **Commit title:** `Feat: the Delete key erases the selection like a cut but saves nothing — the clipboard-less delete op with one delete history node (owner request in chat)`
-
-### 2026-12-21 — `Feat:` the startup prompt asks "Edit last screenshot?" — a screenshot written within the last minute offers itself for editing at app open (the Windows folder probe; Enter=Yes, Esc=No; debts F29 the Linux/macOS reach + F28 the Bezier optimization born, owner request in chat)
-
-- **What:** the owner's two asks landed together. (1) The §3.15 STARTUP PROMPT: if an image file
-  (the §3.7 Open extensions) was written within the last minute in the known Windows screenshot
-  folders (`%USERPROFILE%\Pictures\Screenshots` + the OneDrive redirect), the app opens with ONE
-  modal — "Edit last screenshot?" (the owner's shortest-readable wording), Yes/No per the §3.7
-  convention (Yes rightmost), the YES button holds the ONE-TIME default focus so ENTER = Yes and
-  ESC = No (the ✕ close counts as No — the prompt is one-shot). Yes opens the shot through the Open
-  machinery (`file_io::open_image_at` — the file task's worker-thread decode — then
-  `apply_loaded`); the probe runs ONCE in `App::new_with` (the newest fresh file wins; the
-  boundary is inclusive; a future mtime saturates to fresh; Windows ONLY — the non-Windows stub
-  answers None, debt F29; clipboard-only shots are invisible — a Windows clipboard API would be a
-  dependency ask). While the prompt is open the §3.9 hotkey ladder stands down COMPLETELY (the
-  modal owns Enter/Esc even with the focus lost). (2) The DEBTS: F28 (the Bezier line drawing
-  optimization — the owner-parked intent, no symptom/metric/approach given yet) and F29 (the
-  prompt's Linux/macOS reach), born in this same edit; V134 (the Windows human pass) born in
-  DEBTS-verification.md. SPEC §3.15 added + the §6 exception recorded.
-- **Files:** `src/file_io/screenshots.rs` (NEW — the probe + the pure decision helpers,
-  `any(windows, test)`-gated), `src/file_io.rs` (`open_image_at` — the known-path decode on the
-  existing task pattern — + the shared `decode_image_file` + the re-exports), `src/app.rs` (the
-  `startup_prompt`/`startup_prompt_focus_done` fields, the probe in `new_with` — the test
-  constructors skip it, the dialog call in `ui`, the module-map line), `src/app/dialogs.rs` (the
-  prompt modal + `dialog_button_row_focused` — `dialog_button_row` delegates, all callers
-  unchanged), `src/app/document.rs` (`open_startup_prompt` — the platform cfg glue in the document
-  home), `src/app/input/hotkeys.rs` (the stand-down gate), SPEC.md, DEBTS-functional.md (F28/F29),
-  DEBTS-verification.md (V134), TIMING.md (+4 cold/hot rows), PROGRESS.md (this entry + the
-  snapshot + the stamp + the Log compaction — the 2026-12-18 opacity-fix entry moved to
-  PROGRESS-archive.md verbatim). Tests: `file_io/tests/screenshots.rs` (NEW, +7: the window,
-  boundary, freshest-wins, future-mtime and candidate-set decisions — literal times),
-  `app/tests/startup_prompt.rs` (NEW, +5: the hotkey stand-down + its control, the first-frame Yes
-  focus, Esc=No, Enter=Yes — through headless passes).
-- **Dependencies:** none added, none changed (the probe is plain `std::fs` — no approval-flow
-  round needed).
-- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
-  default/mcp/fill-bench `-D warnings`, cargo test **592 default / 605 mcp**, +12 tests net, 1
-  ignored) — 42 s hot; `cargo check --target wasm32-unknown-unknown` green (the wasm stub of the
-  Yes path compiles). The Xvfb visual-driver pass NOT re-run (no canvas/preview behavior touched —
-  the prompt is startup-only).
-- **Owner-checks:** V134 born — the human pass on Windows: the fresh-shot launch asks (the modal
-  centered, Yes focused), Enter opens (the file's name in the title, no dirty star), Esc/✕/No
-  decline, an older-than-a-minute shot never asks, no §3.9 hotkey fires while the modal is open,
-  the newest of several fresh shots wins.
-- **Commit title:** `Feat: the startup prompt asks "Edit last screenshot?" — a screenshot written within the last minute (the Windows folder probe) offers itself for editing at app open, Enter=Yes/Esc=No; the Linux/macOS reach and the Bezier optimization recorded as debts F29/F28`
-

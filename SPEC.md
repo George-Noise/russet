@@ -1035,6 +1035,21 @@ cargo build --release       # release (fat LTO) -> target/release/russet
 # via right-click -> Open, `xattr -cr Russet.app`, or System Settings ->
 # Privacy & Security -> Open Anyway (macOS 15+). Code signing/notarization
 # needs an Apple Developer account — deliberately out of scope for now.
+
+# --- Windows release lane (owner request 2026-12-22) ---
+# Prebuilt Windows release artifacts ride CI (.github/workflows/windows.yml,
+# manual dispatch — Actions -> Windows builds -> Run workflow; the same lane
+# shape as the macOS one): the unit tests run first on the windows runner
+# (`--profile gates`, fail fast), then the lane builds the plain
+# `cargo build --release` x64 exe (fat LTO — build.rs embeds the generated
+# .ico icon resource; rc.exe comes with the runner's Visual Studio Build
+# Tools), smoke-tests `--help` (prints and exits without a window), packs
+# Russet-windows-x64.zip (russet.exe + INSTALL.txt) and attaches it to a
+# prerelease ("create release" off = artifacts-only dry run). Release assets
+# download without a GitHub login. The exe is unsigned: SmartScreen's
+# "Windows protected your PC" clears via More info -> Run anyway (also in
+# INSTALL.txt). Code signing needs a certificate — deliberately out of scope
+# for now, same as the macOS lane's Gatekeeper situation.
 ```
 
 cargo and trunk build in parallel on all logical cores by default — no `-j` flags are needed and none should be passed.

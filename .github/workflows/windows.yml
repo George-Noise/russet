@@ -1,0 +1,135 @@
+# Windows release lane (owner request 2026-12-22): a prebuilt exe for
+# testers on Windows, built the same way the macOS lane builds the Mac
+# bundles (.github/workflows/macos.yml — same shape, same trigger).
+#
+# Windows is the owner's daily dev platform (`cargo run`, SPEC §8), so the
+# code needs NO changes for this lane: it is the plain `cargo build --release`
+# the SPEC already documents, run on a real Windows runner. The runner's
+# Visual Studio Build Tools provide the MSVC linker AND rc.exe, which
+# build.rs's winresource step uses to embed the generated .ico icon into the
+# exe (WINDOWS + RELEASE only — the icon lands in this lane's binary but NOT
+# in the dev builds, by the owner's rule). The release profile is fat LTO,
+# so the build is the slow step of the lane.
+#
+# This is NOT the done-gate (that stays ci.yml on ubuntu) — it is the
+# distribution lane. It still runs the unit tests first (the gates profile,
+# fail fast), so a Windows-only breakage stops the lane before the slow
+# release build.
+#
+# The exe is unsigned (no code-signing certificate behind test builds), so
+# SmartScreen warns on the first launch — "Windows protected your PC". The
+# release notes and the INSTALL.txt inside the zip carry the fix (More info
+# -> Run anyway). Code signing is deliberately out of scope until the owner
+# decides otherwise (no certificate; the macOS lane sits in the same boat
+# with Gatekeeper).
+#
+# Run manually: Actions -> Windows builds -> Run workflow (the file must be
+# on master for the button to exist). "create_release" off = workflow
+# artifacts only, a dry run without a new prerelease.
+
+name: Windows builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish the zip as a prerelease (off = artifacts only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: tests + release build (x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pinned toolchain
+        run: |
+          cargo --version  # rust-toolchain.toml pins 1.99.1 — rustup installs it here
+
+      - name: Unit tests (fail fast before the slow release build)
+        run: cargo test --profile gates
+
+      - name: Release build (fat LTO; build.rs embeds the .ico icon resource)
+        run: cargo build --release
+
+      - name: Smoke test — --help prints and exits without a window
+        run: ./target/release/russet.exe --help | head -3
+
+      - name: Stage the zip contents (exe + INSTALL.txt)
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          SHA="${GITHUB_SHA::7}"
+          mkdir -p stage
+          cp target/release/russet.exe stage/
+          cat > stage/INSTALL.txt <<TXT
+          Russet ${VERSION} — Windows build (commit ${SHA})
+
+          Run:
+            1. Unzip — you get russet.exe (and this INSTALL.txt). Put them
+               wherever you like; the exe is portable, no installer.
+            2. FIRST LAUNCH — the build is unsigned, so SmartScreen shows
+               "Windows protected your PC". Click "More info" ->
+               "Run anyway". It asks once per downloaded copy.
+            3. If you prefer to build it yourself from the source instead:
+                 install Rust from https://rustup.rs (it offers the Visual
+                 Studio Build Tools it needs alongside)
+                 cargo run                                 (inside the repo)
+               The release binary would be: cargo build --release
+
+          Good things to test: drawing, undo/redo (Ctrl+Z / Ctrl+Y), the
+          Layers window (thumbnails, opacity slider, drag reorder, Dup,
+          right-click menu), the selection loop (copy/cut/floating paste),
+          Open/Save via the native dialogs, canvas zoom/pan.
+          Please report the Windows version (10/11) along with anything that
+          breaks or looks off.
+          TXT
+
+      - name: Zip the staged contents
+        shell: pwsh
+        run: |
+          # No Info-ZIP `zip` in Git Bash; Compress-Archive is the runner's
+          # own way to produce the zip.
+          Compress-Archive -Path stage/russet.exe, stage/INSTALL.txt `
+            -DestinationPath Russet-windows-x64.zip -Force
+          Get-Item Russet-windows-x64.zip
+
+      - name: Upload the zip as a workflow artifact (the no-release dry-run path)
+        uses: actions/upload-artifact@v4
+        with:
+          name: russet-windows-build
+          path: Russet-windows-x64.zip
+
+      - name: Publish the prerelease with the zip
+        if: ${{ inputs.create_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="windows-$(date +%Y%m%d)-run${GITHUB_RUN_NUMBER}"
+          SHA="${GITHUB_SHA::7}"
+          gh release create "$TAG" \
+            --prerelease \
+            --title "Windows test build ($TAG)" \
+            --notes "Windows test build of russet at commit ${SHA} (Cargo version 0.1.0).
+
+          Artifact:
+          - Russet-windows-x64.zip — 64-bit Windows 10/11 (x64 MSVC). Unzip
+            anywhere and run russet.exe; INSTALL.txt rides inside.
+
+          The exe is UNSIGNED (no code-signing certificate behind test
+          builds), so SmartScreen shows \"Windows protected your PC\" on the
+          first launch — click More info -> Run anyway. Details in
+          INSTALL.txt inside the zip.
+
+          The exe carries the app icon (build.rs embeds the generated .ico
+          resource on Windows release builds). The unit tests ran on the
+          same runner before the release build." \
+            Russet-windows-x64.zip

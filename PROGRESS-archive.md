@@ -1,5 +1,49 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-21 — `Feat:` the startup prompt asks "Edit last screenshot?" — a screenshot written within the last minute offers itself for editing at app open (the Windows folder probe; Enter=Yes, Esc=No; debts F29 the Linux/macOS reach + F28 the Bezier optimization born, owner request in chat)
+
+- **What:** the owner's two asks landed together. (1) The §3.15 STARTUP PROMPT: if an image file
+  (the §3.7 Open extensions) was written within the last minute in the known Windows screenshot
+  folders (`%USERPROFILE%\Pictures\Screenshots` + the OneDrive redirect), the app opens with ONE
+  modal — "Edit last screenshot?" (the owner's shortest-readable wording), Yes/No per the §3.7
+  convention (Yes rightmost), the YES button holds the ONE-TIME default focus so ENTER = Yes and
+  ESC = No (the ✕ close counts as No — the prompt is one-shot). Yes opens the shot through the Open
+  machinery (`file_io::open_image_at` — the file task's worker-thread decode — then
+  `apply_loaded`); the probe runs ONCE in `App::new_with` (the newest fresh file wins; the
+  boundary is inclusive; a future mtime saturates to fresh; Windows ONLY — the non-Windows stub
+  answers None, debt F29; clipboard-only shots are invisible — a Windows clipboard API would be a
+  dependency ask). While the prompt is open the §3.9 hotkey ladder stands down COMPLETELY (the
+  modal owns Enter/Esc even with the focus lost). (2) The DEBTS: F28 (the Bezier line drawing
+  optimization — the owner-parked intent, no symptom/metric/approach given yet) and F29 (the
+  prompt's Linux/macOS reach), born in this same edit; V134 (the Windows human pass) born in
+  DEBTS-verification.md. SPEC §3.15 added + the §6 exception recorded.
+- **Files:** `src/file_io/screenshots.rs` (NEW — the probe + the pure decision helpers,
+  `any(windows, test)`-gated), `src/file_io.rs` (`open_image_at` — the known-path decode on the
+  existing task pattern — + the shared `decode_image_file` + the re-exports), `src/app.rs` (the
+  `startup_prompt`/`startup_prompt_focus_done` fields, the probe in `new_with` — the test
+  constructors skip it, the dialog call in `ui`, the module-map line), `src/app/dialogs.rs` (the
+  prompt modal + `dialog_button_row_focused` — `dialog_button_row` delegates, all callers
+  unchanged), `src/app/document.rs` (`open_startup_prompt` — the platform cfg glue in the document
+  home), `src/app/input/hotkeys.rs` (the stand-down gate), SPEC.md, DEBTS-functional.md (F28/F29),
+  DEBTS-verification.md (V134), TIMING.md (+4 cold/hot rows), PROGRESS.md (this entry + the
+  snapshot + the stamp + the Log compaction — the 2026-12-18 opacity-fix entry moved to
+  PROGRESS-archive.md verbatim). Tests: `file_io/tests/screenshots.rs` (NEW, +7: the window,
+  boundary, freshest-wins, future-mtime and candidate-set decisions — literal times),
+  `app/tests/startup_prompt.rs` (NEW, +5: the hotkey stand-down + its control, the first-frame Yes
+  focus, Esc=No, Enter=Yes — through headless passes).
+- **Dependencies:** none added, none changed (the probe is plain `std::fs` — no approval-flow
+  round needed).
+- **Verified:** full gate green (`bash scripts/verify.sh`: HARD rules green, fmt clean, clippy
+  default/mcp/fill-bench `-D warnings`, cargo test **592 default / 605 mcp**, +12 tests net, 1
+  ignored) — 42 s hot; `cargo check --target wasm32-unknown-unknown` green (the wasm stub of the
+  Yes path compiles). The Xvfb visual-driver pass NOT re-run (no canvas/preview behavior touched —
+  the prompt is startup-only).
+- **Owner-checks:** V134 born — the human pass on Windows: the fresh-shot launch asks (the modal
+  centered, Yes focused), Enter opens (the file's name in the title, no dirty star), Esc/✕/No
+  decline, an older-than-a-minute shot never asks, no §3.9 hotkey fires while the modal is open,
+  the newest of several fresh shots wins.
+- **Commit title:** `Feat: the startup prompt asks "Edit last screenshot?" — a screenshot written within the last minute (the Windows folder probe) offers itself for editing at app open, Enter=Yes/Esc=No; the Linux/macOS reach and the Bezier optimization recorded as debts F29/F28`
+
 ### 2026-12-18 — `Feat:` layer duplication — the toolbar's "Dup" button copies the ACTIVE layer right above itself, the clone's history is its OWN fresh Start root at the clone point (no tree cloning, no shared nodes, owner request in chat)
 
 - **What:** the Layers window's bottom toolbar gains "Dup" (right after `+`; a short WORD for
