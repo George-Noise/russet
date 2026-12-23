@@ -45,8 +45,9 @@
 | M9 Acceptance + release | pending (owner) | §7 checklist is manual, on the owner's Windows machine; `cargo build --release` is run by the owner |
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
+| Feat: the Resize dialog's mode switch + the canvas-ratio buttons — /4 /3 /2 x1 x2 x3 x4 set both fields from the canvas size; the unverified Image-size (stretch) mode is DISABLED (owner requests 2026-12-23) | done — full gate green (618 default / 631 mcp, +4 tests net); the Xvfb pass green: the visual-driver scenarios ALL GREEN through the real mcp binary + an xdotool dialog probe (the /4 and x2 clicks landed 200×150 then 1600×1200 recomputed FROM THE CANVAS, the Stretch-image click changed nothing) | the "Mode" radio row is GONE: two PADDED buttons at the dialog's top (button_padding 14×8 vs the default 8×2) riding egui's `.selected` semantics — the chosen mode paints the selection fill; "Stretch image" renders `enabled(false)` (the owner never verified the Image-size mode works — F30 born the same edit), so the dialog always opens in Canvas mode. The ratio row "Canvas: /4 /3 /2 x1 x2 x3 x4" sets BOTH fields relative to the CURRENT canvas size in plain Rust integer math (division truncates, the owner's call), clamped 1..=4096; every click recomputes from the canvas, not from the fields. Helpers `dialogs.rs::ratio_target` + `RATIO_BUTTONS` + `resize_mode_buttons`; tests split into `dialogs/tests/resize_ui.rs` (rule 7). SPEC §3.8 amended; V141 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 614 green (± `--features mcp` → 627; 1 ignored) — 2026-12-22, the web-launch-crash round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 618 green (± `--features mcp` → 631; 1 ignored) — 2026-12-23, the resize-dialog round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -55,6 +56,39 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
+
+### 2026-12-23 — `Feat:` the Resize dialog's mode switch + the canvas-ratio buttons — the unverified Image-size (stretch) mode is disabled (F30) (owner requests in chat)
+
+- **What:** the "Resize Canvas" dialog's top now carries TWO PADDED mode buttons (the
+  2026-11-17 "Mode" radio row is gone): "Canvas size" and "Stretch image", each riding
+  egui's `.selected` semantics — the chosen mode paints the selection fill, so it reads
+  at a glance. "Stretch image" (the Image-size resampling mode) renders
+  `enabled(false)`: the owner never verified the mode works («Image size я не проверял,
+  я даже не знаю работает ли он, задизейблить») — the debt F30 born the same edit (a
+  hand verification pass, then re-enable); the Image-mode body stays in the code,
+  unreachable from the UI. Under the Width/Height fields: the seven canvas-ratio
+  buttons /4 /3 /2 x1 x2 x3 x4 — each sets BOTH fields relative to the CURRENT canvas
+  size in plain Rust integer math (division truncates — the owner's rounding call),
+  clamped 1..=4096; every click recomputes from the canvas, not from the fields, and a
+  same-frame two-field write keeps the Image-mode aspect lock out of the way. The pure
+  helpers (`ratio_target`, `RATIO_BUTTONS`, `resize_mode_buttons`) carry the behavior;
+  the headless-egui tests pin the selected/disabled visuals and the click semantics
+  (the advancing-clock idiom — the fade-in quirk — was needed for the color asserts).
+- **Files:** `src/app/dialogs.rs`; NEW `src/app/dialogs/tests/resize_ui.rs` (+ the
+  `mod resize_ui;` line in `dialogs/tests.rs` — the rule-7 split, the parent hit ~300
+  lines); SPEC §3.8 amended; DEBTS-functional F30 born; DEBTS-verification V141 born;
+  TIMING.md; PROGRESS.md.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 68 s hot — rules.sh
+  HARD-green; fmt clean; clippy `-D warnings` (default + mcp + fill-bench);
+  `cargo test --profile gates` 618 green (± mcp → 631; 1 ignored; +4 net). The wasm
+  check not re-run (no web-facing code — the §Commands economy rule). The GUI lane:
+  the visual-driver scenarios ALL GREEN through the real mcp binary + an xdotool
+  dialog probe (open via Canvas menu: the padded mode buttons + the ratio row + the
+  anchor grid render; /4 → 200×150, then x2 → 1600×1200 recomputed FROM THE CANVAS;
+  the Stretch-image click changed nothing).
+- **Owner-checks:** V141 — the dialog's look and feel in the real app (the padding,
+  the selected fill, the disabled gray, the ratio clicks' rhythm).
+- **Commit title:** `Feat: the Resize dialog's mode switch and canvas-ratio buttons — the unverified Image-size mode is disabled (F30)`
 
 ### 2026-12-22 — `Fix:` the web build launches again — the startup prompt's wall-clock read moves INSIDE the Windows probe (owner report in chat)
 

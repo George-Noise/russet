@@ -151,14 +151,20 @@ impl App {
         // are prefilled from the canvas, so the lock keeps THAT ratio).
         let canvas_ratio = self.canvas.height as f32 / self.canvas.width as f32;
         let (w0, h0) = (self.resize_width, self.resize_height);
+        // The ratio buttons' reference size: the CURRENT canvas — every
+        // click recomputes both fields from it, whatever they hold.
+        let canvas = self.layers.canvas_size();
         dialog_window("Resize Canvas", id, ctx)
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Mode");
-                    ui.radio_value(&mut self.resize_mode, ResizeMode::Canvas, "Canvas size");
-                    ui.radio_value(&mut self.resize_mode, ResizeMode::Image, "Image size");
-                });
+                // The mode switch sits at the very top (owner request
+                // 2026-12-23): two padded buttons, the chosen one painting
+                // the selection fill; the stretch one stays disabled until
+                // the Image-size mode is verified (DEBTS-functional F30).
+                let (_, chosen) = resize_mode_buttons(ui, self.resize_mode);
+                if let Some(mode) = chosen {
+                    self.resize_mode = mode;
+                }
                 ui.horizontal(|ui| {
                     ui.label("Width");
                     ui.add(
@@ -174,6 +180,32 @@ impl App {
                             .speed(1.0)
                             .max_decimals(0),
                     );
+                });
+                // The canvas-ratio buttons (owner request 2026-12-23):
+                // each sets BOTH fields relative to the canvas size in
+                // plain Rust integer math — division truncates, the
+                // result clamps into the canvas bounds. A same-frame
+                // two-field write also keeps the Image-mode aspect lock
+                // out of the way (both fields "changed", so they win
+                // as-is).
+                ui.horizontal(|ui| {
+                    ui.weak("Canvas:");
+                    for (label, div, mul) in RATIO_BUTTONS {
+                        let response = ui.button(label);
+                        if response.clicked() {
+                            let (w, h) = ratio_target(canvas, (div, mul));
+                            self.resize_width = w as f32;
+                            self.resize_height = h as f32;
+                        }
+                        let hint = if mul > 1 {
+                            format!("Canvas size x {mul}")
+                        } else if div > 1 {
+                            format!("Canvas size / {div} (whole points)")
+                        } else {
+                            "The current canvas size".to_owned()
+                        };
+                        response.on_hover_text(hint);
+                    }
                 });
                 if self.resize_mode == ResizeMode::Canvas {
                     // The Paint.NET 3×3 anchor is BACK (owner request
@@ -374,6 +406,74 @@ fn about_window_content(ui: &mut egui::Ui) -> bool {
     ui.add_space(6.0);
     let (close, _) = dialog_button_row(ui, "Close", "");
     close
+}
+
+/// The resize dialog's canvas-ratio buttons (owner request 2026-12-23):
+/// label + the (divisor, multiplier) pair applied to the CURRENT canvas
+/// size. `/N` divides, `xN` multiplies, `x1` is the canvas size itself.
+const RATIO_BUTTONS: [(&str, u32, u32); 7] = [
+    ("/4", 4, 1),
+    ("/3", 3, 1),
+    ("/2", 2, 1),
+    ("x1", 1, 1),
+    ("x2", 1, 2),
+    ("x3", 1, 3),
+    ("x4", 1, 4),
+];
+
+/// One ratio button's target size: the canvas size scaled by the
+/// (divisor, multiplier) pair in PLAIN RUST INTEGER MATH — division
+/// truncates (owner request 2026-12-23: round the way Rust's math wants,
+/// no rounding policy on top) — and the result clamps into the canvas
+/// bounds, so a tiny canvas never divides down to 0 and a multiplication
+/// never passes the 4096 limit. Both sides scale independently.
+fn ratio_target(canvas: (u32, u32), (div, mul): (u32, u32)) -> (u32, u32) {
+    let scale = |v: u32| v / div * mul;
+    (
+        scale(canvas.0).clamp(MIN_CANVAS, MAX_CANVAS),
+        scale(canvas.1).clamp(MIN_CANVAS, MAX_CANVAS),
+    )
+}
+
+/// The resize dialog's mode switch (owner request 2026-12-23): the two
+/// PADDED buttons at the very top of the dialog replaced the old "Mode"
+/// radio row. Each button rides egui's `selected` semantics — the selected
+/// one paints the selection fill, so the chosen mode reads at a glance.
+/// The stretch button stands for the Image-size (stretching) mode and
+/// stays DISABLED: the owner never verified that mode works
+/// (DEBTS-functional F30) — the debt pays by verifying it, then dropping
+/// the `enabled(false)`. Returns the two buttons' responses (canvas,
+/// stretch) and the mode a click chose (None = nothing clicked; the
+/// disabled stretch button can never click).
+fn resize_mode_buttons(
+    ui: &mut egui::Ui,
+    mode: ResizeMode,
+) -> ((egui::Response, egui::Response), Option<ResizeMode>) {
+    ui.horizontal(|ui| {
+        // The increased padding (owner request 2026-12-23): the switch
+        // reads as a pair of chunky tabs, not two ordinary buttons.
+        ui.spacing_mut().button_padding = egui::vec2(14.0, 8.0);
+        let canvas = ui
+            .add(egui::Button::new("Canvas size").selected(mode == ResizeMode::Canvas))
+            .on_hover_text("Resize the canvas rect; the layers keep their pixels");
+        let stretch = ui
+            .add_enabled(
+                false,
+                egui::Button::new("Stretch image").selected(mode == ResizeMode::Image),
+            )
+            .on_disabled_hover_text("The image-stretching resize is not available yet");
+        let chosen = if canvas.clicked() {
+            Some(ResizeMode::Canvas)
+        } else if stretch.clicked() {
+            // Unreachable while the button is disabled; the branch turns
+            // live the moment F30 drops the enabled(false).
+            Some(ResizeMode::Image)
+        } else {
+            None
+        };
+        ((canvas, stretch), chosen)
+    })
+    .inner
 }
 
 /// The Image mode's aspect-ratio lock: whichever field the user changed

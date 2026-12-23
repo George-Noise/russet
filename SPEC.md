@@ -629,9 +629,26 @@ Error, About) is built by the same module's `dialog_window` builder and arises C
 
 ### 3.8 "Resize Canvas" dialog
 
-`egui::Window` "Resize Canvas" (centered, content-hugging — §3.7): a MODE radio —
-"Canvas size" / "Image size" (owner request 2026-11-17) — Width/Height fields (prefilled
-with the current canvas values, min 1, max 4096), and the Image mode's parameters:
+`egui::Window` "Resize Canvas" (centered, content-hugging — §3.7): the MODE SWITCH is
+a pair of PADDED BUTTONS at the very top of the dialog (owner request 2026-12-23 — it
+replaced the 2026-11-17 "Mode" radio row; the padding is wider than a plain button's,
+`button_padding` 14×8 against the default 8×2), and each button rides egui's
+`selected` semantics: the chosen mode paints the selection fill, so it reads at a
+glance. "Canvas size" is the working mode; "Stretch image" — the Image-size
+(stretching) mode — renders DISABLED: the owner never verified that mode works
+(owner request 2026-12-23: he has not even checked whether it functions;
+DEBTS-functional F30 — the debt pays by a hand verification pass, then dropping the
+`enabled(false)`), so the Image mode's parameters below are unreachable from the UI
+for now. Then the Width/Height fields (prefilled with the current canvas values,
+min 1, max 4096), under them the CANVAS-RATIO row "Canvas: /4 /3 /2 x1 x2 x3 x4"
+(owner request 2026-12-23): each button sets BOTH fields relative to the CURRENT
+canvas size in plain Rust integer math — division truncates, by the owner's own
+call ("round the way Rust's math wants"), no rounding policy on top — and the
+result clamps into the canvas bounds (a division truncating to 0 lands on the 1-px
+minimum, a multiplication past 4096 lands on the limit; each side scales
+independently). The buttons only drive the fields: a same-frame two-field write
+also keeps the Image-mode aspect lock out of the way (both fields count as
+"changed", so they win as-is). The Image mode's parameters:
 
 - **Canvas size** — since the 2026-12-16 size model this mode changes ONLY the canvas
   size and placement: the layers keep their own sizes and pixels, and the Paint.NET
@@ -644,11 +661,12 @@ with the current canvas values, min 1, max 4096), and the Image mode's parameter
   on."). The mismatched layers adapt through the §3.6 lazy fit — the visually
   neutral, node-carrying re-anchor onto the canvas rect fired by the next drawing
   gesture on each of them.
-- **Image size** — the "scale the whole picture" mode: a "Maintain aspect ratio"
-  checkbox (on by default; the ratio is the canvas's at dialog open and the field the
-  user changed drives the other) and a resampling radio: "Nearest neighbor" (hard
-  pixels), "Bilinear", "Bicubic" (the default, the Paint.NET default quality),
-  "Lanczos3". Backed by the already-pinned `image` crate's `imageops` filters applied
+- **Image size** — the "scale the whole picture" mode (UI-disabled until F30
+  verifies it): a "Maintain aspect ratio" checkbox (on by default; the ratio is the
+  canvas's at dialog open and the field the user changed drives the other) and a
+  resampling radio: "Nearest neighbor" (hard pixels), "Bilinear", "Bicubic" (the
+  default, the Paint.NET default quality), "Lanczos3". Backed by the already-pinned
+  `image` crate's `imageops` filters applied
   to the PREMULTIPLIED bytes (linear filtering commutes with premultiplication — the
   alpha stays correct). EVERY layer rescales proportionally by the canvas factor (one
   `resize` node per layer), the canvas resizes with them (its own node).

@@ -15,6 +15,11 @@ use eframe::egui::{self, AreaState, Pos2, Rect, Vec2};
 
 use super::{dialog_id, dialog_window, forget_dialog_position};
 
+/// The Resize dialog's canvas-ratio buttons and top mode switch (owner
+/// request 2026-12-23), split by topic (AGENTS.md "Tests" rule 7 — this
+/// file grew past ~300 lines).
+mod resize_ui;
+
 /// The screen every test runs on (bigger than the 500×400 main-window
 /// minimum, so a mispositioned dialog cannot accidentally look centered).
 const SCREEN: Vec2 = Vec2::new(1280.0, 800.0);
