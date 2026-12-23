@@ -10,22 +10,27 @@
 #   2. No unwrap() anywhere in src/, tests included — AGENTS.md "Tests" rule 6
 #      ("unwrap() forbidden everywhere") and "Repo facts" (panics are
 #      forbidden; report errors via error_popup instead).
+#   3. No unsafe anywhere in src/ (comment-only lines are stripped — the
+#      ban's own explanations mention the keyword) — AGENTS.md "Repo facts"
+#      (owner law 2026-12-23: unsafe is FORBIDDEN project-wide;
+#      `#![forbid(unsafe_code)]` guards the crate root, this grep is the
+#      toolchain-free second gate CI can run everywhere).
 # SOFT rules are REPORT-ONLY (never fail the run):
-#   3. expect() outside test files — allowed only off user-data paths
+#   4. expect() outside test files — allowed only off user-data paths
 #      (AGENTS.md "Repo facts"): boot-time lookups (no window/document yet)
 #      and internal invariants ("checked above") pass; file open/parse/decode
 #      of user data must use error_popup, not a panic. Each hit is listed so
 #      new ones are visible in every review and CI run.
-#   4. src files over 500 lines (owner-exempt: app.rs and the owner-locked
+#   5. src files over 500 lines (owner-exempt: app.rs and the owner-locked
 #      app/scenarios/tests.rs, owner request 2026-11-17) — AGENTS.md "Repo
 #      facts" file-size guard.
-#   5. PROGRESS.md size and stale material (owner request 2026-11-13: "so that
+#   6. PROGRESS.md size and stale material (owner request 2026-11-13: "so that
 #      neither the agent nor the human forgets"): warn when the file or its Log section
 #      outgrows its budget, when RESOLVED warnings are still parked in the
 #      Warnings section, and list the live log entries that still carry
 #      owner checks — the open items must be surfaced and asked about (see
 #      DEBTS-verification.md / DEBTS-functional.md).
-#   6. Commit-title reminder (owner request 2026-11-13: the suggested title
+#   7. Commit-title reminder (owner request 2026-11-13: the suggested title
 #      was repeatedly left out of the final chat reply): print the newest
 #      log entry's `Commit title:` field — backticks KEPT (owner request
 #      2026-11-13: the canonical title is a backtick-wrapped string,
@@ -56,6 +61,22 @@ if [ "$unwrap_fail" -eq 0 ]; then
     echo "OK"
 fi
 if [ "$unwrap_fail" -eq 1 ]; then
+    hard_fail=1
+fi
+
+echo "== HARD: no unsafe anywhere in src/ (owner law 2026-12-23) =="
+# Comment-ONLY lines are stripped first: the ban's own explanations mention
+# the keyword. A comment AFTER code stays — the code half is still checked.
+unsafe_fail=0
+while IFS= read -r hit; do
+    echo "VIOLATION: $hit"
+    unsafe_fail=1
+done < <(grep -rnE --include='*.rs' '(^|[^[:alnum:]_])unsafe([^[:alnum:]_]|$)' src \
+    | grep -vE ':[0-9]+:[[:space:]]*(//!|///|//[^/]|/\*)' || true)
+if [ "$unsafe_fail" -eq 0 ]; then
+    echo "OK"
+fi
+if [ "$unsafe_fail" -eq 1 ]; then
     hard_fail=1
 fi
 

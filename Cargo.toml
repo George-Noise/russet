@@ -57,6 +57,31 @@ env_logger = "0.11"
 # the web bridge is a stub, app/file_io.rs's cfg pattern).
 arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 
+# Windows-only:
+[target.'cfg(windows)'.dependencies]
+# The copied-FILE probe (owner report 2026-12-23: a .png copied
+# in Windows Explorer would not paste): Explorer writes NO pixels and NO text
+# for a copied file — only the file list (`CF_HDROP`) plus shell formats
+# arboard does not understand. The first probe version hand-declared the
+# `user32`/`kernel32` FFI ("zero new crates"); the owner's 2026-12-23 law
+# BANNED unsafe project-wide (`#![forbid(unsafe_code)]` — every Win32 call is
+# an `unsafe` one, so hand-declared FFI stopped being an option), and the
+# probe moved onto this crate's SAFE one-call wrapper
+# (`get_clipboard(formats::FileList)`: open with 10 retries, read, close on
+# drop — the unsafe lives INSIDE the wrapper, outside the crate's forbid
+# scope, and russet's own code stays unsafe-free). Windows-only target gate:
+# the Linux/macOS/wasm graphs stay byte-identical (no new crates there; no
+# runtime libs anywhere — user32/kernel32 are already linked by every Windows
+# eframe/winit build; flake.nix runtimeLibs untouched). default-features =
+# false drops nothing the probe needs: only the optional `monitor` feature
+# (a clipboard-watcher surface, unused) and error-code's `std`-Error glue
+# ride the default path — the graph gains ONLY clipboard-win itself plus its
+# tiny `error-code` dependency, both Windows-target-gated. Approved via the
+# AGENTS.md dependency flow (owner order 2026-12-23: unsafe is BANNED —
+# rework the probe without it; the safe-wrapper pick is answered in chat,
+# swap on request).
+clipboard-win = { version = "5.5", default-features = false }
+
 # Linux/Wayland CSD frame (owner request 2026-11-16): eframe enables only
 # `winit/wayland`, so on Wayland winit falls back to sctk's FallbackFrame,
 # whose `set_title` is a no-op and which has no double-click-to-maximize. On

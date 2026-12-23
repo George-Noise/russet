@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Fix: the Explorer-copied image FILE pastes — the bridge reads the copied file (the CF_HDROP probe) through the SAFE clipboard-win wrapper; unsafe BANNED project-wide (owner report + owner law 2026-12-23) | done — full gate green (645 default / 658 mcp, −4 net); the wasm check GREEN (0.8 s hot); the WINDOWS cross-check GREEN (cfg(windows) compiles — the lane that catches what the Linux gate cannot see) | Windows Explorer's file copy puts NO pixels and NO text on the clipboard — no `CF_DIB` for `get_image`, no `CF_UNICODETEXT` for `get_text`, only the file list (`CF_HDROP`) + shell formats arboard does not read — so both reads failed → "unclear" → the rules 3/4 (the silent no-op). Now: after arboard's reads fail, the bridge reads the `CF_HDROP` list through the pinned `clipboard-win` 5.5 SAFE one-call wrapper (`get_clipboard(formats::FileList)` — open with retries, read, close on drop; the first hand-declared FFI design is RETIRED per the owner's same-day unsafe ban), picks the first png/jpg/jpeg/bmp entry (`first_image_file`, case-insensitive), reads it from disk and decodes (`decode_image_file` → straight RGBA) — the SAME `OsClipContent::Image` a screenshot answers, so the decision tree (rule 2: the float, the oversized "Paste Image" question) runs unchanged. Every failure answers `None` (a copied .txt still falls back to the rules 3/4), never a panic. The law: `#![forbid(unsafe_code)]` (main.rs), a HARD rules.sh grep, the AGENTS.md/CONTRIBUTING.md rules. Non-Windows/web untouched (the dep is Windows-target-gated). V144 born |
 | Feat: the OS-clipboard bridge — Copy/Cut write a random 16-char token to the system clipboard (the pixels stay in the app) and Paste consults the OS clipboard first: our token → the in-app piece floats; a decodable image → the image floats (an oversized one opens the "Paste Image" modal: Scale to fit / Full size / Cancel); unclear/empty → the in-app piece; nothing anywhere → silent no-op (owner request 2026-12-23, the DEBTS-functional F18 OS-interop half paid) | done — full gate green (641 default / 654 mcp, +22 tests net); the wasm check GREEN (the wasm32 lane cold, 41 s) | `file_io/clipboard.rs` (NEW — the arboard bridge, one cfg pair, image-first read) + `app/clipboard.rs` (NEW — the token mint, the decision table, the receive path); the arboard dep is the ALREADY-COMPILED eframe `clipboard` crate pinned at its resolved 3.7.0 — the graph gains ZERO crates; `paste_clipboard` moved from `selection/ops.rs` to the decision entry (all three surfaces unchanged call sites), `seed_paste` stays in ops (the PasteDrag fields' home); the §3.9 ladder stands down while the question is open; web keeps the pre-bridge behavior (the stub answers "unclear"). SPEC §3.9 + §3.13 (three bullets) amended; V143 born |
 | Fix: the WEB launch crash — the startup prompt's wall-clock read moves INSIDE the Windows probe (a call-site `SystemTime::now()` argument panicked on wasm32, where std::time is unimplemented; owner report 2026-12-22) | done — full gate green (614 default / 627 mcp, +1 test net); the wasm check GREEN (the wasm32 lane cold, 42 s); the grep proof: the only production `SystemTime::now()` left sits inside `#[cfg(windows)]` | `find_recent_screenshot()` takes NO clock argument — the Windows probe's body reads the clock itself; the non-Windows stub loses the `let _ = now` parameter; the `App::new_with` call site passes nothing. The crash (the owner's Firefox console: "time not implemented on this platform" → "Uncaught RuntimeError: unreachable executed", the app dead before any UI): Rust evaluates call-site ARGUMENTS before the callee's body runs — the cfg'd stub half never protected the argument. The pure `newest_recent_entry` keeps its injected `now`; +1 regression test. V140 born |
 | Feat: the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests 2026-12-22) | done — full gate green (613 default / 626 mcp, +7 tests net); the standard visual_driver run green AFTER the two-layer staleness fix; a real-input xdotool probe green (3 checks); the wasm check not re-run (no web-facing code — the §Commands economy rule) | the entry field is a MULTILINE editor now: the widget's `return_key` is DISABLED (`.return_key(None)`) and the frame's Enter presses classify by the key event's OWN modifier state (`plan_enter` over the public `i.events` — the TextEdit never consumes them): a bare Enter (or Place) commits as before, Enter under ANY of Ctrl/Shift/Alt inserts a break at the field's cursor through the public `TextEditState` (char-index→byte mapping, `insert_line_break`; repeats stack); the commit rasterizes the whole buffer and the preview renders the same breaks. The anchor is NOT click-only: a held press follows the pointer every frame (hover-independent, clamped into the canvas rect — `clamp_anchor`; the Text window follows), the release keeps the drop point, a plain click still places. Tests split by topic (rule 7): `text_tool/tests/{common,placement,enter}.rs`. The standard driver's `layers_independent` was STALE against the two-layer startup (one-layer index arithmetic since the HEAD round — caught + fixed this round). V139 born |
@@ -58,6 +59,69 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
+
+### 2026-12-23 — `Fix:` the Explorer-copied image file pastes — the bridge reads the CF_HDROP file list through the SAFE clipboard-win wrapper; unsafe BANNED project-wide (owner report + owner law in chat)
+
+- **What:** on Windows, a .png copied in EXPLORER (Ctrl+C on the FILE) pasted nothing. Explorer
+  puts NO pixels and NO text on the clipboard for a copied file — no `CF_DIB` for arboard's
+  `get_image`, no `CF_UNICODETEXT` for its `get_text` — only the FILE LIST (`CF_HDROP`) plus the
+  shell formats (Shell IDList, FileGroupDescriptor, DropEffect, FileNameW) arboard does not read.
+  Both reads failed → `OsClipContent::Nothing` → the decision's rules 3/4 (the internal fallback —
+  a silent no-op with an empty in-app clipboard): the file was valid, the bridge never saw it.
+  NOW: after arboard's two reads fail, the bridge probes the clipboard for that file list directly
+  (the `hdrop_probe` FFI — hand-declared `user32`/`kernel32` calls: `IsClipboardFormatAvailable` /
+  `OpenClipboard` / `GetClipboardData` + `GlobalLock`/`GlobalSize`/`GlobalUnlock` — ZERO new crates,
+  the dependency approval flow untouched), copies the bytes out, closes the clipboard BEFORE the
+  slow work, then runs the pure pipeline: `hdrop_paths` parses the `DROPFILES` block (the
+  bounds-checked 20-byte header, the double-NUL-terminated wide list; a short/ANSI/lying block
+  answers empty), `first_image_file` picks the first entry whose extension the pinned `image`
+  codecs decode (png/jpg/jpeg/bmp, case-insensitive), `decode_image_file` reads the file from disk
+  and decodes it (straight RGBA, `image::load_from_memory`) → the SAME `OsClipContent::Image` a
+  screenshot or another app's copy answers — the decision tree runs unchanged (rule 2: the float,
+  the oversized "Paste Image" question). Every failure path answers `None` (a copied .txt keeps the
+  rules 3/4 fallback), never a panic. Non-Windows native: a copied file stays foreign text or
+  nothing (unchanged); web untouched (the stub never reaches the probe — the wasm check is green).
+  The pure helpers compile under `any(windows, test)` — the screenshots pattern — so the pick/decode
+  contract is tested on every platform; the file-list READ is the wrapper's Windows-only half.
+  REWORK SAME DAY (owner law: "unsafe is FORBIDDEN — write it into the rules, rework so it is not
+  needed, and the program must not crash"): the probe's FIRST version hand-declared the
+  user32/kernel32 FFI (the zero-new-crates design) — every Win32 call is an `unsafe` one, so the
+  law killed that design. The probe moved onto the pinned `clipboard-win` 5.5 SAFE one-call
+  wrapper (`get_clipboard(formats::FileList)` — open with 10 retries, read, close on drop; the
+  first consumer draft hit E0425 `bytes` out of scope AND a generic-inference error the LINUX
+  gate cannot see — the cfg(windows) half never compiles there; the `rustup target add
+  x86_64-pc-windows-msvc` cross-check lane now runs on every cfg(windows) round). The law landed
+  three ways: `#![forbid(unsafe_code)]` at the crate root (AGENTS.md "Repo facts"), a HARD
+  rules.sh grep gate (comment-only lines stripped), and the CONTRIBUTING.md pointer for outside
+  agents. The dependency went through the approval flow (declared in chat, swap on request):
+  Windows-target-gated (`[target.'cfg(windows)'.dependencies]`), zero runtime libs, one tiny
+  transitive dep (`error-code`); no-unsafe alternative does not exist for the CF_HDROP list
+  (arboard has no file API, the official `windows` crate is unsafe calls).
+- **Files:** `src/file_io/clipboard.rs` (+ the probe: the `file_list_image` cfg halves,
+  `first_image_file`/`decode_image_file`, the SAFE `file_probe` module — the hand-declared
+  `hdrop_probe` FFI and the `hdrop_paths` parser are REMOVED, the wrapper returns the paths),
+  `src/file_io/clipboard/tests.rs` (−4: the hand-parser table tests go with the parser; +1
+  pipeline test renamed/retargeted to pick→decode over a wrapper-shaped list),
+  `src/app/clipboard.rs` (the rule-2 doc line names the copied file), `src/main.rs`
+  (`#![forbid(unsafe_code)]`), `scripts/rules.sh` (HARD unsafe gate), `AGENTS.md` (the law),
+  `CONTRIBUTING.md` (the outside-agents pointer), `SPEC.md` (§1: the arboard row + the
+  clipboard-win row + the manifest block section; §3.13: the copied-FILE extension paragraph),
+  `Cargo.toml` + `Cargo.lock` (clipboard-win 5.5 + error-code, Windows-gated),
+  `DEBTS-verification.md` (V144 born), `TIMING.md`, `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 82 s hot — rules.sh HARD-green INCL. the
+  new unsafe gate; fmt clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test
+  --profile gates` 645 green (± mcp → 658; 1 ignored; −4 net — the hand-parser table tests left
+  with the parser). The WASM check GREEN (0.8 s hot). The WINDOWS cross-check GREEN
+  (`cargo check --target x86_64-pc-windows-msvc`, 0.2 s hot — the cfg(windows) probe compiles;
+  the lane caught both the E0425 scope error and the generic-inference error the Linux gate
+  cannot see). No GUI probe this round: the Windows clipboard's file-copy state cannot be
+  reproduced headlessly (the wrapper read rides the owner's Windows pass, V144).
+- **Owner-checks:** V144 born — the Windows pass (SPEC §3.9): copy a .png in Explorer → Ctrl+V
+  floats it on the canvas (an oversized file opens the Paste Image question: Scale/Full/Cancel);
+  copy a .txt (or any non-image file) → no paste with an empty in-app clipboard, the in-app piece
+  with one; a file renamed .png→.txt does not paste (the extension gates the read); the token loop
+  is untouched (V143's pass covers it).
+- **Commit title:** `Fix: the Explorer-copied image file pastes via the SAFE clipboard-win CF_HDROP probe; unsafe banned project-wide (forbid + rules.sh + the Windows cross-check lane)`
 
 ### 2026-12-23 — `Feat:` the OS-clipboard bridge — the copy token, the OS-image paste and the "Paste Image" question (the F18 OS-interop half, owner request in chat)
 
@@ -155,35 +219,3 @@
 - **Owner-checks:** V141 — the dialog's look and feel in the real app (the padding,
   the selected fill, the disabled gray, the ratio clicks' rhythm).
 - **Commit title:** `Feat: the Resize dialog's mode switch and canvas-ratio buttons — the unverified Image-size mode is disabled (F30)`
-
-### 2026-12-22 — `Fix:` the web build launches again — the startup prompt's wall-clock read moves INSIDE the Windows probe (owner report in chat)
-
-- **What:** the owner's Firefox console showed the web build dying at launch: a panic "time not
-  implemented on this platform" (`library/std/src/sys/time/unsupported.rs`) → the JS trap
-  "Uncaught RuntimeError: unreachable executed" → eframe unsubscribed its 5 events and the page
-  went dead before any UI. ROOT CAUSE: the §3.15 startup-prompt probe is Windows-only BY BODY
-  (the `#[cfg(not(windows))]` stub answers None), but the shared call site in `App::new_with`
-  passed `std::time::SystemTime::now()` as the probe's ARGUMENT — Rust evaluates arguments at
-  the call site BEFORE the callee's body runs, and on wasm32-unknown-unknown std::time is
-  unimplemented, so `SystemTime::now()` panicked there; the cfg'd stub half never protected the
-  argument. THE FIX: `find_recent_screenshot()` takes NO clock argument — the wall-clock read
-  lives INSIDE the Windows probe's body; the call site passes nothing; nothing on the web lane
-  touches std::time any more. The pure `newest_recent_entry` keeps its injected `now` (the
-  tests stay literal-time). +1 regression test (`the_non_windows_stub_answers_none_without_a_clock`,
-  the non-Windows lanes — it cannot compile against the old signature). SPEC §3.15's web
-  sentence amended; the full why lives in the `file_io/screenshots.rs` module doc.
-- **Files:** `src/file_io/screenshots.rs` (the signature, the clock move, the doc), `src/app.rs`
-  (the call site), `src/file_io/tests/screenshots.rs` (+1 test, the `now()` doc line), `SPEC.md`
-  (§3.15), TIMING.md (+2 rows), DEBTS-verification.md (V140), PROGRESS.md (this entry + the
-  snapshot + the stamp + the Log compaction — the 2026-12-22 Windows-lane and floating-paste
-  entries moved to PROGRESS-archive.md verbatim; the Log's ORPHAN "Delete key" heading — its
-  body was lost in an earlier compaction, the content lives in the snapshot row + git — dropped).
-- **Dependencies:** none added, none changed.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (fmt, clippy default/mcp/fill-bench
-  `-D warnings`, cargo test 614 default / 627 mcp, +1 test net, 1 ignored) — 61 s hot; the wasm
-  check GREEN (`cargo check --target wasm32-unknown-unknown`, the wasm32 lane cold: 42 s after
-  the component download — this change IS web-facing, the §Commands economy rule requires it);
-  the grep proof: the only production `SystemTime::now()` left sits inside `#[cfg(windows)]`,
-  and `fill_bench.rs`'s time calls compile only under `fill-bench` (never the web build).
-- **Owner-checks:** V140 born (the browser pass: the page loads, no console panic, the app draws).
-- **Commit title:** `Fix: the web launch crash — the startup prompt's clock read moves inside the Windows probe (a call-site SystemTime::now() argument panicked on wasm)`

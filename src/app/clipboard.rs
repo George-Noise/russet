@@ -15,10 +15,12 @@
 //!   1. the remembered token → the INTERNAL clipboard's piece (what the
 //!      copy/cut saved) floats;
 //!   2. an image (any platform-decodable one — a screenshot, another
-//!      app's copy) → THE IMAGE floats, through the same pending-paste
-//!      machinery; an image LARGER than the canvas first opens the
-//!      "Paste Image" question ([`App::pending_paste_image`], the dialog
-//!      in [`dialogs`](super::dialogs)): scale it down to fit, keep it
+//!      app's copy, Windows Explorer's COPIED IMAGE FILE — the bridge
+//!      resolves the file reference on disk, `file_io/clipboard.rs`) →
+//!      THE IMAGE floats, through the same pending-paste machinery; an
+//!      image LARGER than the canvas first opens the "Paste Image"
+//!      question ([`App::pending_paste_image`], the dialog in
+//!      [`dialogs`](super::dialogs)): scale it down to fit, keep it
 //!      full size (the overflow clips at the stamp), or cancel;
 //!   3. anything else (foreign text, unreadable formats, an empty
 //!      clipboard) → "unclear": the internal clipboard's piece;

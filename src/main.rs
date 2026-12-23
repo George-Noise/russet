@@ -1,4 +1,9 @@
 #![warn(clippy::all, rust_2018_idioms)]
+// The owner's law (2026-12-23): unsafe is FORBIDDEN project-wide — see
+// AGENTS.md "Repo facts". `forbid` (not `warn`/`deny`) so a later
+// `#[allow(unsafe_code)]` cannot silently reopen the door; system interop
+// goes through safe wrapper crates only.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // no console in release on Windows
 
 mod app;

@@ -175,6 +175,7 @@ Cross-cutting facts with no single module home. Per-module facts live in the mod
 - `CONTRIBUTING.md` is for OUTSIDERS — humans and foreign agents, both readable. It states how the repo is developed (LLM agents; the owner pushes to `master` directly and does not use PRs), the PR rules for non-owners (ONE logical change per PR so an LLM reviewer can review the diff), the verification gates, and a document map. It is linked from README.md.
 - `flake.nix` builds/ runs the app on Linux (Wayland/X11) via `nix build` / `nix run` / `nix develop` (an exception to SPEC §6's "Linux builds/CI"); it also drives the web lane (`nix run .#web-serve` / `.#web-build` / `.#web-build-release` — the web apps are always explicit; plain `nix run` keeps its old meaning: build and start the native release app). **When `Cargo.toml` gains deps with runtime libs, update `runtimeLibs` in the flake.**
 - Never `unwrap()`/`expect()` on user-data paths; report errors via `error_popup`. Panics are forbidden.
+- **`unsafe` is FORBIDDEN project-wide (owner decision 2026-12-23):** `#![forbid(unsafe_code)]` guards the crate root and `scripts/rules.sh` greps `src/` for the keyword as a HARD gate. Hand-declared FFI is not an alternative; system interop goes through SAFE wrapper crates (the approval flow — a wrapper's internal unsafe sits outside the crate's forbid scope). A dependency is the accepted price of a forbidden unsafe: when a platform service has no safe wrapper among the pinned deps, add one through the flow.
 
 ## eframe/egui 0.37 API quirks
 

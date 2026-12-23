@@ -1,5 +1,36 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-22 — `Fix:` the web build launches again — the startup prompt's wall-clock read moves INSIDE the Windows probe (owner report in chat)
+
+- **What:** the owner's Firefox console showed the web build dying at launch: a panic "time not
+  implemented on this platform" (`library/std/src/sys/time/unsupported.rs`) → the JS trap
+  "Uncaught RuntimeError: unreachable executed" → eframe unsubscribed its 5 events and the page
+  went dead before any UI. ROOT CAUSE: the §3.15 startup-prompt probe is Windows-only BY BODY
+  (the `#[cfg(not(windows))]` stub answers None), but the shared call site in `App::new_with`
+  passed `std::time::SystemTime::now()` as the probe's ARGUMENT — Rust evaluates arguments at
+  the call site BEFORE the callee's body runs, and on wasm32-unknown-unknown std::time is
+  unimplemented, so `SystemTime::now()` panicked there; the cfg'd stub half never protected the
+  argument. THE FIX: `find_recent_screenshot()` takes NO clock argument — the wall-clock read
+  lives INSIDE the Windows probe's body; the call site passes nothing; nothing on the web lane
+  touches std::time any more. The pure `newest_recent_entry` keeps its injected `now` (the
+  tests stay literal-time). +1 regression test (`the_non_windows_stub_answers_none_without_a_clock`,
+  the non-Windows lanes — it cannot compile against the old signature). SPEC §3.15's web
+  sentence amended; the full why lives in the `file_io/screenshots.rs` module doc.
+- **Files:** `src/file_io/screenshots.rs` (the signature, the clock move, the doc), `src/app.rs`
+  (the call site), `src/file_io/tests/screenshots.rs` (+1 test, the `now()` doc line), `SPEC.md`
+  (§3.15), TIMING.md (+2 rows), DEBTS-verification.md (V140), PROGRESS.md (this entry + the
+  snapshot + the stamp + the Log compaction — the 2026-12-22 Windows-lane and floating-paste
+  entries moved to PROGRESS-archive.md verbatim; the Log's ORPHAN "Delete key" heading — its
+  body was lost in an earlier compaction, the content lives in the snapshot row + git — dropped).
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (fmt, clippy default/mcp/fill-bench
+  `-D warnings`, cargo test 614 default / 627 mcp, +1 test net, 1 ignored) — 61 s hot; the wasm
+  check GREEN (`cargo check --target wasm32-unknown-unknown`, the wasm32 lane cold: 42 s after
+  the component download — this change IS web-facing, the §Commands economy rule requires it);
+  the grep proof: the only production `SystemTime::now()` left sits inside `#[cfg(windows)]`,
+  and `fill_bench.rs`'s time calls compile only under `fill-bench` (never the web build).
+- **Owner-checks:** V140 born (the browser pass: the page loads, no console panic, the app draws).
+- **Commit title:** `Fix: the web launch crash — the startup prompt's clock read moves inside the Windows probe (a call-site SystemTime::now() argument panicked on wasm)`
 ### 2026-12-22 — `Feat:` the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests in chat)
 
 - **What:** two owner asks. (1) The entry field is a MULTILINE editor: Enter under ANY of

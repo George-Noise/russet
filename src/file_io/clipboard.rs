@@ -23,6 +23,30 @@
 //! construction (a headless session, a denied connection) is PERSISTENT
 //! and quiet: the bridge answers "nothing" forever, and every paste falls
 //! back to the in-app clipboard — the never-panics rule.
+//!
+//! The copied-FILE case (owner report 2026-12-23: a .png copied in
+//! Windows Explorer would not paste): Explorer puts NO pixels and NO text
+//! on the clipboard — no `CF_DIB` for the image read, no `CF_UNICODETEXT`
+//! for the text read — only a FILE LIST (`CF_HDROP`) plus shell formats
+//! arboard does not understand, so both reads came back empty and the
+//! paste fell to the rules 3/4 (an internal-clipboard fallback, a silent
+//! no-op when that is empty too). After arboard's two reads fail, the
+//! bridge now probes the clipboard for that file list directly — through
+//! the pinned `clipboard-win` crate's SAFE one-call wrapper
+//! (`get_clipboard(formats::FileList)`: open with retries, read, close on
+//! drop; owner-approved 2026-12-23 — the probe's FIRST version hand-declared
+//! the user32/kernel32 FFI, and the owner's same-day law BANNED unsafe
+//! project-wide, so the hand-declared half is retired; see AGENTS.md),
+//! picks the first entry the pinned `image` codecs can decode
+//! (png/jpg/jpeg/bmp — the enabled feature flags) and reads it from disk:
+//! the copied file answers as the SAME [`OsClipContent::Image`] a
+//! screenshot or another app's copy does, so the decision tree (rule 2:
+//! the float, the oversized "Paste Image" question) runs unchanged. The
+//! pick and the decode are pure ([`first_image_file`],
+//! [`decode_image_file`] — the `any(windows, test)` reach of the
+//! screenshots pattern, tested on every platform); the file-list read is
+//! the wrapper's Windows-only half. Non-Windows native: a copied file
+//! stays foreign text or nothing (the rules 3/4).
 
 use tiny_skia::Pixmap;
 
@@ -122,6 +146,9 @@ impl OsClipboard {
             if let Ok(text) = clipboard.get_text() {
                 return OsClipContent::Text(text);
             }
+            if let Some(content) = file_list_image() {
+                return content;
+            }
             OsClipContent::Nothing
         }
         #[cfg(target_arch = "wasm32")]
@@ -153,6 +180,101 @@ pub(crate) fn pixmap_from_rgba_straight(
         *dst = tiny_skia::ColorU8::from_rgba(src[0], src[1], src[2], src[3]).premultiply();
     }
     Some(pixmap)
+}
+
+/// The FILE-REFERENCE probe's platform halves (the call site is
+/// [`OsClipboard::read`]'s native half, after arboard's image and text
+/// reads both failed). Windows: the safe `clipboard-win` read of the
+/// `CF_HDROP` file list. Everything else (native non-Windows): `None` — a
+/// copied file stays "unclear" (the rules 3/4); on wasm the probe does not
+/// exist (the stub read never references it).
+#[cfg(windows)]
+fn file_list_image() -> Option<OsClipContent> {
+    file_probe::clipboard_image_file()
+}
+
+#[cfg(all(not(windows), not(target_arch = "wasm32")))]
+fn file_list_image() -> Option<OsClipContent> {
+    None
+}
+
+/// The first path of a copied-file list whose extension the pinned `image`
+/// crate can decode — `png`/`jpg`/`jpeg`/`bmp`, the codecs the enabled
+/// feature flags compile in. The list arrives already parsed
+/// (`clipboard-win`'s `FileList` getter hands over the paths; the
+/// `DROPFILES`/HDROP wire format is the wrapper's job). The extension only
+/// GATES which file gets read (`image`'s magic-byte sniffing re-checks the
+/// bytes later); a renamed `.png`→`.txt` will not paste. PURE —
+/// table-tested. `None` when the list carries no image file (a copied
+/// `.txt`, a folder, a mixed selection without images).
+#[cfg(any(windows, test))]
+fn first_image_file(paths: &[String]) -> Option<String> {
+    paths.iter().find_map(|path| {
+        let ext = std::path::Path::new(path)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.to_ascii_lowercase());
+        if matches!(
+            ext.as_deref(),
+            Some("png") | Some("jpg") | Some("jpeg") | Some("bmp")
+        ) {
+            Some(path.clone())
+        } else {
+            None
+        }
+    })
+}
+
+/// Decodes image FILE bytes into the bridge's `Image` answer (straight
+/// RGBA-8 — the same contract [`pixmap_from_rgba_straight`]'s caller
+/// consumes). `None` when the bytes are not a decodable image (a lying
+/// extension, a format the enabled codecs do not cover — gif/webp/tiff):
+/// the paste falls to the rules 3/4. No panic — every failure is `None`.
+/// Compiled for Windows (the probe) and tests (the fixtures).
+#[cfg(any(windows, test))]
+fn decode_image_file(bytes: &[u8]) -> Option<OsClipContent> {
+    let decoded = image::load_from_memory(bytes).ok()?;
+    let rgba = decoded.to_rgba8();
+    Some(OsClipContent::Image {
+        width: rgba.width() as usize,
+        height: rgba.height() as usize,
+        rgba: rgba.into_raw(),
+    })
+}
+
+/// The Windows copied-FILE probe, through the pinned `clipboard-win`
+/// crate's SAFE one-call wrapper (owner order 2026-12-23: unsafe is
+/// banned project-wide — the probe's FIRST version hand-declared the
+/// `user32`/`kernel32` FFI and is retired; every Win32 call is an unsafe
+/// one, so a safe wrapper crate is the only way to reach the clipboard's
+/// file list). `get_clipboard(formats::FileList)` opens the clipboard with
+/// 10 retries (5 ms apart, Chrome's spacing), reads the `CF_HDROP` list
+/// and closes it on drop — the clipboard is NEVER held across the slow
+/// disk read/decode. Every failure is a quiet `None` (the rules 3/4
+/// fallback), never a panic.
+#[cfg(windows)]
+mod file_probe {
+    use super::{OsClipContent, decode_image_file, first_image_file};
+
+    /// One probe: the clipboard carries an image FILE (Explorer's copied
+    /// .png) → the file's decoded pixels; anything else → `None`.
+    pub(super) fn clipboard_image_file() -> Option<OsClipContent> {
+        // An unreachable clipboard (another process is mid-copy through
+        // every retry, a denied open) and an unreadable list answer a
+        // quiet `None` alike — the paste falls to the rules 3/4. The
+        // turbofish pins the getter's `R` (the crate carries the
+        // `Vec<String>` impl alone at our feature set, but the generic
+        // helper's return type never infers from the format argument).
+        let paths =
+            clipboard_win::get_clipboard::<Vec<String>, _>(clipboard_win::formats::FileList)
+                .ok()?;
+        let path = first_image_file(&paths)?;
+        // The clipboard is already CLOSED here (the wrapper's guard
+        // dropped at the call's end) — the disk read and decode below
+        // hold no system clipboard hostage.
+        let raw = std::fs::read(&path).ok()?;
+        decode_image_file(&raw)
+    }
 }
 
 #[cfg(test)]

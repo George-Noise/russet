@@ -35,7 +35,9 @@ work locally, and is the only person who commits and pushes. Therefore:
   unchanged: no silent dependency additions (a dependency lands only through
   the owner-approval flow in AGENTS.md "Dependencies — approval flow"), no new
   top-level directories, no build tooling, no `unwrap()`/`expect()` on
-  user-data paths.
+  user-data paths, and NO `unsafe` anywhere (owner law 2026-12-23:
+  `#![forbid(unsafe_code)]` + a rules.sh HARD gate; system interop rides
+  safe wrapper crates).
 
 ## PR rules (non-owner)
 
@@ -70,8 +72,9 @@ cargo test
 ```
 
 `scripts/rules.sh` needs no Rust toolchain and hard-fails the run on inline test modules
-(`mod tests {` inside a source file — tests live in sibling `tests.rs` files) and on any
-`unwrap()` in `src/`, tests included. `expect()` outside test files and src files over
+(`mod tests {` inside a source file — tests live in sibling `tests.rs` files), on any
+`unwrap()` in `src/`, tests included, and on any `unsafe` in `src/` code (comment-only
+lines are stripped; the owner's 2026-12-23 law). `expect()` outside test files and src files over
 500 lines are printed as report-only notes: each `expect()` must stay off user-data paths
 (boot-time lookups and internal invariants pass; file open/parse/decode of user data must
 report errors via `error_popup`, never panic).
