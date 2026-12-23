@@ -232,3 +232,30 @@ fn the_tool_log_window_starts_hidden_and_keeps_recording_underneath() {
 
     assert!(app.history_window_open, "the View toggle re-opens the log");
 }
+
+/// The transparency checker (SPEC §3.4, owner request 2026-12-23): the
+/// LIGHT cells sit slightly BELOW pure white — the former `#FFFFFF`
+/// glared against the dark-gray backdrop — while the DARK cells stay
+/// `#CCCCCC`, and the tile keeps its 2×2 diagonal layout.
+#[test]
+fn the_checker_light_cells_read_below_white_and_the_dark_cells_stay() {
+    let img = checker_image();
+
+    assert_eq!(img.size, [2, 2], "the tile stays 2×2 (four texels)");
+    let [tl, tr, bl, br] = [img.pixels[0], img.pixels[1], img.pixels[2], img.pixels[3]];
+
+    assert_eq!(tl, br, "the light cells sit on one diagonal");
+    assert_eq!(tr, bl, "the dark cells sit on the other diagonal");
+    assert_eq!(
+        tl,
+        Color32::from_rgb(0xEE, 0xEE, 0xEE),
+        "the light cells read #EEEEEE, not the former #FFFFFF"
+    );
+    assert_eq!(
+        tr,
+        Color32::from_rgb(0xCC, 0xCC, 0xCC),
+        "the dark cells stay #CCCCCC (untouched)"
+    );
+    assert!(tl.r() < 255, "the light cells left pure white behind");
+    assert!(tl.r() > tr.r(), "the checker still reads as two tones");
+}

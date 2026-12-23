@@ -1,5 +1,13 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-22 — `Feat:` the new-document stack starts with TWO layers — the white "Background" below, the transparent ACTIVE "Layer 1" above (owner request in chat)
+
+- **What:** `LayerStack::new` (the app-open and New shared constructor) builds TWO layers: index 0 "Background" filled WHITE (the §3.8 white New canvas, the 2026-11-13 white promise kept at the bottom) and index 1 "Layer 1" fully TRANSPARENT and ACTIVE — the first stroke lands on its own layer while the canvas still reads white. The Start roots take ids 1/2/3, `next_node_id` starts at 4, `next_layer_number` stays 2 (the next add is "Layer 2"). Open (`with_root`) and the startup prompt keep ONE layer — the loaded picture. SPEC §3.6 + §3.7 (New) + §3.12 (`--canvas-size`) amended in the same edit.
+- **Files:** `src/layers.rs` (the constructor), `src/app/document.rs` + `src/app.rs` (the comments), `SPEC.md`; tests to the new promise: `layers/tests.rs` (the new-stack test rewritten; the ids/active/duplicate/move/add-remove flows), `layers/tests/{anchor,resize}.rs` (the fit/crop reads follow the ACTIVE layer), `app/launch/tests.rs` (the NEW startup-structure test + the every-argument asserts), `app/selection/tests.rs`, `app/input/tests/{fill_clipping,key_events,f2_rename}.rs`, `app/preview/tests/{wet,line_edit}.rs`, `app/camera/tests/*` (the layer_nodes reads follow the active layer; the touch_baseline tuple's active-index field), `app/layers_window/tests/*` (the row indices shift by the Background row).
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (fmt, clippy default/mcp/fill-bench `-D warnings`, cargo test 606 default / 619 mcp, +1 test net, 1 ignored); the Xvfb GUI pass GREEN through the real mcp binary — an MCP startup probe (8 checks: two layers, the names, visible, active=1, the white composite, the stroke lands on Layer 1, the Background untouched) + an x11grab frame eyeballed (the Layers window: "Layer 1" selected with the checker thumb above the white-thumbed "Background", "Canvas size: 800 × 600").
+- **Owner-checks:** V138 born (the Windows click-through of the two-layer startup).
+- **Commit title:** `Feat: the new-document stack starts with two layers — the white Background below and the transparent, ACTIVE Layer 1 above (owner request in chat)`
+
 ### 2026-12-22 — `Build:` the Windows release lane — GitHub Actions packs the x64 exe into Russet-windows-x64.zip on a prerelease (owner request in chat)
 
 - **What:** the owner's ask — a GitHub Actions RELEASE build for Windows, the macOS lane's shape

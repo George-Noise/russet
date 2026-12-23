@@ -20,17 +20,18 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
-| 2026-12-23 | this round's detached gates-lane warm-up at session start (clippy + `cargo test --no-run`; fresh clone, no target/, the pinned 1.99.1 already installed) | **≈5 min** | observed from the warm-up log timestamps ≈ |
-| 2026-12-23 | this round's `cargo build --features mcp` for the GUI probe (the dev lane's FULL codegen, cold — the cargo check below warmed metadata only; started detached) | **1m 40s** | the cargo print |
+| 2026-12-23 | this round's `cargo build --features mcp` for the checker GUI probe (the dev lane's FULL codegen, cold — the cargo check below warmed metadata only) | **1m 35s** | the cargo print |
 | 2026-12-23 | this round's first `cargo check` after the edits (fresh clone — the dev lane had nothing compiled: the dependency graph + the crate codegen-free; the session's detached warm-up built only the gates lane) | **1m 24s** | the cargo print |
-| 2026-12-22 | this round's `cargo check --target wasm32-unknown-unknown` after the edits (the wasm32 lane COLD — the sandbox never built that triple; the wasm32 rust-std component downloaded first, unmeasured) — the web-launch fix requires the web-facing check | **42 s** | the cargo print |
+| 2026-12-23 | this round's detached gates-lane warm-up at session start (clippy + `cargo test --no-run`; fresh clone, no target/, the pinned 1.99.1 installed just before) | **≈7 min** | observed from the warm-up log timestamps ≈ |
+| 2026-12-23 | the resize-dialog round's `cargo build --features mcp` for the GUI probe (the dev lane's FULL codegen, cold — the cargo check below warmed metadata only; started detached) | **1m 40s** | the cargo print |
+| 2026-12-23 | the resize-dialog round's first `cargo check` after the edits (fresh clone — the dev lane had nothing compiled: the dependency graph + the crate codegen-free; the session's detached warm-up built only the gates lane) | **1m 24s** | the cargo print |
 
 ## Hot
-| 2026-12-23 | this round's full gate, green FIRST pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 618 default / 631 mcp, +4 tests net, 1 ignored) — the gates lane warmed by the session-start detached warm-up | verify.sh **68 s** | verify.sh print |
+| 2026-12-23 | this round's full gate, green FIRST pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 619 default / 632 mcp, +1 test net, 1 ignored) — the gates lane warmed by the session-start detached warm-up | verify.sh **73 s** | verify.sh print |
+| 2026-12-23 | the resize-dialog round's full gate, green FIRST pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 618 default / 631 mcp, +4 tests net, 1 ignored) — the gates lane warmed by the session-start detached warm-up | verify.sh **68 s** | verify.sh print |
 | 2026-12-22 | this round's full gate, green FIRST pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 614 default / 627 mcp, +1 test net, 1 ignored) — the gates lane warmed by the session-start detached warm-up | verify.sh **61 s** | verify.sh print |
 | 2026-12-22 | this text-tool round's full gate, green pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 613 default / 626 mcp, +7 tests net, 1 ignored) — the gates lane warmed by the FIRST verify pass aborting at `cargo fmt --check` (fmt nits + one clippy fix landed between the passes) | verify.sh **75 s** (the aborted first pass **62 s**) | verify.sh print |
 | 2026-12-22 | the two-layer-startup round's full gate after the edits (rules + fmt + clippy default/mcp/fill-bench + cargo test 606 default / 619 mcp, +1 test net, 1 ignored) — the gates lane warmed by the session's detached warm-up | verify.sh **68 s** | verify.sh print |
-| 2026-12-22 | the floating-paste round's full gate after the edits (rules + fmt + clippy default/mcp/fill-bench + cargo test 605 default / 618 mcp, +10 tests net, 1 ignored) — the gates lane warmed by the session's detached warm-up | verify.sh **55 s** (first pass; the final green pass 40 s) | verify.sh print |
 
 ## Reading the numbers
 

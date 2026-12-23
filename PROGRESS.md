@@ -46,8 +46,9 @@
 
 | Extra: the Windows app icon (owner 2026-12-09) | done — gates green, 42 s | the frozen SVG becomes the exe resource (`assets/icon.ico` 16-256 px → the NEW build.rs + winresource 0.1.34, WINDOWS target + RELEASE profile only) AND the window icon (`assets/icon.png` 256 px → `main.rs::window_icon` → egui `with_icon`, `cfg(all(windows, not(debug_assertions)))` — dev shows the default icon BY DESIGN); +2 asset tests in the new `src/tests.rs` (main.rs's crate-root tests home); winresource approved via the dependency flow (default-features OFF — no toml stack, 2 pure-Rust crates); the SVG generator lives OUTSIDE the repo; V104-V106 born, F24 born |
 | Feat: the Resize dialog's mode switch + the canvas-ratio buttons — /4 /3 /2 x1 x2 x3 x4 set both fields from the canvas size; the unverified Image-size (stretch) mode is DISABLED (owner requests 2026-12-23) | done — full gate green (618 default / 631 mcp, +4 tests net); the Xvfb pass green: the visual-driver scenarios ALL GREEN through the real mcp binary + an xdotool dialog probe (the /4 and x2 clicks landed 200×150 then 1600×1200 recomputed FROM THE CANVAS, the Stretch-image click changed nothing) | the "Mode" radio row is GONE: two PADDED buttons at the dialog's top (button_padding 14×8 vs the default 8×2) riding egui's `.selected` semantics — the chosen mode paints the selection fill; "Stretch image" renders `enabled(false)` (the owner never verified the Image-size mode works — F30 born the same edit), so the dialog always opens in Canvas mode. The ratio row "Canvas: /4 /3 /2 x1 x2 x3 x4" sets BOTH fields relative to the CURRENT canvas size in plain Rust integer math (division truncates, the owner's call), clamped 1..=4096; every click recomputes from the canvas, not from the fields. Helpers `dialogs.rs::ratio_target` + `RATIO_BUTTONS` + `resize_mode_buttons`; tests split into `dialogs/tests/resize_ui.rs` (rule 7). SPEC §3.8 amended; V141 born |
+| UX: the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC, the checker's contrast softened (owner request 2026-12-23) | done — full gate green (619 default / 632 mcp, +1 test net); the Xvfb pass green: the checker probe (an eraser drag across the MCP-selected Background, an x11grab frame) sampled ONLY #EEEEEE (211 px) and #CCCCCC (210 px) inside the erased span, ZERO pure white left, the unerased canvas stays #FFFFFF; ALL visual_driver scenarios green through the real mcp binary | the 2×2 tile's inline color list in `App::new` became the pure `checker_image()` helper (right above `impl App`): light #EEEEEE (slightly below pure white — no longer glaring against the #404040 backdrop), dark #CCCCCC untouched; the diagonal layout, the ~16 screen px tile and the Nearest/Repeat options untouched. SPEC §3.4's colors clause amended; +1 test pinning the shades, the diagonal and the below-white ordering. V142 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 618 green (± `--features mcp` → 631; 1 ignored) — 2026-12-23, the resize-dialog round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 619 green (± `--features mcp` → 632; 1 ignored) — 2026-12-23, the checker-contrast round.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -56,6 +57,31 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
+
+### 2026-12-23 — `UX:` the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC (owner request in chat)
+
+- **What:** the owner asked to soften the checker's contrast («белые клетки чуть темнее,
+  тёмные не трогать»). The 2×2 tile's inline color list in `App::new` became the pure
+  `checker_image()` helper (right above `impl App`): the LIGHT cells read `#EEEEEE`
+  (238 per channel — slightly BELOW pure white, no longer glaring against the `#404040`
+  backdrop), the DARK cells stay `#CCCCCC`; the diagonal layout, the ~16 screen px tile
+  and the Nearest/Repeat options untouched. SPEC §3.4's colors clause amended in the
+  same edit. +1 test (`the_checker_light_cells_read_below_white_and_the_dark_cells_stay`):
+  the tile stays 2×2 on its diagonals, the shades are exactly #EEEEEE/#CCCCCC, the
+  light cells sit below 255 and above the dark ones.
+- **Files:** `src/app.rs`, `src/app/tests.rs` (+1), `SPEC.md` (§3.4),
+  `DEBTS-verification.md` (V142 born), `TIMING.md`, `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 73 s hot — rules.sh HARD-green;
+  fmt clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test --profile
+  gates` 619 green (± mcp → 632; 1 ignored; +1 net). The wasm check not re-run (no
+  web-facing code — the §Commands economy rule). The GUI lane: the checker probe GREEN
+  (Xvfb, the mcp dev binary + `--tool eraser`, MCP `set_active_layer 0`, an xdotool drag
+  across the mid-band: the x11grab frame's erased span reads ONLY #EEEEEE (211 px) and
+  #CCCCCC (210 px), zero pure white, the unerased canvas stays #FFFFFF) + ALL
+  visual_driver scenarios green through the real binary (15 checks).
+- **Owner-checks:** V142 — the checker's look in the real app (erase on the Background;
+  the softer contrast reads at every zoom).
+- **Commit title:** `UX: the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC`
 
 ### 2026-12-23 — `Feat:` the Resize dialog's mode switch + the canvas-ratio buttons — the unverified Image-size (stretch) mode is disabled (F30) (owner requests in chat)
 
@@ -161,15 +187,8 @@
   3 checks; the probe script lives OUTSIDE the repo).
 - **Owner-checks:** V139 born (the Windows click-through of both behaviors).
 - **Commit title:** `Feat: the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests in chat)`
-
-### 2026-12-22 — `Feat:` the new-document stack starts with TWO layers — the white "Background" below, the transparent ACTIVE "Layer 1" above (owner request in chat)
-
-- **What:** `LayerStack::new` (the app-open and New shared constructor) builds TWO layers: index 0 "Background" filled WHITE (the §3.8 white New canvas, the 2026-11-13 white promise kept at the bottom) and index 1 "Layer 1" fully TRANSPARENT and ACTIVE — the first stroke lands on its own layer while the canvas still reads white. The Start roots take ids 1/2/3, `next_node_id` starts at 4, `next_layer_number` stays 2 (the next add is "Layer 2"). Open (`with_root`) and the startup prompt keep ONE layer — the loaded picture. SPEC §3.6 + §3.7 (New) + §3.12 (`--canvas-size`) amended in the same edit.
-- **Files:** `src/layers.rs` (the constructor), `src/app/document.rs` + `src/app.rs` (the comments), `SPEC.md`; tests to the new promise: `layers/tests.rs` (the new-stack test rewritten; the ids/active/duplicate/move/add-remove flows), `layers/tests/{anchor,resize}.rs` (the fit/crop reads follow the ACTIVE layer), `app/launch/tests.rs` (the NEW startup-structure test + the every-argument asserts), `app/selection/tests.rs`, `app/input/tests/{fill_clipping,key_events,f2_rename}.rs`, `app/preview/tests/{wet,line_edit}.rs`, `app/camera/tests/*` (the layer_nodes reads follow the active layer; the touch_baseline tuple's active-index field), `app/layers_window/tests/*` (the row indices shift by the Background row).
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (fmt, clippy default/mcp/fill-bench `-D warnings`, cargo test 606 default / 619 mcp, +1 test net, 1 ignored); the Xvfb GUI pass GREEN through the real mcp binary — an MCP startup probe (8 checks: two layers, the names, visible, active=1, the white composite, the stroke lands on Layer 1, the Background untouched) + an x11grab frame eyeballed (the Layers window: "Layer 1" selected with the checker thumb above the white-thumbed "Background", "Canvas size: 800 × 600").
-- **Owner-checks:** V138 born (the Windows click-through of the two-layer startup).
-- **Commit title:** `Feat: the new-document stack starts with two layers — the white Background below and the transparent, ACTIVE Layer 1 above (owner request in chat)`
-## older entries live in PROGRESS-archive.md (compacted SEVENTEEN times 2026-12-15..22;
-## the seventeenth moved the 2026-12-22 Windows-lane + floating-paste entries and
-## dropped the Log's orphan Delete-key heading — its body was lost in an earlier
-## compaction; the content lives in the snapshot row + the git commit).
+## older entries live in PROGRESS-archive.md (compacted EIGHTEEN times 2026-12-15..23;
+## the eighteenth moved the 2026-12-22 two-layer-startup entry; the seventeenth moved
+## the 2026-12-22 Windows-lane + floating-paste entries and dropped the Log's orphan
+## Delete-key heading — its body was lost in an earlier compaction; the content lives
+## in the snapshot row + the git commit).

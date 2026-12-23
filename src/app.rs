@@ -549,6 +549,19 @@ pub struct App {
     startup_prompt_focus_done: bool,
 }
 
+/// The transparency checkerboard under the canvas (SPEC §3.4): a 2×2 tile
+/// the GPU repeats at ~16 screen px, diagonal layout. The DARK cells stay
+/// `#CCCCCC`; the LIGHT cells read slightly BELOW pure white (`#EEEEEE` —
+/// owner request 2026-12-23: soften the checker's contrast against the
+/// `#404040` backdrop, the dark cells untouched; the former `#FFFFFF`
+/// glared). Pure so the shades stay unit-testable — `App::new` only
+/// uploads the image into the "checker" texture.
+fn checker_image() -> egui::ColorImage {
+    let light = Color32::from_rgb(0xEE, 0xEE, 0xEE);
+    let dark = Color32::from_rgb(0xCC, 0xCC, 0xCC);
+    egui::ColorImage::new([2, 2], vec![light, dark, dark, light])
+}
+
 impl App {
     /// The eframe entry constructor: the REAL launch arguments of this
     /// process (`app/launch.rs`; empty on wasm — the web build takes no
@@ -629,15 +642,7 @@ impl App {
             CANVAS_TEXTURE_CRISP, // initial zoom is 100%
         );
 
-        let checker = egui::ColorImage::new(
-            [2, 2],
-            vec![
-                Color32::WHITE,
-                Color32::from_rgb(0xCC, 0xCC, 0xCC),
-                Color32::from_rgb(0xCC, 0xCC, 0xCC),
-                Color32::WHITE,
-            ],
-        );
+        let checker = checker_image();
         let checker_options = egui::TextureOptions {
             magnification: egui::TextureFilter::Nearest,
             minification: egui::TextureFilter::Nearest,

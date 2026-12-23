@@ -1,3 +1,21 @@
+### 2026-12-23 — GUI probe round-trip: the mcp_smoke.Russet client spawns the binary BARE
+
+- what: the checker-contrast probe drove the app through `mcp_smoke.Russet` (for the MCP
+  `set_active_layer 0` call) and then xdotool-dragged the canvas expecting an ERASER pass —
+  but `Russet.__init__` runs `Popen([binary])` with NO launch arguments, so the app came up
+  with the default Pencil and drew a 1-px black line along the drag row instead of erasing;
+  the x11grab probe read a uniform (0,0,0) strip and went RED.
+- how it showed: the verdict line + the frame's strip; the unerased control pixel stayed
+  pure white, so the screen coordinates were right and the TOOL was wrong — the black line
+  is a Pencil stroke (`draw_segment` at size 1.0 is also the MCP `add_stroke` signature).
+- cost: one probe round (~1 min) + a small edit; the fix — a ~20-line inline JSON-RPC
+  handshake spawning `[BIN, "--tool", "eraser"]` — lives in the probe script (outside the
+  repo, per the delivery-ritual hygiene).
+- what could improve: `mcp_smoke.Russet` could take extra argv (a second constructor
+  argument), or SANDBOX.md could carry one line — "the smoke client cannot pass launch
+  args; hand-roll the handshake when a probe needs `--tool`". None urgent: the standard
+  `visual_driver.py` lane never needs launch args.
+
 ### 2026-12-22 — The standard visual_driver ran stale against master (the two-layer round never updated it)
 
 - What happened: the text-tool round's done-gate includes a green `visual_driver.py` run — the run FAILED at `layers_independent` before any of the round's own probes. Expected: a fresh layer at index 2 holding root + its own stroke; actual: the previous scenario's fork tree.
