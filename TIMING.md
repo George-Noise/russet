@@ -27,11 +27,11 @@
 | 2026-12-23 | the resize-dialog round's first `cargo check` after the edits (fresh clone — the dev lane had nothing compiled: the dependency graph + the crate codegen-free; the session's detached warm-up built only the gates lane) | **1m 24s** | the cargo print |
 
 ## Hot
+| 2026-12-23 | this round's full gate, green pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 641 default / 654 mcp, +22 tests net, 1 ignored) — the gates lane warmed by the session-start detached warm-up; the wasm32 `cargo check` ran cold at 41 s (sub-minute, no row) | verify.sh **70 s** | verify.sh print |
 | 2026-12-23 | this round's full gate, green FIRST pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 619 default / 632 mcp, +1 test net, 1 ignored) — the gates lane warmed by the session-start detached warm-up | verify.sh **73 s** | verify.sh print |
 | 2026-12-23 | the resize-dialog round's full gate, green FIRST pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 618 default / 631 mcp, +4 tests net, 1 ignored) — the gates lane warmed by the session-start detached warm-up | verify.sh **68 s** | verify.sh print |
 | 2026-12-22 | this round's full gate, green FIRST pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 614 default / 627 mcp, +1 test net, 1 ignored) — the gates lane warmed by the session-start detached warm-up | verify.sh **61 s** | verify.sh print |
 | 2026-12-22 | this text-tool round's full gate, green pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 613 default / 626 mcp, +7 tests net, 1 ignored) — the gates lane warmed by the FIRST verify pass aborting at `cargo fmt --check` (fmt nits + one clippy fix landed between the passes) | verify.sh **75 s** (the aborted first pass **62 s**) | verify.sh print |
-| 2026-12-22 | the two-layer-startup round's full gate after the edits (rules + fmt + clippy default/mcp/fill-bench + cargo test 606 default / 619 mcp, +1 test net, 1 ignored) — the gates lane warmed by the session's detached warm-up | verify.sh **68 s** | verify.sh print |
 
 ## Reading the numbers
 

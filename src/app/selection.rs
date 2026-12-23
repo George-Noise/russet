@@ -31,10 +31,13 @@
 //! The selection is DOCUMENT state, not history: it survives tool
 //! switches, is cleared on New/Open/resize/crop, and the overlay (the
 //! dashed boundary loops — white underlay + black dashes) draws under
-//! EVERY tool via [`App::draw_selection_overlay`]. The clipboard is
-//! in-app (not the OS image clipboard) and survives document switches;
-//! paste floats FIRST (owner request 2026-12-22: the pending paste — the
-//! clipboard's piece hovers above the canvas until the user places it, the
+//! EVERY tool via [`App::draw_selection_overlay`]. The clipboard holds
+//! the in-app extract (survives document switches) AND bridges to the OS
+//! clipboard (owner request 2026-12-23, the F18 OS-interop half — the
+//! token announce on copy/cut, the OS read on paste; the DECISION lives
+//! in [`super::clipboard`], the SEED in [`ops`]); paste floats FIRST
+//! (owner request 2026-12-22: the pending paste — the clipboard's piece
+//! hovers above the canvas until the user places it, the
 //! DEBTS-functional F18 half), stamping only at the commit.
 //!
 //! The owner's 2026-12-15 split round took the grown file apart along its

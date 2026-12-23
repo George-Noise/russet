@@ -305,6 +305,60 @@ impl App {
         }
     }
 
+    /// The "Paste Image" question (owner request 2026-12-23, the F18
+    /// OS-interop half): an OS-clipboard image LARGER than the canvas in
+    /// either axis parks in `App::pending_paste_image` and asks here —
+    /// **Scale to fit** resamples the piece down to the largest
+    /// canvas-fitting size (the aspect kept, the resize machinery's
+    /// Lanczos3), **Full size** floats it at native size (the commit
+    /// clips the overflow to the canvas — the drag doubles as the
+    /// crop-by-placement tool), **Cancel** / ✕ drops the piece (the
+    /// in-app clipboard untouched). The hotkey ladder stands down while
+    /// the question is open (`App::handle_hotkeys`), a document reset
+    /// cancels it ([`clipboard`](super::clipboard)). Built through the
+    /// shared helpers; the three-button row keeps the dialog
+    /// convention — the primary (Scale to fit) RIGHTMOST.
+    pub(super) fn paste_image_dialog(&mut self, ctx: &Context) {
+        let Some(image) = self.pending_paste_image.as_ref() else {
+            return;
+        };
+        let (image_w, image_h) = (image.width(), image.height());
+        let (canvas_w, canvas_h) = (self.canvas.width, self.canvas.height);
+        let mut open = true;
+        let (mut scaled, mut full, mut cancel) = (false, false, false);
+        let id = dialog_id("paste_image");
+        dialog_window("Paste Image", id, ctx)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label(format!(
+                    "The pasted image is {}×{} px, the canvas is {}×{} px.",
+                    image_w, image_h, canvas_w, canvas_h
+                ));
+                ui.label(
+                    "Scale it down to fit, keep it full size \
+                     (the overflow clips at the paste), or cancel.",
+                );
+                // Three answers, the primary rightmost: the row is laid
+                // out left-to-right, so the LAST button added lands at
+                // the right edge.
+                ui.horizontal(|ui| {
+                    cancel = ui.button("Cancel").clicked();
+                    full = ui.button("Full size").clicked();
+                    scaled = ui.button("Scale to fit").clicked();
+                });
+            });
+        if scaled {
+            self.paste_image_scaled();
+            forget_dialog_position(ctx, id);
+        } else if full {
+            self.paste_image_full_size();
+            forget_dialog_position(ctx, id);
+        } else if cancel || !open {
+            self.cancel_paste_image();
+            forget_dialog_position(ctx, id);
+        }
+    }
+
     /// The "About Russet" window (owner request 2026-11-09). The CONTENT —
     /// name, version, the one-line description ("written in Rust", owner
     /// request 2026-11-18), the GitHub repository hyperlink (same request),

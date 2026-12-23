@@ -1,12 +1,14 @@
-//! The selection's clipboard + document ops: the in-app clipboard
-//! (copy / cut / paste — Paint.NET-style cut keeps the selection, paste
-//! SEEDS the floating pending — owner request 2026-12-22, the commit is
+//! The selection's clipboard + document ops: the in-app clipboard's
+//! SAVE side (copy / cut — both ANNOUNCE the random token to the OS
+//! clipboard through [`App::announce_clipboard_token`], owner request
+//! 2026-12-23, the F18 OS-interop half), the paste SEEDING (one
+//! [`App::seed_paste`] path for every source — the internal piece, the
+//! OS image, the scaled OS image; the DECISION of what to paste lives in
+//! [`app::clipboard`](super::super::clipboard), the commit is
 //! `paste_drag`'s), the clipboard-less delete (the cut's erase, nothing
 //! saved — owner request 2026-12-21), the GLOBAL Select All (the
 //! full-canvas rect replace) and the crop (every layer, one node per
-//! layer through the Resize machinery). Pure code motion out of the
-//! parent (the 2026-12-15 split round): every line moved verbatim, no
-//! behavior change.
+//! layer through the Resize machinery).
 
 use eframe::egui::{Color32, ColorImage, Pos2};
 
@@ -28,6 +30,7 @@ impl App {
             return;
         };
         self.clipboard = Some(clip);
+        self.announce_clipboard_token();
         self.action_log.push("Copy");
     }
 
@@ -44,6 +47,7 @@ impl App {
             return;
         };
         self.clipboard = Some(clip);
+        self.announce_clipboard_token();
         let bounds = self.selection.bounds();
         // THE SIZE MODEL'S DRAW GATE (owner request 2026-12-16): the erase
         // below writes to the active layer's own buffer — a layer
@@ -90,25 +94,20 @@ impl App {
         self.action_log.push("Delete");
     }
 
-    /// Paste: the clipboard's piece starts FLOATING above the canvas as
-    /// the pending paste (owner request 2026-12-22, the DEBTS-functional
-    /// F18 half) — nothing is stamped here. The seed position is the old
-    /// stamp's: centered in the viewport (clamped inside the canvas), so
-    /// the piece appears where the immediate paste used to land and the
-    /// user drags it from there (the commit paths — a drag's release, any
-    /// canvas press, Enter — live in [`App::handle_paste_input`]). The
-    /// clipboard SURVIVES (repeated Ctrl+V works: a re-paste RESTARTS the
-    /// pending at the seed position, the Paint.NET re-paste rule), and a
-    /// canvas gesture in flight (a stroke, a move drag, a text entry)
-    /// refuses the paste — starting the piece under a live gesture would
-    /// freeze its per-frame dispatch (the Select All hotkey's rule).
-    pub(in crate::app) fn paste_clipboard(&mut self) {
-        let Some(clip) = self.clipboard.clone() else {
-            return;
-        };
-        if self.canvas_gesture_active() {
-            return;
-        }
+    /// ONE seeding path for every paste source (the internal clipboard's
+    /// piece, the OS image, the scaled OS image): the piece floats at the
+    /// old stamp position — centered in the viewport (clamped inside the
+    /// canvas) — so it appears where the immediate paste used to land and
+    /// the user drags it from there. Lives here because the `PasteDrag`
+    /// fields are private to the `selection` subtree. The commit paths
+    /// (a drag's release, any canvas press, Enter) live in
+    /// [`App::handle_paste_input`]; the clipboard SURVIVES (repeated
+    /// Ctrl+V works: a re-paste RESTARTS the pending at the seed
+    /// position, the Paint.NET re-paste rule), and a canvas gesture in
+    /// flight (a stroke, a move drag, a text entry) refuses the paste —
+    /// starting the piece under a live gesture would freeze its
+    /// per-frame dispatch (the Select All hotkey's rule).
+    pub(in crate::app) fn seed_paste(&mut self, clip: tiny_skia::Pixmap) {
         let content = self.ctx.content_rect();
         let center = self.canvas_pos(self.canvas_rect(content), content.center());
         let x = (center.x - clip.width() as f32 / 2.0).round() as i64;

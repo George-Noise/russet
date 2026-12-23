@@ -2838,6 +2838,7 @@ dependencies = [
 name = "russet"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "eframe",
  "env_logger",
  "image",

@@ -32,7 +32,14 @@ impl App {
         // and a stray tool key must not switch tools behind the question's
         // back even if the modal's button lost the focus (the
         // wants-keyboard gate alone would cover only the focused case).
-        if ctx.egui_wants_keyboard_input() || self.startup_prompt.is_some() {
+        // The "Paste Image" question (owner request 2026-12-23) stands the
+        // ladder down the same way: the oversized OS image's decision
+        // (scale / full size / cancel) must not race a re-fired Ctrl+V or
+        // a tool switch behind the dialog's back.
+        if ctx.egui_wants_keyboard_input()
+            || self.startup_prompt.is_some()
+            || self.pending_paste_image.is_some()
+        {
             return;
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Num0)) {

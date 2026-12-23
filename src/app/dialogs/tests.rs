@@ -20,6 +20,10 @@ use super::{dialog_id, dialog_window, forget_dialog_position};
 /// file grew past ~300 lines).
 mod resize_ui;
 
+/// The "Paste Image" question's render (owner request 2026-12-23) — its
+/// own topic file (the same rule).
+mod paste_image;
+
 /// The screen every test runs on (bigger than the 500×400 main-window
 /// minimum, so a mispositioned dialog cannot accidentally look centered).
 const SCREEN: Vec2 = Vec2::new(1280.0, 800.0);

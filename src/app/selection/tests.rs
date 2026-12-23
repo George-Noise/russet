@@ -856,3 +856,47 @@ fn paste_clipboard_waits_while_a_canvas_gesture_is_in_flight() {
         "after the gesture resolves the paste seeds"
     );
 }
+
+#[test]
+fn the_paste_image_answers_commit_their_fitted_and_clipped_sizes() {
+    // The "Paste Image" question's answers (owner request 2026-12-23,
+    // the OS-clipboard interop): Scale-to-fit resamples the oversized
+    // piece INSIDE the canvas; Full-size commits the native piece with
+    // the stamp clipping it to the ON-CANVAS strip (the commit selects
+    // the clipped strip — the move's off-canvas rule). The pending is
+    // driven directly: `receive_os_image`'s routing lives in
+    // `app/clipboard/tests.rs`.
+    let mut app = App::new_headless();
+
+    app.pending_paste_image = Some(pixmap_of(2000, 2000));
+    app.paste_image_scaled();
+    app.commit_paste();
+    let bounds = app.selection.bounds().expect("the paste selects its rect");
+    assert_eq!(
+        (bounds.w, bounds.h),
+        (600, 600),
+        "the Scale-to-fit answer resamples inside the 800×600 canvas"
+    );
+    assert_eq!(head_kind(&app), ActionKind::Paste, "ONE paste node");
+
+    app.pending_paste_image = Some(pixmap_of(2000, 1000));
+    app.paste_image_full_size();
+    app.commit_paste();
+    let bounds = app.selection.bounds().expect("the paste selects its rect");
+    assert_eq!(
+        (bounds.w, bounds.h),
+        (800, 600),
+        "the Full-size commit clips to the canvas"
+    );
+}
+
+/// A solid premultiplied pixmap of the given size (the OS image stand-in
+/// — the clipboard subsystem's tests own the same helper).
+fn pixmap_of(width: u32, height: u32) -> tiny_skia::Pixmap {
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).expect("a valid size");
+    for pixel in pixmap.pixels_mut() {
+        *pixel =
+            tiny_skia::PremultipliedColorU8::from_rgba(255, 0, 0, 255).expect("an opaque color");
+    }
+    pixmap
+}

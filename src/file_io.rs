@@ -2,8 +2,15 @@ use tiny_skia::Pixmap;
 
 use std::path::PathBuf;
 
+mod clipboard;
 mod codecs;
 mod screenshots;
+
+// The OS-clipboard bridge (owner request 2026-12-23, the DEBTS-functional
+// F18 OS-interop half) — one name, two cfg halves inside the child module
+// (the `screenshots` pattern): `App` holds `OsClipboard` with no cfg at
+// the call site.
+pub(crate) use clipboard::{OsClipContent, OsClipboard, pixmap_from_rgba_straight};
 
 pub(crate) use codecs::{
     DEFAULT_JPEG_QUALITY, DEFAULT_PNG_COMPRESSION, encode_bmp, encode_jpeg_with_quality,

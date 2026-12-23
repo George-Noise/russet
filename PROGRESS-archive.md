@@ -1,5 +1,50 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-22 — `Feat:` the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests in chat)
+
+- **What:** two owner asks. (1) The entry field is a MULTILINE editor: Enter under ANY of
+  Ctrl/Shift/Alt inserts a line break at the field's cursor instead of committing; a bare
+  Enter (or Place) commits as before. The key event's OWN modifier state decides
+  (`plan_enter` scans the public `i.events` — the TextEdit never consumes key events), the
+  widget's `return_key` is DISABLED (`.return_key(None)`: the singleline default would
+  surrender focus, the multiline default would break on the commit key too), the breaks
+  insert through the public `TextEditState` cursor (`insert_line_break` maps the
+  char-index cursor into bytes; key repeats stack breaks); the commit rasterizes the whole
+  buffer (`rasterize_text` already breaks rows at the explicit `\n`) and the preview
+  renders the same breaks. (2) The anchor is NOT click-only: while the press that started
+  it stays HELD, the anchor follows the pointer every frame (hover-independent, clamped
+  into the canvas rect — `clamp_anchor`; the Text window follows via the reposition flag),
+  the release keeps the drop point, a plain click still places at the click point. Hints
+  updated (the window's weak lines + the Tools panel's Text hints).
+- **Files:** `src/app/text_tool.rs` (both features + the helpers), `src/app/text_tool/tests.rs`
+  + NEW `src/app/text_tool/tests/{common,placement,enter}.rs` (the topic split per rule 7;
+  +7 tests, 10 in the module), `src/app/windows/settings_panel.rs` (the Text hint line),
+  `scripts/visual_driver.py` (`layers_independent` is two-layer-aware — see below),
+  `SPEC.md` (§3.2 grew the Text-entry paragraph), `docs/agents/egui-quirks.md` (the
+  TextEdit/Enter fact), `TIMING.md`, `DEBTS-verification.md` (V139), PROGRESS.md (this entry).
+- **Note:** the standard driver run FAILED at `layers_independent` BEFORE any fix — a
+  PRE-EXISTING staleness: the scenario still encoded the ONE-layer startup's index
+  arithmetic (its `set_active 0` = the drawing layer) while the two-layer round (master
+  HEAD) made index 0 the Background; the MCP surface itself works per the promise (a state
+  probe verified the layer list + the tree switching). The scenario is two-layer-aware
+  now; all three scenarios green.
+- **Dependencies:** none added, none changed.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (fmt, clippy default/mcp/fill-bench
+  `-D warnings`, cargo test 613 default / 626 mcp, +7 tests net, 1 ignored); the wasm check
+  not re-run (no web-facing code — the §Commands economy rule); the Xvfb GUI pass GREEN
+  through the real mcp binary TWICE — the standard `visual_driver.py` run (15 checks, all
+  three scenarios) + a REAL-input probe (xdotool, window focus per the SANDBOX trap 11:
+  Shift+Enter committed TWO rows on the canvas as distinct ink bands, a held press dragged
+  the anchor, the release committed at the moved position with the original spot empty —
+  3 checks; the probe script lives OUTSIDE the repo).
+- **Owner-checks:** V139 born (the Windows click-through of both behaviors).
+- **Commit title:** `Feat: the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests in chat)`
+## older entries live in PROGRESS-archive.md (compacted EIGHTEEN times 2026-12-15..23;
+## the eighteenth moved the 2026-12-22 two-layer-startup entry; the seventeenth moved
+## the 2026-12-22 Windows-lane + floating-paste entries and dropped the Log's orphan
+## Delete-key heading — its body was lost in an earlier compaction; the content lives
+## in the snapshot row + the git commit).
+
 ### 2026-12-22 — `Feat:` the new-document stack starts with TWO layers — the white "Background" below, the transparent ACTIVE "Layer 1" above (owner request in chat)
 
 - **What:** `LayerStack::new` (the app-open and New shared constructor) builds TWO layers: index 0 "Background" filled WHITE (the §3.8 white New canvas, the 2026-11-13 white promise kept at the bottom) and index 1 "Layer 1" fully TRANSPARENT and ACTIVE — the first stroke lands on its own layer while the canvas still reads white. The Start roots take ids 1/2/3, `next_node_id` starts at 4, `next_layer_number` stays 2 (the next add is "Layer 2"). Open (`with_root`) and the startup prompt keep ONE layer — the loaded picture. SPEC §3.6 + §3.7 (New) + §3.12 (`--canvas-size`) amended in the same edit.

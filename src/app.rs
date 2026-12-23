@@ -90,6 +90,7 @@ use crate::layers::LayerStack;
 use crate::tools::{PencilTrail, SmoothStroke, StrokeWet, Tool, ToolState};
 
 mod camera;
+mod clipboard;
 mod dialogs;
 mod document;
 mod input;
@@ -423,6 +424,27 @@ pub struct App {
     /// cut pixels of the ACTIVE layer, mask-shaped. Not the OS image
     /// clipboard; survives document switches.
     clipboard: Option<tiny_skia::Pixmap>,
+    /// The token the LAST copy/cut wrote into the system clipboard (owner
+    /// request 2026-12-23, the F18 OS-interop half): a random
+    /// 16-character string minted per copy (app/clipboard.rs); the paste
+    /// decision compares the OS clipboard's text against it — a match
+    /// means "our content" and the in-app clipboard's piece floats. The
+    /// system clipboard carries ONLY the string, never the pixels.
+    clipboard_token: Option<String>,
+    /// The OS-clipboard bridge (owner request 2026-12-23, the F18
+    /// OS-interop half; `file_io/clipboard.rs`): the one arboard handle
+    /// (native) or the quiet stub (web — the tests' `disabled()` bridge
+    /// too) that reads the system clipboard on paste. The token WRITE
+    /// rides egui's own `copy_text` (egui-winit's clipboard), not this.
+    os_clipboard: crate::file_io::OsClipboard,
+    /// The "Paste Image" question's pending piece (owner request
+    /// 2026-12-23): an OS-clipboard image LARGER than the canvas in
+    /// either axis parks here while the modal asks — scale down to fit,
+    /// keep full size (the overflow clips at the stamp), or cancel;
+    /// [`clipboard`](clipboard) owns the answers, [`dialogs`] the
+    /// window. A document reset clears it (the canvas it was sized
+    /// against is gone).
+    pending_paste_image: Option<tiny_skia::Pixmap>,
     /// Pending gesture of the Select tool (owner request 2026-11-20); the
     /// region drags, the move lift/restore and the ops live in [`selection`].
     select_gesture: SelectGesture,
@@ -597,7 +619,13 @@ impl App {
     /// (immediate EOF, nothing joins the thread).
     #[cfg(test)]
     fn new_headless() -> Self {
-        Self::build(egui::Context::default(), &LaunchConfig::default())
+        let mut app = Self::build(egui::Context::default(), &LaunchConfig::default());
+        // The headless suites never touch the machine's real clipboard —
+        // the bridge is force-disabled (file_io/clipboard.rs), so every
+        // paste decision falls back to the in-app clipboard exactly like
+        // a web build.
+        app.os_clipboard = crate::file_io::OsClipboard::disabled();
+        app
     }
 
     /// Same with explicit launch arguments: the launch-arguments tests
@@ -605,7 +633,9 @@ impl App {
     /// config.
     #[cfg(test)]
     fn new_headless_with(launch: &LaunchConfig) -> Self {
-        Self::build(egui::Context::default(), launch)
+        let mut app = Self::build(egui::Context::default(), launch);
+        app.os_clipboard = crate::file_io::OsClipboard::disabled();
+        app
     }
 
     /// Every field of a fresh `App`, shared by both entry points and the
@@ -734,6 +764,9 @@ impl App {
             selection: crate::selection::Selection::default(),
             stroke_clip: None,
             clipboard: None,
+            clipboard_token: None,
+            os_clipboard: crate::file_io::OsClipboard::new(),
+            pending_paste_image: None,
             select_gesture: SelectGesture::None,
             paste_drag: None,
             text_edit: None,
@@ -926,6 +959,7 @@ impl App {
         self.cancel_text_edit();
         self.cancel_select_gesture();
         self.cancel_paste();
+        self.cancel_paste_image();
         self.selection.clear();
         self.canvas.resize_canvas(width, height);
         self.refresh_composite();
@@ -1041,6 +1075,7 @@ impl App {
         // the selection clears — the same reset the crop applies.
         self.cancel_select_gesture();
         self.cancel_paste();
+        self.cancel_paste_image();
         self.selection.clear();
         // The canvas node first: the record reads the CURRENT size as its
         // `from`, and an Image-mode rescale needs the old size back. The
@@ -1493,6 +1528,7 @@ impl eframe::App for App {
         self.layer_delete_dialog(&ctx);
         self.save_dialog(&ctx);
         self.error_dialog(&ctx);
+        self.paste_image_dialog(&ctx);
         self.about_dialog(&ctx);
         self.mouse_side_dialog(&ctx);
         // The startup prompt renders LAST — the topmost window of its

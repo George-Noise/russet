@@ -45,6 +45,17 @@ serde_json = { version = "1", optional = true }
 # native (Windows):
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 env_logger = "0.11"
+# The OS-clipboard bridge (owner request 2026-12-23, the DEBTS-functional
+# F18 OS-interop half): russet reads the system clipboard's IMAGE on paste
+# (the token write rides egui's own OutputCommand::CopyText — egui-winit's
+# clipboard, already this exact crate). Version PINNED to the 3.7.0 that
+# eframe's `clipboard` feature already resolves and compiles into every
+# native build (see Cargo.lock), `default-features = false` + `image-data`
+# matching egui-winit's own request byte for byte — feature unification
+# adds NOTHING: the dependency graph and every compiled unit stay
+# identical (no new crates, no flake runtime libs; wasm declares nothing —
+# the web bridge is a stub, app/file_io.rs's cfg pattern).
+arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 
 # Linux/Wayland CSD frame (owner request 2026-11-16): eframe enables only
 # `winit/wayland`, so on Wayland winit falls back to sctk's FallbackFrame,

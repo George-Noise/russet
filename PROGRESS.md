@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: the OS-clipboard bridge — Copy/Cut write a random 16-char token to the system clipboard (the pixels stay in the app) and Paste consults the OS clipboard first: our token → the in-app piece floats; a decodable image → the image floats (an oversized one opens the "Paste Image" modal: Scale to fit / Full size / Cancel); unclear/empty → the in-app piece; nothing anywhere → silent no-op (owner request 2026-12-23, the DEBTS-functional F18 OS-interop half paid) | done — full gate green (641 default / 654 mcp, +22 tests net); the wasm check GREEN (the wasm32 lane cold, 41 s) | `file_io/clipboard.rs` (NEW — the arboard bridge, one cfg pair, image-first read) + `app/clipboard.rs` (NEW — the token mint, the decision table, the receive path); the arboard dep is the ALREADY-COMPILED eframe `clipboard` crate pinned at its resolved 3.7.0 — the graph gains ZERO crates; `paste_clipboard` moved from `selection/ops.rs` to the decision entry (all three surfaces unchanged call sites), `seed_paste` stays in ops (the PasteDrag fields' home); the §3.9 ladder stands down while the question is open; web keeps the pre-bridge behavior (the stub answers "unclear"). SPEC §3.9 + §3.13 (three bullets) amended; V143 born |
 | Fix: the WEB launch crash — the startup prompt's wall-clock read moves INSIDE the Windows probe (a call-site `SystemTime::now()` argument panicked on wasm32, where std::time is unimplemented; owner report 2026-12-22) | done — full gate green (614 default / 627 mcp, +1 test net); the wasm check GREEN (the wasm32 lane cold, 42 s); the grep proof: the only production `SystemTime::now()` left sits inside `#[cfg(windows)]` | `find_recent_screenshot()` takes NO clock argument — the Windows probe's body reads the clock itself; the non-Windows stub loses the `let _ = now` parameter; the `App::new_with` call site passes nothing. The crash (the owner's Firefox console: "time not implemented on this platform" → "Uncaught RuntimeError: unreachable executed", the app dead before any UI): Rust evaluates call-site ARGUMENTS before the callee's body runs — the cfg'd stub half never protected the argument. The pure `newest_recent_entry` keeps its injected `now`; +1 regression test. V140 born |
 | Feat: the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests 2026-12-22) | done — full gate green (613 default / 626 mcp, +7 tests net); the standard visual_driver run green AFTER the two-layer staleness fix; a real-input xdotool probe green (3 checks); the wasm check not re-run (no web-facing code — the §Commands economy rule) | the entry field is a MULTILINE editor now: the widget's `return_key` is DISABLED (`.return_key(None)`) and the frame's Enter presses classify by the key event's OWN modifier state (`plan_enter` over the public `i.events` — the TextEdit never consumes them): a bare Enter (or Place) commits as before, Enter under ANY of Ctrl/Shift/Alt inserts a break at the field's cursor through the public `TextEditState` (char-index→byte mapping, `insert_line_break`; repeats stack); the commit rasterizes the whole buffer and the preview renders the same breaks. The anchor is NOT click-only: a held press follows the pointer every frame (hover-independent, clamped into the canvas rect — `clamp_anchor`; the Text window follows), the release keeps the drop point, a plain click still places. Tests split by topic (rule 7): `text_tool/tests/{common,placement,enter}.rs`. The standard driver's `layers_independent` was STALE against the two-layer startup (one-layer index arithmetic since the HEAD round — caught + fixed this round). V139 born |
 | Feat: the new-document stack starts with TWO layers — the white "Background" below, the transparent ACTIVE "Layer 1" above; the first stroke lands on its own layer (owner request 2026-12-22) | done — full gate green (606 default / 619 mcp, +1 test net); the wasm check not re-run (no web-facing code — the §Commands economy rule); the Xvfb MCP startup probe (8 checks) + an x11grab frame green | `LayerStack::new` builds the two-layer document: index 0 "Background" filled WHITE (the §3.8 white New canvas kept at the bottom), index 1 "Layer 1" fully TRANSPARENT and ACTIVE — the first stroke lands on its own layer while the canvas still reads white; the Start roots take ids 1/2/3, `next_node_id` 4, `next_layer_number` stays 2; Open (`with_root`) and the startup prompt keep ONE layer — the loaded picture. SPEC §3.6 + §3.7 (New) + §3.12 (--canvas-size) amended in the same edit; 21 test files updated to the new promise (the layers flows, the app-level probes that read the active layer, the Layers-window row indices). V138 born |
@@ -57,6 +58,45 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
+
+### 2026-12-23 — `Feat:` the OS-clipboard bridge — the copy token, the OS-image paste and the "Paste Image" question (the F18 OS-interop half, owner request in chat)
+
+- **What:** the owner's protocol, in full: Copy/Cut save the extract in-app AND write a random
+  16-character alphanumeric TOKEN into the system clipboard (egui's `copy_text` — the pixels
+  never leave the app; the token is remembered in `App::clipboard_token`, minted from the egui
+  frame time + a process counter — no std::time on wasm). Paste (ALL THREE surfaces — the
+  hotkey, the Edit menu, the Select panel — one decision entry) reads the OS clipboard through
+  the arboard bridge (image first, then text) and decides: our token → the in-app piece floats;
+  a decodable image → the image floats through the SAME pending-paste machinery; anything else
+  (foreign text, unreadable formats, empty) → the in-app piece; unclear AND the in-app empty →
+  a silent no-op. An OS image LARGER than the canvas opens the "Paste Image" modal — Scale to
+  fit (Lanczos3 through the Resize machinery's `layers::rescale`, now re-exported `pub(crate)`)
+  / Full size (the commit clips to the canvas — drag = crop-by-placement) / Cancel; the §3.9
+  ladder stands down while it is open and a document reset clears it. Web: the bridge is a
+  stub — every web paste is the "unclear" fallback, the pre-bridge behavior byte-identical.
+  The arboard 3.7.0 dependency is the ALREADY-COMPILED eframe `clipboard` crate (its exact
+  resolved version, egui-winit's own feature request) — the dependency graph gains ZERO crates.
+- **Files:** `src/file_io/clipboard.rs` (NEW — the bridge + `pixmap_from_rgba_straight` + tests),
+  `src/app/clipboard.rs` (NEW — the token, the decision, the receive path + tests),
+  `src/app/dialogs.rs` (`paste_image_dialog` + `dialogs/tests/paste_image.rs` NEW),
+  `src/app/selection/ops.rs` (the announce calls; `paste_clipboard` out, `seed_paste` in),
+  `src/app/selection/tests.rs` (+1), `src/app.rs` (the three fields, the headless bridge off,
+  the ladder gate), `src/app/input/hotkeys.rs`, `src/app/document.rs`, `src/layers.rs` +
+  `src/layers/resize.rs` (the `rescale` re-export), `Cargo.toml` + `Cargo.lock`, `SPEC.md`
+  (§3.9 row + §3.13 three bullets), `DEBTS-functional.md` (F18's OS half PAID),
+  `DEBTS-verification.md` (V143 born), `TIMING.md`, `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 70 s hot — rules.sh HARD-green; fmt
+  clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test --profile gates`
+  641 green (mcp → 654; 1 ignored; +22 tests net). The wasm check GREEN (the wasm32 lane
+  cold, 41 s — the bridge's cfg halves are web-facing). No GUI probe: the OS-clipboard half
+  is untestable on bare Xvfb (no clipboard peer, no xdotool) — V143 carries the owner's
+  hand pass; the decision tree, the token, the fit math, the conversion and the App routing
+  ride the +22 unit tests.
+- **Owner-checks:** V143 born — the Windows pass (SPEC §3.9): Copy in Paint.NET-land, Ctrl+V
+  in russet (the image floats); Copy in russet, paste the token string elsewhere; a foreign
+  text copy falls back to the in-app piece; a screenshot larger than the canvas opens the
+  question (Scale/Full/Cancel paths).
+- **Commit title:** `Feat: the OS-clipboard bridge — the copy token, the OS-image paste and the Paste Image question (the F18 OS-interop half, owner request in chat)`
 
 ### 2026-12-23 — `UX:` the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC (owner request in chat)
 
@@ -147,48 +187,3 @@
   and `fill_bench.rs`'s time calls compile only under `fill-bench` (never the web build).
 - **Owner-checks:** V140 born (the browser pass: the page loads, no console panic, the app draws).
 - **Commit title:** `Fix: the web launch crash — the startup prompt's clock read moves inside the Windows probe (a call-site SystemTime::now() argument panicked on wasm)`
-
-### 2026-12-22 — `Feat:` the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests in chat)
-
-- **What:** two owner asks. (1) The entry field is a MULTILINE editor: Enter under ANY of
-  Ctrl/Shift/Alt inserts a line break at the field's cursor instead of committing; a bare
-  Enter (or Place) commits as before. The key event's OWN modifier state decides
-  (`plan_enter` scans the public `i.events` — the TextEdit never consumes key events), the
-  widget's `return_key` is DISABLED (`.return_key(None)`: the singleline default would
-  surrender focus, the multiline default would break on the commit key too), the breaks
-  insert through the public `TextEditState` cursor (`insert_line_break` maps the
-  char-index cursor into bytes; key repeats stack breaks); the commit rasterizes the whole
-  buffer (`rasterize_text` already breaks rows at the explicit `\n`) and the preview
-  renders the same breaks. (2) The anchor is NOT click-only: while the press that started
-  it stays HELD, the anchor follows the pointer every frame (hover-independent, clamped
-  into the canvas rect — `clamp_anchor`; the Text window follows via the reposition flag),
-  the release keeps the drop point, a plain click still places at the click point. Hints
-  updated (the window's weak lines + the Tools panel's Text hints).
-- **Files:** `src/app/text_tool.rs` (both features + the helpers), `src/app/text_tool/tests.rs`
-  + NEW `src/app/text_tool/tests/{common,placement,enter}.rs` (the topic split per rule 7;
-  +7 tests, 10 in the module), `src/app/windows/settings_panel.rs` (the Text hint line),
-  `scripts/visual_driver.py` (`layers_independent` is two-layer-aware — see below),
-  `SPEC.md` (§3.2 grew the Text-entry paragraph), `docs/agents/egui-quirks.md` (the
-  TextEdit/Enter fact), `TIMING.md`, `DEBTS-verification.md` (V139), PROGRESS.md (this entry).
-- **Note:** the standard driver run FAILED at `layers_independent` BEFORE any fix — a
-  PRE-EXISTING staleness: the scenario still encoded the ONE-layer startup's index
-  arithmetic (its `set_active 0` = the drawing layer) while the two-layer round (master
-  HEAD) made index 0 the Background; the MCP surface itself works per the promise (a state
-  probe verified the layer list + the tree switching). The scenario is two-layer-aware
-  now; all three scenarios green.
-- **Dependencies:** none added, none changed.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN (fmt, clippy default/mcp/fill-bench
-  `-D warnings`, cargo test 613 default / 626 mcp, +7 tests net, 1 ignored); the wasm check
-  not re-run (no web-facing code — the §Commands economy rule); the Xvfb GUI pass GREEN
-  through the real mcp binary TWICE — the standard `visual_driver.py` run (15 checks, all
-  three scenarios) + a REAL-input probe (xdotool, window focus per the SANDBOX trap 11:
-  Shift+Enter committed TWO rows on the canvas as distinct ink bands, a held press dragged
-  the anchor, the release committed at the moved position with the original spot empty —
-  3 checks; the probe script lives OUTSIDE the repo).
-- **Owner-checks:** V139 born (the Windows click-through of both behaviors).
-- **Commit title:** `Feat: the Text entry breaks lines on Ctrl/Shift/Alt+Enter and drags its anchor with a held press (owner requests in chat)`
-## older entries live in PROGRESS-archive.md (compacted EIGHTEEN times 2026-12-15..23;
-## the eighteenth moved the 2026-12-22 two-layer-startup entry; the seventeenth moved
-## the 2026-12-22 Windows-lane + floating-paste entries and dropped the Log's orphan
-## Delete-key heading — its body was lost in an earlier compaction; the content lives
-## in the snapshot row + the git commit).

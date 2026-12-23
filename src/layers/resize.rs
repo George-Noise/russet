@@ -66,8 +66,11 @@ pub(super) fn fit_copy_at(src: &Pixmap, width: u32, height: u32, ox: i64, oy: i6
 /// Rescales a pixmap to `width × height` with the chosen
 /// [`ResizeFilter`](crate::history_tree::ResizeFilter), premultiplied-correct
 /// (see the module note). Same-size requests return a clone unchanged, so a
-/// degenerate ×1.0 Image resize is bit-exact.
-pub(super) fn rescale(src: &Pixmap, filter: ResizeFilter, width: u32, height: u32) -> Pixmap {
+/// degenerate ×1.0 Image resize is bit-exact. `pub(crate)` + re-exported
+/// from [`super`] (owner request 2026-12-23): the paste image's
+/// Scale-to-fit answer in `app/clipboard.rs` resamples through the same
+/// function — no copy of the resize math.
+pub(crate) fn rescale(src: &Pixmap, filter: ResizeFilter, width: u32, height: u32) -> Pixmap {
     if (src.width() == width && src.height() == height) || width == 0 || height == 0 {
         return src.clone();
     }

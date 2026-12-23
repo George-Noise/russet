@@ -69,10 +69,15 @@ mod resize;
 mod snapshot;
 
 pub use composite::{composite, composite_with_wet};
+// `rescale` joins the exports (owner request 2026-12-23): the paste
+// image's Scale-to-fit answer resamples through the SAME function the
+// Resize dialog's Image mode rides (`app/clipboard.rs` is its second
+// consumer). `pub(crate)` — the crate is a binary, no external surface.
+pub(crate) use resize::rescale;
 pub use resize::{reanchored_origin, scaled_origin};
 pub use snapshot::{decode_snapshot, encode_snapshot};
 
-use resize::{fit_copy_at, rescale, scaled_layer_size};
+use resize::{fit_copy_at, scaled_layer_size};
 use snapshot::pixmap_of;
 
 use eframe::egui::Color32;
