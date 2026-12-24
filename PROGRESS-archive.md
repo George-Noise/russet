@@ -1,5 +1,63 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-23 — `UX:` the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC (owner request in chat)
+
+- **What:** the owner asked to soften the checker's contrast («белые клетки чуть темнее,
+  тёмные не трогать»). The 2×2 tile's inline color list in `App::new` became the pure
+  `checker_image()` helper (right above `impl App`): the LIGHT cells read `#EEEEEE`
+  (238 per channel — slightly BELOW pure white, no longer glaring against the `#404040`
+  backdrop), the DARK cells stay `#CCCCCC`; the diagonal layout, the ~16 screen px tile
+  and the Nearest/Repeat options untouched. SPEC §3.4's colors clause amended in the
+  same edit. +1 test (`the_checker_light_cells_read_below_white_and_the_dark_cells_stay`):
+  the tile stays 2×2 on its diagonals, the shades are exactly #EEEEEE/#CCCCCC, the
+  light cells sit below 255 and above the dark ones.
+- **Files:** `src/app.rs`, `src/app/tests.rs` (+1), `SPEC.md` (§3.4),
+  `DEBTS-verification.md` (V142 born), `TIMING.md`, `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 73 s hot — rules.sh HARD-green;
+  fmt clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test --profile
+  gates` 619 green (± mcp → 632; 1 ignored; +1 net). The wasm check not re-run (no
+  web-facing code — the §Commands economy rule). The GUI lane: the checker probe GREEN
+  (Xvfb, the mcp dev binary + `--tool eraser`, MCP `set_active_layer 0`, an xdotool drag
+  across the mid-band: the x11grab frame's erased span reads ONLY #EEEEEE (211 px) and
+  #CCCCCC (210 px), zero pure white, the unerased canvas stays #FFFFFF) + ALL
+  visual_driver scenarios green through the real binary (15 checks).
+- **Owner-checks:** V142 — the checker's look in the real app (erase on the Background;
+  the softer contrast reads at every zoom).
+- **Commit title:** `UX: the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC`
+
+### 2026-12-23 — `Feat:` the Resize dialog's mode switch + the canvas-ratio buttons — the unverified Image-size (stretch) mode is disabled (F30) (owner requests in chat)
+
+- **What:** the "Resize Canvas" dialog's top now carries TWO PADDED mode buttons (the
+  2026-11-17 "Mode" radio row is gone): "Canvas size" and "Stretch image", each riding
+  egui's `.selected` semantics — the chosen mode paints the selection fill, so it reads
+  at a glance. "Stretch image" (the Image-size resampling mode) renders
+  `enabled(false)`: the owner never verified the mode works («Image size я не проверял,
+  я даже не знаю работает ли он, задизейблить») — the debt F30 born the same edit (a
+  hand verification pass, then re-enable); the Image-mode body stays in the code,
+  unreachable from the UI. Under the Width/Height fields: the seven canvas-ratio
+  buttons /4 /3 /2 x1 x2 x3 x4 — each sets BOTH fields relative to the CURRENT canvas
+  size in plain Rust integer math (division truncates — the owner's rounding call),
+  clamped 1..=4096; every click recomputes from the canvas, not from the fields, and a
+  same-frame two-field write keeps the Image-mode aspect lock out of the way. The pure
+  helpers (`ratio_target`, `RATIO_BUTTONS`, `resize_mode_buttons`) carry the behavior;
+  the headless-egui tests pin the selected/disabled visuals and the click semantics
+  (the advancing-clock idiom — the fade-in quirk — was needed for the color asserts).
+- **Files:** `src/app/dialogs.rs`; NEW `src/app/dialogs/tests/resize_ui.rs` (+ the
+  `mod resize_ui;` line in `dialogs/tests.rs` — the rule-7 split, the parent hit ~300
+  lines); SPEC §3.8 amended; DEBTS-functional F30 born; DEBTS-verification V141 born;
+  TIMING.md; PROGRESS.md.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 68 s hot — rules.sh
+  HARD-green; fmt clean; clippy `-D warnings` (default + mcp + fill-bench);
+  `cargo test --profile gates` 618 green (± mcp → 631; 1 ignored; +4 net). The wasm
+  check not re-run (no web-facing code — the §Commands economy rule). The GUI lane:
+  the visual-driver scenarios ALL GREEN through the real mcp binary + an xdotool
+  dialog probe (open via Canvas menu: the padded mode buttons + the ratio row + the
+  anchor grid render; /4 → 200×150, then x2 → 1600×1200 recomputed FROM THE CANVAS;
+  the Stretch-image click changed nothing).
+- **Owner-checks:** V141 — the dialog's look and feel in the real app (the padding,
+  the selected fill, the disabled gray, the ratio clicks' rhythm).
+- **Commit title:** `Feat: the Resize dialog's mode switch and canvas-ratio buttons — the unverified Image-size mode is disabled (F30)`
+
 ### 2026-12-22 — `Fix:` the web build launches again — the startup prompt's wall-clock read moves INSIDE the Windows probe (owner report in chat)
 
 - **What:** the owner's Firefox console showed the web build dying at launch: a panic "time not

@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Debts: the bookkeeping round — V144..V106 (13 checks) verified in one chat batch (owner 2026-12-24) | done — docs-only gate (rules.sh HARD-green, delivery byte-compares green; no cargo per the docs-only shortcut) | The thirteen rows left DEBTS-verification.md's open table for the Resolved list in the same edit (one batch note groups them). The open table keeps V143 (the OS-clipboard bridge) and V137 (the Windows release lane) — NOT in the batch, re-asked — plus V80 (the permission-locked fill/wand bench) and the verified V32 anchor row; DEBTS-functional.md untouched — F30..F5 all open (the F17 WebP call is discussed in chat, no repo change). The 4-newest ask: V143, V137, V80, F30. |
 | Fix: the Explorer-copied image FILE pastes — the bridge reads the copied file (the CF_HDROP probe) through the SAFE clipboard-win wrapper; unsafe BANNED project-wide (owner report + owner law 2026-12-23) | done — full gate green (645 default / 658 mcp, −4 net); the wasm check GREEN (0.8 s hot); the WINDOWS cross-check GREEN (cfg(windows) compiles — the lane that catches what the Linux gate cannot see) | Windows Explorer's file copy puts NO pixels and NO text on the clipboard — no `CF_DIB` for `get_image`, no `CF_UNICODETEXT` for `get_text`, only the file list (`CF_HDROP`) + shell formats arboard does not read — so both reads failed → "unclear" → the rules 3/4 (the silent no-op). Now: after arboard's reads fail, the bridge reads the `CF_HDROP` list through the pinned `clipboard-win` 5.5 SAFE one-call wrapper (`get_clipboard(formats::FileList)` — open with retries, read, close on drop; the first hand-declared FFI design is RETIRED per the owner's same-day unsafe ban), picks the first png/jpg/jpeg/bmp entry (`first_image_file`, case-insensitive), reads it from disk and decodes (`decode_image_file` → straight RGBA) — the SAME `OsClipContent::Image` a screenshot answers, so the decision tree (rule 2: the float, the oversized "Paste Image" question) runs unchanged. Every failure answers `None` (a copied .txt still falls back to the rules 3/4), never a panic. The law: `#![forbid(unsafe_code)]` (main.rs), a HARD rules.sh grep, the AGENTS.md/CONTRIBUTING.md rules. Non-Windows/web untouched (the dep is Windows-target-gated). V144 born |
 | Feat: the OS-clipboard bridge — Copy/Cut write a random 16-char token to the system clipboard (the pixels stay in the app) and Paste consults the OS clipboard first: our token → the in-app piece floats; a decodable image → the image floats (an oversized one opens the "Paste Image" modal: Scale to fit / Full size / Cancel); unclear/empty → the in-app piece; nothing anywhere → silent no-op (owner request 2026-12-23, the DEBTS-functional F18 OS-interop half paid) | done — full gate green (641 default / 654 mcp, +22 tests net); the wasm check GREEN (the wasm32 lane cold, 41 s) | `file_io/clipboard.rs` (NEW — the arboard bridge, one cfg pair, image-first read) + `app/clipboard.rs` (NEW — the token mint, the decision table, the receive path); the arboard dep is the ALREADY-COMPILED eframe `clipboard` crate pinned at its resolved 3.7.0 — the graph gains ZERO crates; `paste_clipboard` moved from `selection/ops.rs` to the decision entry (all three surfaces unchanged call sites), `seed_paste` stays in ops (the PasteDrag fields' home); the §3.9 ladder stands down while the question is open; web keeps the pre-bridge behavior (the stub answers "unclear"). SPEC §3.9 + §3.13 (three bullets) amended; V143 born |
 | Fix: the WEB launch crash — the startup prompt's wall-clock read moves INSIDE the Windows probe (a call-site `SystemTime::now()` argument panicked on wasm32, where std::time is unimplemented; owner report 2026-12-22) | done — full gate green (614 default / 627 mcp, +1 test net); the wasm check GREEN (the wasm32 lane cold, 42 s); the grep proof: the only production `SystemTime::now()` left sits inside `#[cfg(windows)]` | `find_recent_screenshot()` takes NO clock argument — the Windows probe's body reads the clock itself; the non-Windows stub loses the `let _ = now` parameter; the `App::new_with` call site passes nothing. The crash (the owner's Firefox console: "time not implemented on this platform" → "Uncaught RuntimeError: unreachable executed", the app dead before any UI): Rust evaluates call-site ARGUMENTS before the callee's body runs — the cfg'd stub half never protected the argument. The pure `newest_recent_entry` keeps its injected `now`; +1 regression test. V140 born |
@@ -59,6 +60,35 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
+compacted 2026-12-24: the oldest two 2026-12-23 entries (the UX checker,
+the Resize dialog) moved to PROGRESS-archive.md verbatim — the newest 3 stay.
+
+### 2026-12-24 — `Debts:` the bookkeeping round — 13 owner-verified checks recorded; V143 and V137 stay open (docs-only)
+
+- **What:** the owner verified THIRTEEN open checks in one chat batch ("Проверил
+  V144 V142 V141 V140 V139 V138 V136 V135 V134 V133 V132 V130 V106") — the
+  Explorer file-copy pass (V144), the checker contrast (V142), the resize dialog's
+  new UI (V141), the web launch (V140), the text entry (V139), the two-layer
+  startup (V138), the floating paste (V136), the delete-selection pass (V135),
+  the startup prompt (V134), the wet preview (V133), the layer duplication (V132),
+  the transparency slider (V130) and the nix build over winresource+resvg (V106).
+  All thirteen rows left DEBTS-verification.md's open table in the same edit (one
+  batched Resolved bullet carries the owner's quote verbatim). V143 (the
+  OS-clipboard bridge) and V137 (the Windows release lane) were NOT in the batch —
+  they stay open and head the re-ask. F17's format options went to the owner in
+  chat only (the WebP decision pending; the durable facts already live in the F17
+  row's options note) — no repo change beyond this entry.
+- **Files:** `DEBTS-verification.md` (13 rows -> Resolved), `PROGRESS.md` (the
+  snapshot row + this entry).
+- **Verified:** docs-only round — the diff touches only `.md` files, so per the
+  AGENTS.md docs-only shortcut the gate is `scripts/rules.sh` ALONE (HARD rules
+  green; NO verify.sh / cargo / wasm / new tests) + the delivery byte-compares
+  (scripts/deliver.sh: patched base <-> worktree <-> unpacked zip, all MATCH).
+- **Owner-checks:** none born. Still open: V143 (the OS-clipboard bridge pass),
+  V137 (the Windows release lane's first run), V80 (the permission-locked bench —
+  the agent cannot run it without the owner's explicit chat instruction); V32
+  stays as the verified anchor row (dropping it is the owner's word).
+- **Commit title:** `Debts: record 13 owner-verified checks via chat; V143 and V137 stay open`
 
 ### 2026-12-23 — `Fix:` the Explorer-copied image file pastes — the bridge reads the CF_HDROP file list through the SAFE clipboard-win wrapper; unsafe BANNED project-wide (owner report + owner law in chat)
 
@@ -161,61 +191,3 @@
   text copy falls back to the in-app piece; a screenshot larger than the canvas opens the
   question (Scale/Full/Cancel paths).
 - **Commit title:** `Feat: the OS-clipboard bridge — the copy token, the OS-image paste and the Paste Image question (the F18 OS-interop half, owner request in chat)`
-
-### 2026-12-23 — `UX:` the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC (owner request in chat)
-
-- **What:** the owner asked to soften the checker's contrast («белые клетки чуть темнее,
-  тёмные не трогать»). The 2×2 tile's inline color list in `App::new` became the pure
-  `checker_image()` helper (right above `impl App`): the LIGHT cells read `#EEEEEE`
-  (238 per channel — slightly BELOW pure white, no longer glaring against the `#404040`
-  backdrop), the DARK cells stay `#CCCCCC`; the diagonal layout, the ~16 screen px tile
-  and the Nearest/Repeat options untouched. SPEC §3.4's colors clause amended in the
-  same edit. +1 test (`the_checker_light_cells_read_below_white_and_the_dark_cells_stay`):
-  the tile stays 2×2 on its diagonals, the shades are exactly #EEEEEE/#CCCCCC, the
-  light cells sit below 255 and above the dark ones.
-- **Files:** `src/app.rs`, `src/app/tests.rs` (+1), `SPEC.md` (§3.4),
-  `DEBTS-verification.md` (V142 born), `TIMING.md`, `PROGRESS.md`.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 73 s hot — rules.sh HARD-green;
-  fmt clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test --profile
-  gates` 619 green (± mcp → 632; 1 ignored; +1 net). The wasm check not re-run (no
-  web-facing code — the §Commands economy rule). The GUI lane: the checker probe GREEN
-  (Xvfb, the mcp dev binary + `--tool eraser`, MCP `set_active_layer 0`, an xdotool drag
-  across the mid-band: the x11grab frame's erased span reads ONLY #EEEEEE (211 px) and
-  #CCCCCC (210 px), zero pure white, the unerased canvas stays #FFFFFF) + ALL
-  visual_driver scenarios green through the real binary (15 checks).
-- **Owner-checks:** V142 — the checker's look in the real app (erase on the Background;
-  the softer contrast reads at every zoom).
-- **Commit title:** `UX: the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC`
-
-### 2026-12-23 — `Feat:` the Resize dialog's mode switch + the canvas-ratio buttons — the unverified Image-size (stretch) mode is disabled (F30) (owner requests in chat)
-
-- **What:** the "Resize Canvas" dialog's top now carries TWO PADDED mode buttons (the
-  2026-11-17 "Mode" radio row is gone): "Canvas size" and "Stretch image", each riding
-  egui's `.selected` semantics — the chosen mode paints the selection fill, so it reads
-  at a glance. "Stretch image" (the Image-size resampling mode) renders
-  `enabled(false)`: the owner never verified the mode works («Image size я не проверял,
-  я даже не знаю работает ли он, задизейблить») — the debt F30 born the same edit (a
-  hand verification pass, then re-enable); the Image-mode body stays in the code,
-  unreachable from the UI. Under the Width/Height fields: the seven canvas-ratio
-  buttons /4 /3 /2 x1 x2 x3 x4 — each sets BOTH fields relative to the CURRENT canvas
-  size in plain Rust integer math (division truncates — the owner's rounding call),
-  clamped 1..=4096; every click recomputes from the canvas, not from the fields, and a
-  same-frame two-field write keeps the Image-mode aspect lock out of the way. The pure
-  helpers (`ratio_target`, `RATIO_BUTTONS`, `resize_mode_buttons`) carry the behavior;
-  the headless-egui tests pin the selected/disabled visuals and the click semantics
-  (the advancing-clock idiom — the fade-in quirk — was needed for the color asserts).
-- **Files:** `src/app/dialogs.rs`; NEW `src/app/dialogs/tests/resize_ui.rs` (+ the
-  `mod resize_ui;` line in `dialogs/tests.rs` — the rule-7 split, the parent hit ~300
-  lines); SPEC §3.8 amended; DEBTS-functional F30 born; DEBTS-verification V141 born;
-  TIMING.md; PROGRESS.md.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 68 s hot — rules.sh
-  HARD-green; fmt clean; clippy `-D warnings` (default + mcp + fill-bench);
-  `cargo test --profile gates` 618 green (± mcp → 631; 1 ignored; +4 net). The wasm
-  check not re-run (no web-facing code — the §Commands economy rule). The GUI lane:
-  the visual-driver scenarios ALL GREEN through the real mcp binary + an xdotool
-  dialog probe (open via Canvas menu: the padded mode buttons + the ratio row + the
-  anchor grid render; /4 → 200×150, then x2 → 1600×1200 recomputed FROM THE CANVAS;
-  the Stretch-image click changed nothing).
-- **Owner-checks:** V141 — the dialog's look and feel in the real app (the padding,
-  the selected fill, the disabled gray, the ratio clicks' rhythm).
-- **Commit title:** `Feat: the Resize dialog's mode switch and canvas-ratio buttons — the unverified Image-size mode is disabled (F30)`
