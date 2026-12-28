@@ -1,5 +1,33 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-24 — `Debts:` the bookkeeping round — 13 owner-verified checks recorded; V143 and V137 stay open (docs-only)
+
+- **What:** the owner verified THIRTEEN open checks in one chat batch ("Проверил
+  V144 V142 V141 V140 V139 V138 V136 V135 V134 V133 V132 V130 V106") — the
+  Explorer file-copy pass (V144), the checker contrast (V142), the resize dialog's
+  new UI (V141), the web launch (V140), the text entry (V139), the two-layer
+  startup (V138), the floating paste (V136), the delete-selection pass (V135),
+  the startup prompt (V134), the wet preview (V133), the layer duplication (V132),
+  the transparency slider (V130) and the nix build over winresource+resvg (V106).
+  All thirteen rows left DEBTS-verification.md's open table in the same edit (one
+  batched Resolved bullet carries the owner's quote verbatim). V143 (the
+  OS-clipboard bridge) and V137 (the Windows release lane) were NOT in the batch —
+  they stay open and head the re-ask. F17's format options went to the owner in
+  chat only (the WebP decision pending; the durable facts already live in the F17
+  row's options note) — no repo change beyond this entry.
+- **Files:** `DEBTS-verification.md` (13 rows -> Resolved), `PROGRESS.md` (the
+  snapshot row + this entry).
+- **Verified:** docs-only round — the diff touches only `.md` files, so per the
+  AGENTS.md docs-only shortcut the gate is `scripts/rules.sh` ALONE (HARD rules
+  green; NO verify.sh / cargo / wasm / new tests) + the delivery byte-compares
+  (scripts/deliver.sh: patched base <-> worktree <-> unpacked zip, all MATCH).
+- **Owner-checks:** none born. Still open: V143 (the OS-clipboard bridge pass),
+  V137 (the Windows release lane's first run), V80 (the permission-locked bench —
+  the agent cannot run it without the owner's explicit chat instruction); V32
+  stays as the verified anchor row (dropping it is the owner's word).
+- **Commit title:** `Debts: record 13 owner-verified checks via chat; V143 and V137 stay open`
+
+
 ### 2026-12-23 — `Fix:` the Explorer-copied image file pastes — the bridge reads the CF_HDROP file list through the SAFE clipboard-win wrapper; unsafe BANNED project-wide (owner report + owner law in chat)
 
 - **What:** on Windows, a .png copied in EXPLORER (Ctrl+C on the FILE) pasted nothing. Explorer

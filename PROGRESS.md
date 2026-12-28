@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| The Save dialog's knob row NEVER hides (owner request 2026-12-28): BMP/WebP render a DISABLED, numberless "Compression / Quality" row in the slot the PNG/JPEG sliders fill — the Lossless row above and the one-line reason below untouched; PNG/JPEG sliders unchanged; SPEC §3.7 rewritten; the WebP-encoder levels question answered in chat (one fixed lossless config in image-webp 0.2.5, no levels; the measured WebP-vs-PNG-9 delta is image-dependent) | done — full gate green (677 passed / 1 ignored, +2 tests net); the wasm check NOT run (no web-facing code — the §Commands economy rule) | The GUI pass: ALL visual_driver.py scenarios green + the xdotool/x11grab dialog probe (PNG unchanged, BMP/WebP grayed row). Open after the round: V147, V146, V145, V143, V137 + F31–F46, F30, F29, F28, F26, F24, F23, F21, F20, F18, F15, F14, F8, F9, F3, F5. The 4-newest ask: V147, V146, V145, V143. |
 | Feat: layer MERGE DOWN + the archive in the Layers window (the owner's first iterative cut): the "Merge" button blends the ACTIVE layer into the one BELOW (both opacities baked, the union plane rect, ONE `merge` node in the survivor's tree), the merged-away layer moves WHOLE to the stack archive; the "Archive (N)" flip shows the archived rows (newest first, multi-select) with `Back | Restore | Delete`; the V146 owner-check born | done — full gate green (675 default / 675 mcp, +14 tests); the wasm check NOT run (no web-facing code — the §Commands economy rule) | The GUI pass: ALL visual_driver.py scenarios green + the scripted `scripts/gui_merge_archive_probe.py` (6 x11grab frames through the real mcp binary). Open after the round: V146, V145, V143, V137 + F31–F46, F30, F29, F28, F26, F24, F23, F21, F20, F18, F15, F14, F8, F9, F3, F5. The 4-newest ask: V146, V145, V143, F31. |
 | Feat: WebP joins Open and Save — the image `webp` feature (decode lossy+lossless, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded (the optimization baseline); F16 closed; the per-format F family F31–F46 born | done — full gate green (648 default / 661 mcp, +3 tests); the wasm check green | ONE pure-Rust crate entered the graph (image-webp 0.2.5 — no runtime libs, no flake change). The bench log `benchmarks/fill_bench_release_20261228081054.log` (HEAD dfd7c81) is the first reference baseline; the run policy lives in `fill_bench.rs`'s doc. Open after the round: V145, V143, V137 + F31–F46, F30, F29, F28, F26, F24, F23, F21, F20, F18, F15, F14, F8, F9, F3, F5. The 4-newest ask: V145, V143, V137, F31. |
 | Debts: the bookkeeping round — V144..V106 (13 checks) verified in one chat batch (owner 2026-12-24) | done — docs-only gate (rules.sh HARD-green, delivery byte-compares green; no cargo per the docs-only shortcut) | The thirteen rows left DEBTS-verification.md's open table for the Resolved list in the same edit (one batch note groups them). The open table keeps V143 (the OS-clipboard bridge) and V137 (the Windows release lane) — NOT in the batch, re-asked — plus V80 (the permission-locked fill/wand bench) and the verified V32 anchor row; DEBTS-functional.md untouched — F30..F5 all open (the F17 WebP call is discussed in chat, no repo change). The 4-newest ask: V143, V137, V80, F30. |
@@ -62,9 +63,48 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-compacted 2026-12-28 (the merge/archive round): the 2026-12-23
-Explorer-copied-image-file entry and everything older moved to
-PROGRESS-archive.md verbatim — the newest 3 stay.
+compacted 2026-12-28 (the grayed-knob round): the 2026-12-24
+bookkeeping entry and everything older moved to PROGRESS-archive.md
+verbatim — the newest 3 stay.
+
+### 2026-12-28 — the Save dialog's knob row NEVER hides: a DISABLED "Compression / Quality" row for BMP/WebP; the WebP-encoder fact-check for the owner's chat question
+
+- **What:** the owner's two chat orders. (1) THE UI CHANGE: the Save Image
+  dialog's per-format knob row no longer HIDES for the knobless formats —
+  BMP and WebP render the slot the PNG/JPEG sliders fill as a DISABLED,
+  NUMBERLESS "Compression / Quality" row (`save_dialog.rs::disabled_knob_row`,
+  the value display hidden — no number applies, a fake one would lie), the
+  locked-ON Lossless row above and the one-line reason below staying exactly
+  as they were; the PNG Compression and JPEG Quality sliders untouched.
+  SPEC §3.7 rewritten for the new law. (2) THE ANSWER (chat-only): the
+  pinned WebP save (image-webp 0.2.5 via the `image` 0.25.10 wrapper) has
+  NO compression LEVELS — ONE fixed VP8L configuration (subtract-green +
+  one global predictor + no color cache + no meta-huffman; the crate's only
+  lossless knob is the `use_predictor_transform` BOOL, unreachable through
+  the wrapper), and the measured delta vs the app's best PNG (Level 9 +
+  Adaptive) is image-dependent: WebP wins 1.6×–10× on solid/flat art and
+  ≈1.25× on noisy photos, loses ≈1.5× on anti-aliased-stroke drawings; the
+  scratch comparison lives in the project dir (`scripts/webp_vs_png/`,
+  outside the repo).
+- **Files:** `src/app/save_dialog.rs` (the const + helper + branches + docs),
+  `src/app/save_dialog/tests.rs` (SPLIT per "Tests" rule 7 — 292 lines plus
+  the new tests crossed ~300: the root keeps only the topic mods),
+  `src/app/save_dialog/tests/names.rs` (NEW), `src/app/save_dialog/tests/
+  rows.rs` (NEW — +3 tests: the BMP/WebP grayed rows, the helper's disabled
+  response), `SPEC.md` (§3.7), `DEBTS-verification.md` (V147 born),
+  `TIMING.md`, `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN — rules HARD-green;
+  fmt clean (one `cargo fmt` re-run: the first pass caught the long assert
+  lines); clippy `-D warnings` (default + mcp + fill-bench); `cargo test
+  --profile gates` 677 passed / 1 ignored (+2 net). The wasm32 check NOT
+  run (no web-facing code — the economy rule). The GUI pass: ALL
+  visual_driver.py scenarios green through the real mcp binary + an
+  xdotool/x11grab probe of the REAL dialog (frames in /tmp/probe): PNG
+  unchanged, BMP/WebP grayed row between the intact Lossless row and reason.
+- **Owner-checks:** V147 born — the grayed-knob pass (Windows `cargo run`):
+  BMP/WebP show the grayed numberless "Compression / Quality" row that
+  ignores clicks; PNG/JPEG exactly as before; the dialog still hugs content.
+- **Commit title:** `Feat: the Save dialog's knob row never hides — a disabled "Compression / Quality" row for the knobless formats (BMP/WebP)`
 
 ### 2026-12-28 — `Feat:` layer MERGE DOWN + the archive in the Layers window (the owner's first iterative cut); the V146 owner-check born
 
@@ -162,30 +202,3 @@ PROGRESS-archive.md verbatim — the newest 3 stay.
   the dropdown + the locked Lossless row, a WebP save/reopen (transparency
   intact), a LOSSY WebP opens, the Open filter, the copied .webp paste.
 - **Commit title:** `Feat: WebP joins Open and Save (the image webp feature — decode full, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded; F16 closed; the per-format F family born`
-
-### 2026-12-24 — `Debts:` the bookkeeping round — 13 owner-verified checks recorded; V143 and V137 stay open (docs-only)
-
-- **What:** the owner verified THIRTEEN open checks in one chat batch ("Проверил
-  V144 V142 V141 V140 V139 V138 V136 V135 V134 V133 V132 V130 V106") — the
-  Explorer file-copy pass (V144), the checker contrast (V142), the resize dialog's
-  new UI (V141), the web launch (V140), the text entry (V139), the two-layer
-  startup (V138), the floating paste (V136), the delete-selection pass (V135),
-  the startup prompt (V134), the wet preview (V133), the layer duplication (V132),
-  the transparency slider (V130) and the nix build over winresource+resvg (V106).
-  All thirteen rows left DEBTS-verification.md's open table in the same edit (one
-  batched Resolved bullet carries the owner's quote verbatim). V143 (the
-  OS-clipboard bridge) and V137 (the Windows release lane) were NOT in the batch —
-  they stay open and head the re-ask. F17's format options went to the owner in
-  chat only (the WebP decision pending; the durable facts already live in the F17
-  row's options note) — no repo change beyond this entry.
-- **Files:** `DEBTS-verification.md` (13 rows -> Resolved), `PROGRESS.md` (the
-  snapshot row + this entry).
-- **Verified:** docs-only round — the diff touches only `.md` files, so per the
-  AGENTS.md docs-only shortcut the gate is `scripts/rules.sh` ALONE (HARD rules
-  green; NO verify.sh / cargo / wasm / new tests) + the delivery byte-compares
-  (scripts/deliver.sh: patched base <-> worktree <-> unpacked zip, all MATCH).
-- **Owner-checks:** none born. Still open: V143 (the OS-clipboard bridge pass),
-  V137 (the Windows release lane's first run), V80 (the permission-locked bench —
-  the agent cannot run it without the owner's explicit chat instruction); V32
-  stays as the verified anchor row (dropping it is the owner's word).
-- **Commit title:** `Debts: record 13 owner-verified checks via chat; V143 and V137 stay open`

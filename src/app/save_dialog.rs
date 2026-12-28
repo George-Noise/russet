@@ -4,9 +4,12 @@
 //! needs collected IN THE DIALOG: the format dropdown (PNG / JPEG / BMP /
 //! WebP — a radio until 2026-11-20; BMP joined 2026-11-26 and WebP
 //! 2026-12-28, F17's decisions), the file name, the per-format encoding
-//! knob (the PNG compression slider, the JPEG quality — BMP and WebP have
-//! none: BMP stores its rows uncompressed and the WebP save is
-//! lossless-only, nothing to trade) with a live caption explaining what
+//! knob row — the PNG compression slider, the JPEG quality, and (owner
+//! request 2026-12-28) ALWAYS the same slot: for BMP and WebP the row is
+//! present but DISABLED, labeled "Compression / Quality" with no value —
+//! BMP stores its rows uncompressed and the WebP save is lossless-only,
+//! nothing to trade, so the strip grays instead of hiding — with a live
+//! caption explaining what
 //! the CURRENT number means (owner request 2026-11-20 —
 //! the numbers were not obvious even to the owner), the Lossless row
 //! (owner request 2026-11-20; same day it moved ABOVE the knob into the
@@ -46,6 +49,14 @@ const PNG_COMPRESSION_TAIL: &str = "The picture is identical at every level — 
 /// live [`jpeg_quality_hint`] names the current number, this line states
 /// which way the scale goes).
 const JPEG_QUALITY_TAIL: &str = "Lower = a smaller file, but the picture loses more detail.";
+
+/// The grayed knob row's label for the formats WITHOUT a knob (owner
+/// request 2026-12-28: the strip never hides — it grays). "Compression /
+/// Quality" because NEITHER word is THE knob here: BMP stores its rows
+/// uncompressed and the WebP save is fixed-lossless, so the row marks the
+/// slot the PNG/JPEG sliders fill — inert, and with the value hidden (no
+/// number applies; a fake one would lie).
+const DISABLED_KNOB_LABEL: &str = "Compression / Quality";
 
 /// The characters stripped from the typed file name: the two path
 /// separators (a separator would make `Path::join` write outside the
@@ -122,6 +133,24 @@ fn jpeg_quality_hint(quality: u8) -> String {
     format!("{quality} — {meaning}")
 }
 
+/// The knobless formats' knob row (owner request 2026-12-28): the slot the
+/// PNG/JPEG sliders fill is ALWAYS present in the encoding group — for
+/// BMP/WebP it renders DISABLED under [`DISABLED_KNOB_LABEL`], with the
+/// value hidden (nothing to trade — the F17 no-options note — so no
+/// number may pretend one exists). Returns the response so the tests can
+/// assert the grayed state.
+fn disabled_knob_row(ui: &mut egui::Ui) -> egui::Response {
+    let mut inert = 50.0;
+    ui.horizontal(|ui| {
+        ui.label(DISABLED_KNOB_LABEL);
+        ui.add_enabled(
+            false,
+            egui::Slider::new(&mut inert, 0.0..=100.0).show_value(false),
+        )
+    })
+    .inner
+}
+
 impl App {
     /// Prefills the dialog from the document and shows it. The name comes
     /// from `display_name` without its image extension; the format from the
@@ -151,8 +180,12 @@ impl App {
     /// ABOVE the knob — the PNG Compression slider or the JPEG Quality
     /// slider (the values are kept across opens) with its live meaning
     /// caption and fixed trade-off line (owner request 2026-11-20: the
-    /// numbers must explain themselves) — and a matching gap closes the
-    /// group before the buttons. Save (rightmost per §3.7) hands over to
+    /// numbers must explain themselves); for BMP/WebP the knob slot is
+    /// present but DISABLED, labeled "Compression / Quality" with no
+    /// value (owner request 2026-12-28 — the strip never hides, it
+    /// grays), the one-line reason staying under it — and a matching gap
+    /// closes the group before the buttons. Save (rightmost per §3.7)
+    /// hands over to
     /// [`super::document::commit_save_dialog`] — the dialog closes only
     /// on success (or, on web, once the download task is spawned); Cancel
     /// and the ✕ close without writing.
@@ -289,31 +322,38 @@ impl App {
                     SaveFormat::Bmp => {
                         // The locked-ON Lossless row, the same display
                         // convention as PNG — BMP is lossless (the format
-                        // stores its rows uncompressed). No knob follows:
-                        // F17's no-options note — a quality/effort slider
-                        // has nothing to trade — so the group ends with the
-                        // guarantee row plus the one-line reason.
+                        // stores its rows uncompressed). Under it the knob
+                        // slot NEVER hides (owner request 2026-12-28): the
+                        // grayed "Compression / Quality" row marks where
+                        // the PNG/JPEG sliders sit — BMP has nothing to
+                        // trade (F17's no-options note), so the row is
+                        // DISABLED and numberless — and the one-line
+                        // reason below says why.
                         let mut lossless = true;
                         ui.horizontal(|ui| {
                             ui.add_enabled(false, egui::Checkbox::new(&mut lossless, "Lossless"));
                             ui.weak("(always — BMP is lossless)");
                         });
+                        disabled_knob_row(ui);
                         ui.weak("The file stores every pixel uncompressed — nothing to tune.");
                     }
                     SaveFormat::Webp => {
                         // The locked-ON Lossless row, the same display
                         // convention as PNG and BMP — the save IS lossless
                         // (the pinned encoder writes the lossless VP8L
-                        // flavor only). No knob follows (the F17 options
-                        // note — a lossy save would need the C libwebp, a
-                        // lossless one has nothing to tune), so the group
-                        // ends with the guarantee row plus the one-line
-                        // reason.
+                        // flavor only). The knob slot NEVER hides (owner
+                        // request 2026-12-28): the grayed "Compression /
+                        // Quality" row marks the slider's slot — a lossy
+                        // save would need the C libwebp and the lossless
+                        // one has nothing to tune (the F17 options note),
+                        // so the row is DISABLED and numberless — and the
+                        // one-line reason below says why.
                         let mut lossless = true;
                         ui.horizontal(|ui| {
                             ui.add_enabled(false, egui::Checkbox::new(&mut lossless, "Lossless"));
                             ui.weak("(always — the WebP save is lossless)");
                         });
+                        disabled_knob_row(ui);
                         ui.weak("The encoder writes the lossless flavor — a lossy save would need the C libwebp.");
                     }
                 }
