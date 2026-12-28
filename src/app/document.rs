@@ -61,6 +61,13 @@ impl App {
         self.layers = LayerStack::new(width, height);
         self.layer_delete_confirm = None;
         self.layer_rename = None;
+        // The ARCHIVE view's session state resets with the document (owner
+        // request 2026-12-28): the fresh LayerStack has an empty archive —
+        // a stuck archive view or stale selection indices would show
+        // nothing/ghost rows.
+        self.layers_archive_mode = false;
+        self.layers_archive_selected.clear();
+        self.layer_arch_thumbs.clear();
         self.reset_tree_views();
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -123,6 +130,11 @@ impl App {
         self.layers = LayerStack::with_root(loaded.pixmap);
         self.layer_delete_confirm = None;
         self.layer_rename = None;
+        // The ARCHIVE view's session state resets with the document (the
+        // same rule the New path applies — owner request 2026-12-28).
+        self.layers_archive_mode = false;
+        self.layers_archive_selected.clear();
+        self.layer_arch_thumbs.clear();
         self.reset_tree_views();
         #[cfg(not(target_arch = "wasm32"))]
         {

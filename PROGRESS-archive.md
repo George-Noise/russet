@@ -1,5 +1,68 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-23 — `Fix:` the Explorer-copied image file pastes — the bridge reads the CF_HDROP file list through the SAFE clipboard-win wrapper; unsafe BANNED project-wide (owner report + owner law in chat)
+
+- **What:** on Windows, a .png copied in EXPLORER (Ctrl+C on the FILE) pasted nothing. Explorer
+  puts NO pixels and NO text on the clipboard for a copied file — no `CF_DIB` for arboard's
+  `get_image`, no `CF_UNICODETEXT` for its `get_text` — only the FILE LIST (`CF_HDROP`) plus the
+  shell formats (Shell IDList, FileGroupDescriptor, DropEffect, FileNameW) arboard does not read.
+  Both reads failed → `OsClipContent::Nothing` → the decision's rules 3/4 (the internal fallback —
+  a silent no-op with an empty in-app clipboard): the file was valid, the bridge never saw it.
+  NOW: after arboard's two reads fail, the bridge probes the clipboard for that file list directly
+  (the `hdrop_probe` FFI — hand-declared `user32`/`kernel32` calls: `IsClipboardFormatAvailable` /
+  `OpenClipboard` / `GetClipboardData` + `GlobalLock`/`GlobalSize`/`GlobalUnlock` — ZERO new crates,
+  the dependency approval flow untouched), copies the bytes out, closes the clipboard BEFORE the
+  slow work, then runs the pure pipeline: `hdrop_paths` parses the `DROPFILES` block (the
+  bounds-checked 20-byte header, the double-NUL-terminated wide list; a short/ANSI/lying block
+  answers empty), `first_image_file` picks the first entry whose extension the pinned `image`
+  codecs decode (png/jpg/jpeg/bmp, case-insensitive), `decode_image_file` reads the file from disk
+  and decodes it (straight RGBA, `image::load_from_memory`) → the SAME `OsClipContent::Image` a
+  screenshot or another app's copy answers — the decision tree runs unchanged (rule 2: the float,
+  the oversized "Paste Image" question). Every failure path answers `None` (a copied .txt keeps the
+  rules 3/4 fallback), never a panic. Non-Windows native: a copied file stays foreign text or
+  nothing (unchanged); web untouched (the stub never reaches the probe — the wasm check is green).
+  The pure helpers compile under `any(windows, test)` — the screenshots pattern — so the pick/decode
+  contract is tested on every platform; the file-list READ is the wrapper's Windows-only half.
+  REWORK SAME DAY (owner law: "unsafe is FORBIDDEN — write it into the rules, rework so it is not
+  needed, and the program must not crash"): the probe's FIRST version hand-declared the
+  user32/kernel32 FFI (the zero-new-crates design) — every Win32 call is an `unsafe` one, so the
+  law killed that design. The probe moved onto the pinned `clipboard-win` 5.5 SAFE one-call
+  wrapper (`get_clipboard(formats::FileList)` — open with 10 retries, read, close on drop; the
+  first consumer draft hit E0425 `bytes` out of scope AND a generic-inference error the LINUX
+  gate cannot see — the cfg(windows) half never compiles there; the `rustup target add
+  x86_64-pc-windows-msvc` cross-check lane now runs on every cfg(windows) round). The law landed
+  three ways: `#![forbid(unsafe_code)]` at the crate root (AGENTS.md "Repo facts"), a HARD
+  rules.sh grep gate (comment-only lines stripped), and the CONTRIBUTING.md pointer for outside
+  agents. The dependency went through the approval flow (declared in chat, swap on request):
+  Windows-target-gated (`[target.'cfg(windows)'.dependencies]`), zero runtime libs, one tiny
+  transitive dep (`error-code`); no-unsafe alternative does not exist for the CF_HDROP list
+  (arboard has no file API, the official `windows` crate is unsafe calls).
+- **Files:** `src/file_io/clipboard.rs` (+ the probe: the `file_list_image` cfg halves,
+  `first_image_file`/`decode_image_file`, the SAFE `file_probe` module — the hand-declared
+  `hdrop_probe` FFI and the `hdrop_paths` parser are REMOVED, the wrapper returns the paths),
+  `src/file_io/clipboard/tests.rs` (−4: the hand-parser table tests go with the parser; +1
+  pipeline test renamed/retargeted to pick→decode over a wrapper-shaped list),
+  `src/app/clipboard.rs` (the rule-2 doc line names the copied file), `src/main.rs`
+  (`#![forbid(unsafe_code)]`), `scripts/rules.sh` (HARD unsafe gate), `AGENTS.md` (the law),
+  `CONTRIBUTING.md` (the outside-agents pointer), `SPEC.md` (§1: the arboard row + the
+  clipboard-win row + the manifest block section; §3.13: the copied-FILE extension paragraph),
+  `Cargo.toml` + `Cargo.lock` (clipboard-win 5.5 + error-code, Windows-gated),
+  `DEBTS-verification.md` (V144 born), `TIMING.md`, `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 82 s hot — rules.sh HARD-green INCL. the
+  new unsafe gate; fmt clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test
+  --profile gates` 645 green (± mcp → 658; 1 ignored; −4 net — the hand-parser table tests left
+  with the parser). The WASM check GREEN (0.8 s hot). The WINDOWS cross-check GREEN
+  (`cargo check --target x86_64-pc-windows-msvc`, 0.2 s hot — the cfg(windows) probe compiles;
+  the lane caught both the E0425 scope error and the generic-inference error the Linux gate
+  cannot see). No GUI probe this round: the Windows clipboard's file-copy state cannot be
+  reproduced headlessly (the wrapper read rides the owner's Windows pass, V144).
+- **Owner-checks:** V144 born — the Windows pass (SPEC §3.9): copy a .png in Explorer → Ctrl+V
+  floats it on the canvas (an oversized file opens the Paste Image question: Scale/Full/Cancel);
+  copy a .txt (or any non-image file) → no paste with an empty in-app clipboard, the in-app piece
+  with one; a file renamed .png→.txt does not paste (the extension gates the read); the token loop
+  is untouched (V143's pass covers it).
+- **Commit title:** `Fix: the Explorer-copied image file pastes via the SAFE clipboard-win CF_HDROP probe; unsafe banned project-wide (forbid + rules.sh + the Windows cross-check lane)`
+
 ### 2026-12-23 — `Feat:` the OS-clipboard bridge — the copy token, the OS-image paste and the "Paste Image" question (the F18 OS-interop half, owner request in chat)
 
 - **What:** the owner's protocol, in full: Copy/Cut save the extract in-app AND write a random

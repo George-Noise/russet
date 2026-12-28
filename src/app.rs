@@ -78,6 +78,7 @@
 // The save dialog's folder state (`save_dir`) exists on BOTH platforms —
 // the folder row is hidden at runtime on web (`file_io::FOLDER_PICKING_
 // SUPPORTED`), so the shared dialog code compiles unchanged.
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, PointerButton, Pos2, Rect, Sense, Vec2};
@@ -324,6 +325,20 @@ pub struct App {
     /// an equal key IS equal pixels; a different key rebuilds the texture
     /// in place.
     layer_thumbs: Vec<Option<layers_window::LayerThumb>>,
+    /// The Layers window shows the ARCHIVE view instead of the layer list
+    /// (owner request 2026-12-28): the toggle button's state. Session UI
+    /// state — a New/Open resets it (the fresh document has an empty
+    /// archive; the view would show stale rows).
+    layers_archive_mode: bool,
+    /// The archive view's multi-selection (owner request 2026-12-28):
+    /// ARCHIVE indices, unordered. Cleared whenever the archive changes
+    /// (restore/delete shift the indices), on a view flip and on a
+    /// document rebuild.
+    layers_archive_selected: HashSet<usize>,
+    /// Cached ARCHIVE-row thumbnails (owner request 2026-12-28): one slot
+    /// per archive index, the same keying as [`Self::layer_thumbs`] — the
+    /// archived pixels never change, so the keys are stable.
+    layer_arch_thumbs: Vec<Option<layers_window::LayerThumb>>,
     /// THIS frame's rendered Layers-window row rects, display order (top
     /// layer first) ([`layers_window`]): the post-pass drag-reorder step
     /// reads them ([`layers_window::App::layers_drag_update`]); rebuilt
@@ -718,6 +733,9 @@ impl App {
             canvas_row_selected: false,
             layer_drag: None,
             layer_thumbs: Vec::new(),
+            layers_archive_mode: false,
+            layers_archive_selected: HashSet::new(),
+            layer_arch_thumbs: Vec::new(),
             layer_row_rects: Vec::new(),
             layer_list_viewport: None,
             layer_drag_scroll: 0.0,

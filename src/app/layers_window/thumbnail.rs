@@ -10,6 +10,7 @@ use super::{
     CUTTER_PAD_PT, LayerThumb, MINIATURE_ARC_SAMPLES, MINIATURE_CORNER_RADIUS, THUMB_HEIGHT,
     THUMB_WIDTH,
 };
+use crate::history_tree::NodeId;
 use eframe::egui;
 use eframe::egui::{Color32, Rect, TextureOptions, Vec2};
 use eframe::emath::GuiRounding as _;
@@ -324,21 +325,117 @@ pub(super) fn thumbnail_image(
     egui::ColorImage::from_rgba_premultiplied([fitted_w as usize, fitted_h as usize], &bytes)
 }
 
+/// Builds/updates ONE cached thumbnail texture for `pixmap` under `key`
+/// in `cache` and paints it letterboxed into `box_rect` (the fitted
+/// picture centered in the box). The texture rebuilds only when the
+/// (size, head node) key changes — see [`LayerThumb`]. Free function:
+/// the stack rows and the archive rows (owner request 2026-12-28) share
+/// it over their OWN caches (`App::layer_thumbs` /
+/// `App::layer_arch_thumbs`) and their own pixmaps.
+///
+/// The transparency checker sits UNDER THE FITTED PICTURE ONLY (owner
+/// request 2026-12-14): the checker area follows the letterboxed canvas
+/// miniature, never the whole 4rem × 3rem box — a box-wide checker read
+/// as canvas pixels on strongly non-square canvases (200×600 / 600×200:
+/// squares painted where the canvas miniature isn't). The letterbox
+/// margins show the plain row background instead — like the name column
+/// and the rest of the window; a fully transparent layer's miniature
+/// still shows the checker through it (the picture blends over it,
+/// premultiplied source-over).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_thumbnail(
+    ui: &mut egui::Ui,
+    pixmap: &tiny_skia::Pixmap,
+    key: (u32, u32, Option<NodeId>),
+    cache: &mut Option<LayerThumb>,
+    tex_name: &str,
+    box_rect: Rect,
+    row_fill: Color32,
+) {
+    let (width, height) = (pixmap.width(), pixmap.height());
+    let (fw, fh) = fit_size(width, height, THUMB_WIDTH, THUMB_HEIGHT);
+    let (fw, fh) = (fw.round().max(1.0), fh.round().max(1.0));
+
+    if !cache.as_ref().is_some_and(|t| t.key == key) {
+        let image = thumbnail_image(pixmap, fw as u32, fh as u32);
+        if let Some(t) = cache.as_mut() {
+            t.key = key;
+            t.tex.set(image, TextureOptions::LINEAR);
+        } else {
+            let tex = ui
+                .ctx()
+                .load_texture(tex_name.to_string(), image, TextureOptions::LINEAR);
+            *cache = Some(LayerThumb { key, tex });
+        }
+    }
+
+    // The fitted picture's rect: the canvas miniature inside the box —
+    // BOTH the checker (below) and the picture itself cover exactly
+    // this rect, 1:1 (the texture is built at exactly the fitted size).
+    // Snapped to physical pixels: the hard-edged meshes below (the
+    // cutters, the border ring) and the picture must share ONE rect —
+    // a fractional edge would leave half-covered pixel columns.
+    let fitted = Rect::from_center_size(box_rect.center(), Vec2::new(fw, fh))
+        .round_to_pixels(ui.pixels_per_point());
+
+    // The transparency checker under the CANVAS MINIATURE ONLY (owner
+    // request 2026-12-14 — the letterbox margins stay the plain row
+    // background; see this method's doc comment). The fully transparent
+    // layer's miniature stays readable — the checker shows through it
+    // (the picture blends over it, premultiplied source-over).
+    let (base, alt) = checker_colors(ui);
+    ui.painter().add(egui::Shape::Vec(checker_shapes(
+        fitted,
+        CHECKER_SQUARE_PT,
+        base,
+        alt,
+    )));
+
+    // The fitted picture over the checker.
+    if let Some(t) = cache.as_ref() {
+        egui::Image::new((t.tex.id(), Vec2::new(fw, fh))).paint_at(ui, fitted);
+    }
+
+    // The corner CUTTERS (owner bug report 2026-12-14, hard-edged
+    // since the follow-up round 2026-12-15): the content (checker +
+    // picture) is square, the border rounds its corners — the tips
+    // between the arc and the square corner stay content-colored and
+    // on light miniatures they read as stray pixels past the border.
+    // The cutters paint those tips in the row's own background color
+    // (the fill above), so the miniature reads as rounded in BOTH
+    // themes. Plain triangles — the former feathered `PathShape`
+    // left the border band partially covered and the content bled
+    // through (the egui quirk file).
+    ui.painter().add(egui::Shape::mesh(miniature_corner_cutters(
+        fitted,
+        MINIATURE_CORNER_RADIUS,
+        row_fill,
+    )));
+
+    // The thin rounded border OVER the miniature (owner request
+    // 2026-12-14, a hard-edged mesh since the follow-up round
+    // 2026-12-15): the canvas miniature reads as a bounded picture
+    // against the letterbox margins — 1 pt, the theme's quiet
+    // non-interactive stroke color, [`MINIATURE_CORNER_RADIUS`]
+    // rounded corners, drawn INSIDE the rect so it never spills into
+    // the margins. The former anti-aliased `rect_stroke` rendered a
+    // ~50 %-alpha arc (the 1-pt-stroke quirk) and the content bled
+    // through it at every corner — the mesh ring is full-alpha
+    // everywhere.
+    let border = ui.style().visuals.widgets.noninteractive.bg_stroke;
+    ui.painter().add(egui::Shape::mesh(miniature_border_ring(
+        fitted,
+        MINIATURE_CORNER_RADIUS,
+        border.width,
+        border.color,
+    )));
+}
+
 impl App {
     /// Builds/updates the cached thumbnail texture for the layer at
-    /// `index` and paints it letterboxed into `box_rect` (the fitted
-    /// picture centered in the box). The texture rebuilds only when the
-    /// layer's (size, head node) key changes — see [`LayerThumb`].
-    ///
-    /// The transparency checker sits UNDER THE FITTED PICTURE ONLY (owner
-    /// request 2026-12-14): the checker area follows the letterboxed canvas
-    /// miniature, never the whole 4rem × 3rem box — a box-wide checker read
-    /// as canvas pixels on strongly non-square canvases (200×600 / 600×200:
-    /// squares painted where the canvas miniature isn't). The letterbox
-    /// margins show the plain row background instead — like the name column
-    /// and the rest of the window; a fully transparent layer's miniature
-    /// still shows the checker through it (the picture blends over it,
-    /// premultiplied source-over).
+    /// `index` and paints it letterboxed into `box_rect` — the stack-row
+    /// wrapper over [`paint_thumbnail`] (the archive rows call the free
+    /// function over their own cache, owner request 2026-12-28).
     pub(super) fn layer_thumbnail(
         &mut self,
         ui: &mut egui::Ui,
@@ -351,88 +448,19 @@ impl App {
         };
         let (width, height) = (layer.pixmap().width(), layer.pixmap().height());
         let key = (width, height, self.layers.layer_head(index));
-        let (fw, fh) = fit_size(width, height, THUMB_WIDTH, THUMB_HEIGHT);
-        let (fw, fh) = (fw.round().max(1.0), fh.round().max(1.0));
-
-        if !self
-            .layer_thumbs
-            .get(index)
-            .is_some_and(|slot| slot.as_ref().is_some_and(|t| t.key == key))
-            && let Some(layer) = self.layers.layer(index)
-        {
-            let image = thumbnail_image(layer.pixmap(), fw as u32, fh as u32);
-            if let Some(t) = self.layer_thumbs[index].as_mut() {
-                t.key = key;
-                t.tex.set(image, TextureOptions::LINEAR);
-            } else {
-                let tex = ui.ctx().load_texture(
-                    format!("layers_thumbnail_{index}"),
-                    image,
-                    TextureOptions::LINEAR,
-                );
-                self.layer_thumbs[index] = Some(LayerThumb { key, tex });
-            }
+        let pixmap = layer.pixmap();
+        let thumbs = &mut self.layer_thumbs;
+        let slot = thumbs.get_mut(index);
+        if let Some(slot) = slot {
+            paint_thumbnail(
+                ui,
+                pixmap,
+                key,
+                slot,
+                &format!("layers_thumbnail_{index}"),
+                box_rect,
+                row_fill,
+            );
         }
-
-        // The fitted picture's rect: the canvas miniature inside the box —
-        // BOTH the checker (below) and the picture itself cover exactly
-        // this rect, 1:1 (the texture is built at exactly the fitted size).
-        // Snapped to physical pixels: the hard-edged meshes below (the
-        // cutters, the border ring) and the picture must share ONE rect —
-        // a fractional edge would leave half-covered pixel columns.
-        let fitted = Rect::from_center_size(box_rect.center(), Vec2::new(fw, fh))
-            .round_to_pixels(ui.pixels_per_point());
-
-        // The transparency checker under the CANVAS MINIATURE ONLY (owner
-        // request 2026-12-14 — the letterbox margins stay the plain row
-        // background; see this method's doc comment). The fully transparent
-        // layer's miniature stays readable — the checker shows through it
-        // (the picture blends over it, premultiplied source-over).
-        let (base, alt) = checker_colors(ui);
-        ui.painter().add(egui::Shape::Vec(checker_shapes(
-            fitted,
-            CHECKER_SQUARE_PT,
-            base,
-            alt,
-        )));
-
-        // The fitted picture over the checker.
-        if let Some(t) = self.layer_thumbs[index].as_ref() {
-            egui::Image::new((t.tex.id(), Vec2::new(fw, fh))).paint_at(ui, fitted);
-        }
-
-        // The corner CUTTERS (owner bug report 2026-12-14, hard-edged
-        // since the follow-up round 2026-12-15): the content (checker +
-        // picture) is square, the border rounds its corners — the tips
-        // between the arc and the square corner stay content-colored and
-        // on light miniatures they read as stray pixels past the border.
-        // The cutters paint those tips in the row's own background color
-        // (the fill above), so the miniature reads as rounded in BOTH
-        // themes. Plain triangles — the former feathered `PathShape`
-        // left the border band partially covered and the content bled
-        // through (the egui quirk file).
-        ui.painter().add(egui::Shape::mesh(miniature_corner_cutters(
-            fitted,
-            MINIATURE_CORNER_RADIUS,
-            row_fill,
-        )));
-
-        // The thin rounded border OVER the miniature (owner request
-        // 2026-12-14, a hard-edged mesh since the follow-up round
-        // 2026-12-15): the canvas miniature reads as a bounded picture
-        // against the letterbox margins — 1 pt, the theme's quiet
-        // non-interactive stroke color, [`MINIATURE_CORNER_RADIUS`]
-        // rounded corners, drawn INSIDE the rect so it never spills into
-        // the margins. The former anti-aliased `rect_stroke` rendered a
-        // ~50 %-alpha arc (the 1-pt-stroke quirk) and the content bled
-        // through it at every corner — the mesh ring is full-alpha
-        // everywhere.
-        let border = ui.style().visuals.widgets.noninteractive.bg_stroke;
-        ui.painter().add(egui::Shape::mesh(miniature_border_ring(
-            fitted,
-            MINIATURE_CORNER_RADIUS,
-            border.width,
-            border.color,
-        )));
     }
 }

@@ -13,15 +13,18 @@ use eframe::egui::{Color32, Vec2};
 impl App {
     /// The bottom toolbar (owner request 2026-12-11): `+` adds a layer,
     /// `Dup` duplicates the ACTIVE layer (owner request 2026-12-18),
-    /// `×` deletes the ACTIVE layer (the same confirm dialog as the former
-    /// per-row ×), ▲/▼ move the ACTIVE layer — the per-row ×/▲/▼ are gone.
-    /// The below-scroll block's full height reserve (the pinned canvas
-    /// row's strip above — `below_scroll_top` is where it starts — plus
-    /// the toolbar's own rect and the spacing) is recorded for the NEXT
-    /// frame's user-mode scroll cap ([`BELOW_SCROLL_RESERVE_FALLBACK`]):
-    /// the list viewport may never eat this room, or egui's `Resize`
-    /// grows the window every frame forever (the owner's re-expansion
-    /// bug).
+    /// `Merge` merges the ACTIVE layer into the one BELOW it (owner
+    /// request 2026-12-28), `×` deletes the ACTIVE layer (the same confirm
+    /// dialog as the former per-row ×), ▲/▼ move the ACTIVE layer — the
+    /// per-row ×/▲/▼ are gone. The second row carries the archive toggle
+    /// (owner request 2026-12-28: the archive lives in the SAME window;
+    /// the button flips it to the archived-layers view). The below-scroll
+    /// block's full height reserve (the pinned canvas row's strip above —
+    /// `below_scroll_top` is where it starts — plus the toolbar rows' own
+    /// rects and the spacing) is recorded for the NEXT frame's user-mode
+    /// scroll cap ([`BELOW_SCROLL_RESERVE_FALLBACK`]): the list viewport
+    /// may never eat this room, or egui's `Resize` grows the window every
+    /// frame forever (the owner's re-expansion bug).
     pub(super) fn layer_toolbar(
         &mut self,
         ui: &mut egui::Ui,
@@ -53,6 +56,19 @@ impl App {
             if dup.clicked() {
                 request.duplicate = Some(active);
             }
+            // "Merge" merges the ACTIVE layer into the layer BELOW it
+            // (owner request 2026-12-28): a short word for now, no icon
+            // yet — the tooltip names the action. The BOTTOM layer has
+            // nothing below to merge into — the button disables there.
+            let merge = ui
+                .add_enabled(active > 0, egui::Button::new("Merge"))
+                .on_hover_text("Merge with the layer below");
+            if merge.hovered() && active > 0 {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if merge.clicked() {
+                request.merge = Some(active);
+            }
             let del = ui
                 .add_enabled(count > 1, egui::Button::new("×").small())
                 .on_hover_text("Delete layer");
@@ -70,6 +86,27 @@ impl App {
             }
             if self.triangle_button(ui, false, active > 0) {
                 request.down = Some(active);
+            }
+        });
+        // The archive toggle's row (owner request 2026-12-28): ONE button
+        // flips the SAME window to the archived-layers view (the archive
+        // view's "Back" flips it back — see archive_view.rs). The count
+        // rides the label when the archive is not empty.
+        ui.horizontal(|ui| {
+            let archive_len = self.layers.archive_len();
+            let label = if archive_len > 0 {
+                format!("Archive ({archive_len})")
+            } else {
+                "Archive".to_string()
+            };
+            let archive = ui
+                .button(label)
+                .on_hover_text("View the archived (merged-away) layers");
+            if archive.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if archive.clicked() {
+                request.archive_toggle = true;
             }
         });
         self.layer_below_scroll_reserve = Some(ui.cursor().top() - below_scroll_top);
@@ -120,6 +157,33 @@ impl App {
             // copy lands above its original and takes the active slot
             // (see [`Self::duplicate_layer`]).
             self.duplicate_layer(index);
+        }
+        if let Some(index) = request.merge {
+            // The "Merge" toolbar button (owner request 2026-12-28): the
+            // active layer blends into the one below, the merged-away
+            // layer moves to the archive (see [`Self::merge_down`]).
+            self.merge_down(index);
+        }
+        if request.archive_toggle {
+            // The Archive button / the archive view's Back button (owner
+            // request 2026-12-28): the window flips between the layer
+            // list and the archive view. The selection clears on every
+            // flip (the rows the user saw in the other mode are not it).
+            self.layers_archive_mode = !self.layers_archive_mode;
+            self.layers_archive_selected.clear();
+        }
+        if let Some(index) = request.archive_select {
+            // An archive row's click (owner request 2026-12-28): toggle
+            // the row's membership in the multi-selection.
+            if !self.layers_archive_selected.insert(index) {
+                self.layers_archive_selected.remove(&index);
+            }
+        }
+        if request.archive_restore {
+            self.archive_restore_selected();
+        }
+        if request.archive_delete {
+            self.archive_delete_selected();
         }
         if let Some(index) = request.select {
             self.switch_active_layer(index);
@@ -234,6 +298,65 @@ impl App {
         self.refresh_composite();
         self.dirty = true;
         self.action_log.push("Layer duplicated");
+    }
+    /// "Merge" (owner request 2026-12-28): the ACTIVE layer blends into
+    /// the layer BELOW it — the survivor's tree records ONE `merge` node
+    /// (undo walks it back pixel-wise through the ordinary snapshot
+    /// restore), the merged-away layer moves WHOLE to the archive and the
+    /// survivor takes the active slot. The composite re-blends (the
+    /// pair's joint contribution is baked into one layer — the canvas
+    /// shows the same bytes). Refusals (nothing below, an absurd union
+    /// buffer) surface through the error popup — never a panic.
+    pub(super) fn merge_down(&mut self, index: usize) {
+        if index == 0 || index >= self.layers.count() {
+            // The button is disabled for the bottom layer; out-of-range
+            // callers (nothing routes them today) stay silent no-ops.
+            return;
+        }
+        match self.layers.merge_down(index) {
+            Ok(survivor) => {
+                self.switch_active_layer(survivor);
+                self.refresh_composite();
+                self.dirty = true;
+                self.action_log.push("Layers merged");
+            }
+            Err(error) => self.error_popup = Some(error),
+        }
+    }
+    /// The archive view's "Restore" (owner request 2026-12-28): every
+    /// SELECTED archived layer returns to the stack's TOP, whole (pixels,
+    /// plane position, name, visibility, opacity, its own history tree);
+    /// the LAST restored one takes the active slot. One Tool Log row per
+    /// action (not per layer, the drag's one-row convention).
+    pub(super) fn archive_restore_selected(&mut self) {
+        let indices: Vec<usize> = self.layers_archive_selected.iter().copied().collect();
+        let (count, last) = self.layers.restore_from_archive(&indices);
+        // The selection is stale after the archive changed — a fresh
+        // start either way (the restored rows are gone from the view).
+        self.layers_archive_selected.clear();
+        if count == 0 {
+            return;
+        }
+        if let Some(last) = last {
+            self.switch_active_layer(last);
+        }
+        self.refresh_composite();
+        self.dirty = true;
+        self.action_log.push("Layer restored");
+    }
+    /// The archive view's "Delete" (owner request 2026-12-28): every
+    /// SELECTED archived layer is deleted FOR GOOD — pixels and history
+    /// (no confirm dialog at this first cut; the archive is a holding
+    /// area, not the document). Nothing visible changes, so the composite
+    /// and the dirty flag stay untouched; the action still logs.
+    pub(super) fn archive_delete_selected(&mut self) {
+        let indices: Vec<usize> = self.layers_archive_selected.iter().copied().collect();
+        let count = self.layers.archive_delete(&indices);
+        self.layers_archive_selected.clear();
+        if count == 0 {
+            return;
+        }
+        self.action_log.push("Archived layer deleted");
     }
     fn toggle_layer_visibility(&mut self, index: usize) {
         let visible = self.layers.layer(index).map(|layer| layer.visible());

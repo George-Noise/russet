@@ -132,6 +132,79 @@ fn composite_impl(
     }
 }
 
+/// The MERGE-DOWN blend of the two layers a merge commit fuses (owner
+/// request 2026-12-28): the joint premultiplied contribution EXACTLY as
+/// the composite renders the pair over its slot — the lower layer's
+/// premultiplied pixels scaled by ITS opacity, then the upper layer's
+/// scaled by ITS opacity blended over (the same [`blend_pixmap_region`]
+/// math, the same order the full composite uses). A HIDDEN layer
+/// contributes nothing (like the composite's skip), opacity 0 likewise.
+/// The result covers the UNION of the two buffers' plane rects — pixels
+/// outside the canvas rect are kept (the composite clips them anyway),
+/// so nothing a layer held is lost by the merge. `None` when the union
+/// buffer cannot be allocated (an absurd plane span — the caller turns
+/// it into a user-facing error, never a panic).
+///
+/// The merged LAYER then carries this buffer at opacity 100 (both
+/// opacities are baked in): displaying it at 100 reproduces the pair's
+/// joint contribution bit-exactly — src-over is associative, so every
+/// layer ABOVE the pair blends over the same bytes it blended over
+/// before (see `layers/tests/composite.rs` for the pin). Returns the
+/// merged buffer AND the union rect's plane top-left — the merged layer's
+/// new [`Layer::pos`] and the merge node's `pos`.
+pub(crate) fn merged_pair(lower: &Layer, upper: &Layer) -> Option<(Pixmap, (i64, i64))> {
+    // The union of the two buffers' plane rects.
+    let (l_w, l_h) = (
+        i64::from(lower.pixmap().width()),
+        i64::from(lower.pixmap().height()),
+    );
+    let (u_w, u_h) = (
+        i64::from(upper.pixmap().width()),
+        i64::from(upper.pixmap().height()),
+    );
+    let corner = (lower.pos.0.min(upper.pos.0), lower.pos.1.min(upper.pos.1));
+    let x1 = (lower.pos.0 + l_w).max(upper.pos.0 + u_w);
+    let y1 = (lower.pos.1 + l_h).max(upper.pos.1 + u_h);
+    let width = u32::try_from(x1 - corner.0).ok()?;
+    let height = u32::try_from(y1 - corner.1).ok()?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let mut merged = Pixmap::new(width, height)?;
+    // The composite's order, bottom first: the lower layer's contribution,
+    // then the upper one over it. A hidden layer is skipped exactly like
+    // the composite skips it (its opacity is NOT baked — it contributed
+    // nothing to the visible pair).
+    if lower.visible() {
+        blend_pixmap_region(
+            lower.pixmap(),
+            lower.opacity(),
+            &mut merged,
+            0,
+            0,
+            width,
+            height,
+            // The composite's offset convention: the merged buffer's pixel
+            // (0, 0) IS the plane point `corner`, so dst (px, py) shows the
+            // layer pixel (px + dx, py + dy) with dx = corner − pos.
+            (corner.0 - lower.pos.0, corner.1 - lower.pos.1),
+        );
+    }
+    if upper.visible() {
+        blend_pixmap_region(
+            upper.pixmap(),
+            upper.opacity(),
+            &mut merged,
+            0,
+            0,
+            width,
+            height,
+            (corner.0 - upper.pos.0, corner.1 - upper.pos.1),
+        );
+    }
+    Some((merged, corner))
+}
+
 /// Zeros the region's bytes (fully transparent).
 fn clear_region(dst: &mut Pixmap, x: u32, y: u32, w: u32, h: u32) {
     let stride = dst.width() as usize * 4;

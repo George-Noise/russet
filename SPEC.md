@@ -629,6 +629,48 @@ and the canvas's own resize-only tree; `history_tree.rs` the DAG); the prototype
   duplicate's Start root. Undo / redo / node jumps on one layer never touch the
   other's tree (`layers.rs::LayerStack::duplicate_layer`; `LayerTree::new_at` supplies
   the root's placement).**
+- **Layer MERGE DOWN + the archive (owner request 2026-12-28, the first iterative
+  cut of a big feature — "do what I described now, we will check it live and grow
+  it step by step"):** the bottom toolbar's "Merge" button (a
+  short word, no icon yet — the "Merge with the layer below" tooltip names it;
+  disabled for the bottom layer) merges the ACTIVE layer into the layer BELOW it. The
+  surviving LOWER layer: its buffer becomes the PAIR'S JOINT premultiplied contribution
+  exactly as the composite renders the two (`layers/composite.rs::merged_pair` — the
+  lower layer's pixels scaled by ITS opacity, then the upper layer's scaled by ITS
+  opacity blended over with the composite's own region math; a HIDDEN layer contributes
+  nothing, exactly like the composite skips it) over the UNION of the two buffers' PLANE
+  rects (mixed sizes/placements are legal — nothing a layer held is lost; the merged
+  layer's own size/placement, never the canvas's); its OPACITY resets to 100 (both
+  opacities are baked into the pixels — displaying the merged layer at 100 reproduces
+  the pair's joint contribution bit-exactly, src-over is associative so every layer
+  above blends over the same bytes) and its VISIBILITY is `lower.visible ||
+  upper.visible` (the merged slot shows exactly what the pair showed). The survivor's
+  tree records ONE `merge` node (the `ActionKind::Merge` row prints the word "merge",
+  NO color chip — the eraser/resize convention) carrying the post-merge snapshot AND
+  placement — undo/redo walk it back pixel-wise through the ordinary snapshot restore.
+  The upper layer is NOT deleted: it moves WHOLE (pixels, its own history tree, its
+  name/display state) onto the LayerStack's ARCHIVE, and the survivor takes the active
+  slot. ONE "Layers merged" Tool Log row; the composite re-blends, the document goes
+  dirty. **The ARCHIVE lives in the SAME Layers window (owner requirement):** the
+  second toolbar row's "Archive (N)" button flips the window to the archived-layers
+  view (the archive view's "Back" flips it back — the same toggle) — the archived
+  rows, NEWEST first, reuse the layer rows' geometry (the shared thumbnail painter over
+  the archive's own cache, the same content column), a single left-click TOGGLES a
+  row's membership in the MULTI-selection (no eye, no slider, no rename, no drag — the
+  archive is a restorable storage, not a working list), and the archive toolbar
+  carries the TWO action buttons the owner named: "Restore" (every SELECTED layer
+  returns to the stack's TOP whole — pixels, plane position, name, visibility, opacity,
+  its own tree; chronological order, so the newest archived ends topmost and takes the
+  active slot; ONE "Layer restored" Tool Log row) and "Delete" (every SELECTED layer is
+  deleted FOR GOOD, pixels and history, no confirm dialog at this cut; ONE "Archived
+  layer deleted" row, the composite untouched). The selection clears on every flip,
+  restore and delete; New/Open reset the archive view (the fresh document's archive is
+  empty). The archive does not participate in the composite, undo/redo or the node-id
+  stream while its entries sit there; it is session state (there is no project format —
+  the entries die with the document). Restoring does not undo the merge: the survivor's
+  `merge` node stays in its tree and its pixels keep the merged bytes, so a restored
+  layer re-appears ON TOP of the merged result (the owner will grow the semantics in
+  the next iterative round).
 
 ### 3.7 Files: New / Open / Save / Save As
 

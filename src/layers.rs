@@ -69,6 +69,11 @@ mod resize;
 mod snapshot;
 
 pub use composite::{composite, composite_with_wet};
+// `merged_pair` joins the exports (owner request 2026-12-28): the
+// merge-down commit's blend — the two layers' joint premultiplied
+// contribution at their opacities/visibilities, over the union of their
+// plane rects. `pub(crate)` — the crate is a binary, no external surface.
+pub(crate) use composite::merged_pair;
 // `rescale` joins the exports (owner request 2026-12-23): the paste
 // image's Scale-to-fit answer resamples through the SAME function the
 // Resize dialog's Image mode rides (`app/clipboard.rs` is its second
@@ -200,6 +205,14 @@ pub struct LayerStack {
     /// ([`CanvasState`]). New/Open rebuild it with the document.
     canvas: CanvasState,
     layers: Vec<Layer>,
+    /// The ARCHIVE of merged-away layers (owner request 2026-12-28): a
+    /// merge-down does NOT delete the upper layer — the layer moves here
+    /// WHOLE (pixels, its own history tree, its display state), so the
+    /// user can restore it later from the Layers window's archive view.
+    /// Push order is chronological (newest at the end); the entries never
+    /// participate in the composite, undo/redo or the node-id stream while
+    /// archived — restoring re-enters the layer at the stack's TOP.
+    archive: Vec<Layer>,
     active: usize,
     /// Document-wide node-id counter; the Start roots take ids first.
     next_node_id: NodeId,
@@ -248,6 +261,7 @@ impl LayerStack {
                     tree: layer_tree,
                 },
             ],
+            archive: Vec::new(),
             // The transparent layer is the one the user draws on right
             // away — it starts selected (owner request 2026-12-22).
             active: 1,
@@ -272,6 +286,7 @@ impl LayerStack {
                 pos: (0, 0),
                 tree,
             }],
+            archive: Vec::new(),
             active: 0,
             next_node_id: 3,
             next_layer_number: 2,
@@ -516,6 +531,152 @@ impl LayerStack {
         );
         self.active = index + 1;
         Some(index + 1)
+    }
+
+    /// MERGE DOWN (owner request 2026-12-28): the layer at `index` (the
+    /// ACTIVE one — the caller's button acts on it) blends into the layer
+    /// BELOW it, the upper layer leaves for the archive.
+    ///
+    /// The surviving LOWER layer:
+    /// - its buffer becomes the PAIR'S JOINT premultiplied contribution
+    ///   exactly as the composite renders it ([`merged_pair`]: the lower
+    ///   layer's pixels scaled by its opacity, the upper layer's scaled by
+    ///   its opacity blended over, hidden layers contributing nothing),
+    ///   covering the UNION of the two buffers' plane rects — the merged
+    ///   layer's own size/placement, never the canvas's;
+    /// - its OPACITY resets to 100 (both opacities are baked into the
+    ///   pixels) and its VISIBILITY is `lower.visible || upper.visible` —
+    ///   the merged slot shows exactly what the pair showed;
+    /// - its tree records ONE `merge` node carrying the post-merge
+    ///   snapshot AND placement — undo steps back to the pre-merge state
+    ///   through the ordinary snapshot restore.
+    ///
+    /// The upper layer is NOT deleted: it moves WHOLE (pixels, its own
+    /// tree, its name/display state) onto the archive ([`LayerStack`]
+    /// `archive`) — the Layers window's archive view restores or deletes
+    /// it from there. The active index follows the surviving (lower)
+    /// layer when the merged one was active, else shifts past the removal
+    /// like any stack removal. Returns the surviving layer's stack index.
+    /// `Err` (a user-facing message, no panic) when there is nothing to
+    /// merge into or the union buffer cannot be allocated.
+    pub fn merge_down(&mut self, index: usize) -> Result<usize, String> {
+        if index >= self.layers.len() {
+            return Err("There is no layer to merge at this position.".to_string());
+        }
+        if index == 0 {
+            return Err("There is no layer below to merge into.".to_string());
+        }
+        // The upper layer leaves the stack first (the indices below it
+        // shift), then the lower one is read at `index - 1`.
+        let upper = self.layers.remove(index);
+        let lower = self
+            .layers
+            .get_mut(index - 1)
+            .expect("checked above: the lower layer exists");
+        let Some((merged, corner)) = merged_pair(lower, &upper) else {
+            // Put the upper layer back — a refused op changes nothing.
+            self.layers.insert(index, upper);
+            return Err("The merged layer would be too large.".to_string());
+        };
+        let snapshot = encode_snapshot(&merged);
+        let id = self.next_node_id;
+        self.next_node_id += 1;
+        lower.tree.record_action(
+            id,
+            ActionKind::Merge,
+            // No stroke color belongs to a merge (the tree row paints no
+            // chip for it — the eraser/resize convention); the field
+            // carries the TreeNode's quiet default.
+            Color32::WHITE,
+            None,
+            snapshot,
+            corner,
+        );
+        lower.pixmap = merged;
+        lower.pos = corner;
+        lower.opacity = 100;
+        lower.visible = lower.visible || upper.visible;
+        // The upper layer survives WHOLE in the archive (pixels + its own
+        // tree + display state) — restorable, not deleted.
+        self.archive.push(upper);
+        // The active index follows the stack change like any removal: on
+        // the merged layer it lands on the survivor, below it shifts up.
+        if self.active == index {
+            self.active = index - 1;
+        } else if self.active > index {
+            self.active -= 1;
+        }
+        Ok(index - 1)
+    }
+
+    // ---- the archive of merged-away layers (owner request 2026-12-28) ----
+
+    /// How many layers the archive holds.
+    pub fn archive_len(&self) -> usize {
+        self.archive.len()
+    }
+
+    /// The archived layer at `index` (chronological order — newest at the
+    /// end; the archive VIEW displays the reverse, newest first).
+    pub fn archived(&self, index: usize) -> Option<&Layer> {
+        self.archive.get(index)
+    }
+
+    /// The archived layer's head node id (the thumbnail cache's key).
+    pub fn archived_head(&self, index: usize) -> Option<NodeId> {
+        self.archive.get(index).and_then(|layer| layer.tree.head())
+    }
+
+    /// RESTORES the archived layers at `indices` (archive indices) back
+    /// onto the stack: every restored layer keeps its pixels, plane
+    /// position, name, visibility, opacity AND its own history tree, and
+    /// re-enters at the stack's TOP (the archive does not remember the
+    /// slot the merge happened at). Several indices restore in
+    /// chronological order (the oldest archived lands lower), so the
+    /// NEWEST selected layer ends topmost — the same order the archive
+    /// view reads. The selection indices are caller-managed (any order,
+    /// duplicates are ignored). Returns how many layers were restored
+    /// and the LAST restored layer's stack index (the new active slot).
+    pub fn restore_from_archive(&mut self, indices: &[usize]) -> (usize, Option<usize>) {
+        // Deduplicate + sort ascending: the chronological order. The
+        // entries are PULLED first (descending index keeps every later
+        // index valid), then pushed onto the stack in ascending order —
+        // the newest archived ends topmost.
+        let mut ordered: Vec<usize> = indices.to_vec();
+        ordered.sort_unstable();
+        ordered.dedup();
+        let mut pulled = Vec::with_capacity(ordered.len());
+        for &archive_index in ordered.iter().rev() {
+            if archive_index < self.archive.len() {
+                pulled.push(self.archive.remove(archive_index));
+            }
+        }
+        let mut last: Option<usize> = None;
+        let mut count = 0;
+        for layer in pulled.into_iter().rev() {
+            self.layers.push(layer);
+            last = Some(self.layers.len() - 1);
+            count += 1;
+        }
+        (count, last)
+    }
+
+    /// DELETES the archived layers at `indices` (archive indices) — their
+    /// pixels AND histories are dropped for good (the archive's delete
+    /// button; no confirm dialog at this first cut). Duplicates are
+    /// ignored. Returns how many entries were deleted.
+    pub fn archive_delete(&mut self, indices: &[usize]) -> usize {
+        let mut ordered: Vec<usize> = indices.to_vec();
+        ordered.sort_unstable();
+        ordered.dedup();
+        let mut count = 0;
+        for &archive_index in ordered.iter().rev() {
+            if archive_index < self.archive.len() {
+                self.archive.remove(archive_index);
+                count += 1;
+            }
+        }
+        count
     }
 
     /// Removes a layer with its whole history. The LAST layer is refused

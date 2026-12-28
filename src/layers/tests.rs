@@ -3,10 +3,11 @@ use super::*;
 use eframe::egui::Color32;
 use tiny_skia::Color;
 
-// The snapshot-codec, composite and resize assertions live in their own
-// topic files (the ~300-line test guard).
+// The snapshot-codec, composite, merge and resize assertions live in
+// their own topic files (the ~300-line test guard).
 mod anchor;
 mod composite;
+mod merge;
 mod resize;
 mod snapshot;
 

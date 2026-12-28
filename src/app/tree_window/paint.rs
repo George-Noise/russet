@@ -227,9 +227,15 @@ fn row_icon(node: &TreeNode) -> Option<RowIcon> {
 /// no stroke color; a resize node's choices live in the label instead
 /// (owner request 2026-11-17); the ERASER shows none since 2026-11-21 —
 /// it erases, it does not paint (owner: "for some reason the eraser has a color
-/// in the history tree — that must not be").
+/// in the history tree — that must not be"); a MERGE row shows none either
+/// (owner request 2026-12-28) — a merge is a structural operation over TWO
+/// layers, no single stroke color belongs to it (the row prints the kind
+/// word "merge" without a chip, the resize/crop convention).
 fn row_swatch(node: &TreeNode) -> bool {
-    !matches!(node.kind, ActionKind::Start | ActionKind::Eraser) && node.resize.is_none()
+    !matches!(
+        node.kind,
+        ActionKind::Start | ActionKind::Eraser | ActionKind::Merge
+    ) && node.resize.is_none()
 }
 
 /// The graph itself: one row per action, exactly one text line tall —

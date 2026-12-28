@@ -50,7 +50,17 @@
 //! window turns to
 //! the canvas's resize-only tree, and undo/redo (hotkeys, Edit menu,
 //! Mouse4/Mouse5) step the CANVAS tree; the paint-active layer and the
-//! toolbar stay untouched. A plain floating window that since
+//! toolbar stay untouched. The ARCHIVE view (owner request 2026-12-28):
+//! the toolbar's "Merge" button merges the ACTIVE layer into the one
+//! BELOW it ([`crate::layers::LayerStack::merge_down`] — the survivor's
+//! tree records ONE `merge` node, the merged-away layer moves WHOLE to
+//! the stack's archive) and the second toolbar row's "Archive (N)"
+//! button flips THIS window to the archived-layers view — the same row
+//! geometry (thumbnail + name, the shared [`thumbnail::paint_thumbnail`]
+//! over the archive's own cache), a click toggling a row's membership in
+//! the multi-selection, and the Back / Restore / Delete toolbar
+//! ([`archive_view`]; Restore returns the selected layers to the stack's
+//! top, Delete drops them for good). A plain floating window that since
 //! the owner request 2026-11-11 follows the same §3.11 placement as
 //! "Tools" and "Palette" (drop-time edge anchoring + resize repositioning,
 //! via [`place_floating_window`]); its FIRST-open position stays the
@@ -217,6 +227,24 @@ struct LayerRequest {
     /// The toolbar's "Dup" button asked for a copy of the ACTIVE layer
     /// (owner request 2026-12-18): the stack index to duplicate.
     duplicate: Option<usize>,
+    /// The toolbar's "Merge" button asked for a MERGE-DOWN of the ACTIVE
+    /// layer into the one below (owner request 2026-12-28): the stack
+    /// index to merge. The survivor's tree records ONE `merge` node, the
+    /// merged-away layer moves to the archive.
+    merge: Option<usize>,
+    /// The toolbar's "Archive" button asked to SWITCH the window between
+    /// the layer list and the archive view (owner request 2026-12-28 —
+    /// the archive lives in the SAME window, the button flips it).
+    archive_toggle: bool,
+    /// An archive row was CLICKED (owner request 2026-12-28): toggle that
+    /// archive index's membership in the multi-selection.
+    archive_select: Option<usize>,
+    /// The archive view's "Restore" button (owner request 2026-12-28):
+    /// every SELECTED archived layer returns to the stack's top.
+    archive_restore: bool,
+    /// The archive view's "Delete" button (owner request 2026-12-28):
+    /// every SELECTED archived layer is deleted for good.
+    archive_delete: bool,
     /// The transparency slider of the row's layer asked for a new value
     /// (owner request 2026-12-18): (stack index, opacity 0..=100).
     opacity: Option<(usize, u8)>,
@@ -312,6 +340,19 @@ impl App {
                     .map(|layer| (layer.name().to_string(), layer.visible(), layer.opacity()))
             })
             .collect();
+        // The ARCHIVE view's snapshot (owner request 2026-12-28): archive
+        // index + name per archived layer — read OUTSIDE the closure, the
+        // same borrow discipline the layer rows follow. Display order:
+        // NEWEST first (the reverse of the chronological archive vec), the
+        // same top-latest convention the layer list follows.
+        let archive_len = self.layers.archive_len();
+        let archive_info: Vec<(usize, String)> = (0..archive_len)
+            .filter_map(|i| {
+                self.layers
+                    .archived(i)
+                    .map(|layer| (i, layer.name().to_string()))
+            })
+            .collect();
         let mut request = LayerRequest::default();
         // The thumbnail cache slots follow the stack length (the per-slot
         // keys decide the rebuilds).
@@ -346,7 +387,11 @@ impl App {
             .min_height(LAYERS_MIN_HEIGHT)
             .show(ctx, |ui| {
                 ui.set_min_width(190.0);
-                if info.is_empty() {
+                if self.layers_archive_mode {
+                    if archive_info.is_empty() {
+                        ui.weak("No archived layers.");
+                    }
+                } else if info.is_empty() {
                     ui.weak("No layers.");
                 }
                 // The pinned canvas row's width: the body's available
@@ -399,39 +444,59 @@ impl App {
                         // the parent keeps its own spacing.
                         ui.spacing_mut().item_spacing.y = 0.0;
                         let row_w = ui.available_width();
-                        let mut rects = Vec::with_capacity(count);
-                        for d in 0..count {
-                            let index = count - 1 - d;
-                            let (name, visible, opacity) = &info[index];
-                            self.layer_row(
-                                ui,
-                                index,
-                                name,
-                                *visible,
-                                *opacity,
-                                // The ACTIVENESS is honest here: the ACTIVE
-                                // layer holds it, always. The FILL decides
-                                // inside [`Self::layer_row`] — the primary
-                                // selection fill normally, the SECONDARY
-                                // still-drawable fill while the canvas-size
-                                // pseudo-row holds the selection (owner
-                                // request 2026-12-17: the paint-active layer
-                                // stays the same and its row keeps painting
-                                // a highlight so "can still draw here" is
-                                // visible at a glance).
-                                index == active,
-                                count,
-                                row_w,
-                                &mut request,
-                                &mut rects,
-                            );
+                        if self.layers_archive_mode {
+                            // The ARCHIVE view's rows (owner request
+                            // 2026-12-28): the archived layers, newest
+                            // first, one uniform pitch — thumbnail +
+                            // name, a click TOGGLES the row's membership
+                            // in the multi-selection. No eye, no slider,
+                            // no rename, no drag — the archive is a
+                            // restorable storage, not a working list.
+                            self.layer_arch_thumbs.resize(archive_len, None);
+                            // The layer-mode drag machinery's inputs go
+                            // stale here — the archive has no drag.
+                            self.layer_row_rects.clear();
+                            for (index, name) in &archive_info {
+                                self.archive_row(ui, *index, name, row_w, &mut request);
+                            }
+                        } else {
+                            // The layer rows' rects (the drag machinery's
+                            // input) exist only in the LAYER mode — the
+                            // archive has no drag.
+                            let mut rects = Vec::with_capacity(count);
+                            for d in 0..count {
+                                let index = count - 1 - d;
+                                let (name, visible, opacity) = &info[index];
+                                self.layer_row(
+                                    ui,
+                                    index,
+                                    name,
+                                    *visible,
+                                    *opacity,
+                                    // The ACTIVENESS is honest here: the ACTIVE
+                                    // layer holds it, always. The FILL decides
+                                    // inside [`Self::layer_row`] — the primary
+                                    // selection fill normally, the SECONDARY
+                                    // still-drawable fill while the canvas-size
+                                    // pseudo-row holds the selection (owner
+                                    // request 2026-12-17: the paint-active layer
+                                    // stays the same and its row keeps painting
+                                    // a highlight so "can still draw here" is
+                                    // visible at a glance).
+                                    index == active,
+                                    count,
+                                    row_w,
+                                    &mut request,
+                                    &mut rects,
+                                );
+                            }
+                            // The drag's insertion indicator (owner request
+                            // 2026-12-14): paint-only, no layout height — the
+                            // rows never shift for it (no jitter).
+                            self.paint_drag_insertion_line(ui, &rects);
+                            // The post-pass drag step reads THESE rects (below).
+                            self.layer_row_rects = rects;
                         }
-                        // The drag's insertion indicator (owner request
-                        // 2026-12-14): paint-only, no layout height — the
-                        // rows never shift for it (no jitter).
-                        self.paint_drag_insertion_line(ui, &rects);
-                        // The post-pass drag step reads THESE rects (below).
-                        self.layer_row_rects = rects;
                     });
                 // The canvas-size pseudo-row sits AFTER the scroll (owner
                 // request 2026-12-16: not in the scroll — the row is always
@@ -443,8 +508,16 @@ impl App {
                 // construction — no drag target, no menu move, no reorder
                 // line ever lands inside it).
                 let below_scroll_top = ui.cursor().top();
-                self.canvas_size_row(ui, pinned_row_w, &mut request);
-                self.layer_toolbar(ui, count, active, below_scroll_top, &mut request);
+                if self.layers_archive_mode {
+                    // The archive view's own toolbar (owner request
+                    // 2026-12-28): Back + Restore + Delete — the canvas
+                    // row and the layer toolbar are the LAYER list's
+                    // furniture, not the archive's.
+                    self.archive_toolbar(ui, below_scroll_top, &mut request);
+                } else {
+                    self.canvas_size_row(ui, pinned_row_w, &mut request);
+                    self.layer_toolbar(ui, count, active, below_scroll_top, &mut request);
+                }
             });
         if let Some(response) = &shown {
             // A height drag flips the list to FILL the window (the user's
@@ -588,6 +661,7 @@ use viewport::{
     HeightDragEdge, height_drag_pivot_y, layers_scroll_max_height, layers_window_height_drag_edge,
 };
 
+mod archive_view;
 mod row_paint;
 mod thumbnail;
 mod toolbar;

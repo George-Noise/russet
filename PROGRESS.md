@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: layer MERGE DOWN + the archive in the Layers window (the owner's first iterative cut): the "Merge" button blends the ACTIVE layer into the one BELOW (both opacities baked, the union plane rect, ONE `merge` node in the survivor's tree), the merged-away layer moves WHOLE to the stack archive; the "Archive (N)" flip shows the archived rows (newest first, multi-select) with `Back | Restore | Delete`; the V146 owner-check born | done — full gate green (675 default / 675 mcp, +14 tests); the wasm check NOT run (no web-facing code — the §Commands economy rule) | The GUI pass: ALL visual_driver.py scenarios green + the scripted `scripts/gui_merge_archive_probe.py` (6 x11grab frames through the real mcp binary). Open after the round: V146, V145, V143, V137 + F31–F46, F30, F29, F28, F26, F24, F23, F21, F20, F18, F15, F14, F8, F9, F3, F5. The 4-newest ask: V146, V145, V143, F31. |
 | Feat: WebP joins Open and Save — the image `webp` feature (decode lossy+lossless, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded (the optimization baseline); F16 closed; the per-format F family F31–F46 born | done — full gate green (648 default / 661 mcp, +3 tests); the wasm check green | ONE pure-Rust crate entered the graph (image-webp 0.2.5 — no runtime libs, no flake change). The bench log `benchmarks/fill_bench_release_20261228081054.log` (HEAD dfd7c81) is the first reference baseline; the run policy lives in `fill_bench.rs`'s doc. Open after the round: V145, V143, V137 + F31–F46, F30, F29, F28, F26, F24, F23, F21, F20, F18, F15, F14, F8, F9, F3, F5. The 4-newest ask: V145, V143, V137, F31. |
 | Debts: the bookkeeping round — V144..V106 (13 checks) verified in one chat batch (owner 2026-12-24) | done — docs-only gate (rules.sh HARD-green, delivery byte-compares green; no cargo per the docs-only shortcut) | The thirteen rows left DEBTS-verification.md's open table for the Resolved list in the same edit (one batch note groups them). The open table keeps V143 (the OS-clipboard bridge) and V137 (the Windows release lane) — NOT in the batch, re-asked — plus V80 (the permission-locked fill/wand bench) and the verified V32 anchor row; DEBTS-functional.md untouched — F30..F5 all open (the F17 WebP call is discussed in chat, no repo change). The 4-newest ask: V143, V137, V80, F30. |
 | Fix: the Explorer-copied image FILE pastes — the bridge reads the copied file (the CF_HDROP probe) through the SAFE clipboard-win wrapper; unsafe BANNED project-wide (owner report + owner law 2026-12-23) | done — full gate green (645 default / 658 mcp, −4 net); the wasm check GREEN (0.8 s hot); the WINDOWS cross-check GREEN (cfg(windows) compiles — the lane that catches what the Linux gate cannot see) | Windows Explorer's file copy puts NO pixels and NO text on the clipboard — no `CF_DIB` for `get_image`, no `CF_UNICODETEXT` for `get_text`, only the file list (`CF_HDROP`) + shell formats arboard does not read — so both reads failed → "unclear" → the rules 3/4 (the silent no-op). Now: after arboard's reads fail, the bridge reads the `CF_HDROP` list through the pinned `clipboard-win` 5.5 SAFE one-call wrapper (`get_clipboard(formats::FileList)` — open with retries, read, close on drop; the first hand-declared FFI design is RETIRED per the owner's same-day unsafe ban), picks the first png/jpg/jpeg/bmp entry (`first_image_file`, case-insensitive), reads it from disk and decodes (`decode_image_file` → straight RGBA) — the SAME `OsClipContent::Image` a screenshot answers, so the decision tree (rule 2: the float, the oversized "Paste Image" question) runs unchanged. Every failure answers `None` (a copied .txt still falls back to the rules 3/4), never a panic. The law: `#![forbid(unsafe_code)]` (main.rs), a HARD rules.sh grep, the AGENTS.md/CONTRIBUTING.md rules. Non-Windows/web untouched (the dep is Windows-target-gated). V144 born |
@@ -52,7 +53,7 @@
 | Feat: the Resize dialog's mode switch + the canvas-ratio buttons — /4 /3 /2 x1 x2 x3 x4 set both fields from the canvas size; the unverified Image-size (stretch) mode is DISABLED (owner requests 2026-12-23) | done — full gate green (618 default / 631 mcp, +4 tests net); the Xvfb pass green: the visual-driver scenarios ALL GREEN through the real mcp binary + an xdotool dialog probe (the /4 and x2 clicks landed 200×150 then 1600×1200 recomputed FROM THE CANVAS, the Stretch-image click changed nothing) | the "Mode" radio row is GONE: two PADDED buttons at the dialog's top (button_padding 14×8 vs the default 8×2) riding egui's `.selected` semantics — the chosen mode paints the selection fill; "Stretch image" renders `enabled(false)` (the owner never verified the Image-size mode works — F30 born the same edit), so the dialog always opens in Canvas mode. The ratio row "Canvas: /4 /3 /2 x1 x2 x3 x4" sets BOTH fields relative to the CURRENT canvas size in plain Rust integer math (division truncates, the owner's call), clamped 1..=4096; every click recomputes from the canvas, not from the fields. Helpers `dialogs.rs::ratio_target` + `RATIO_BUTTONS` + `resize_mode_buttons`; tests split into `dialogs/tests/resize_ui.rs` (rule 7). SPEC §3.8 amended; V141 born |
 | UX: the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC, the checker's contrast softened (owner request 2026-12-23) | done — full gate green (619 default / 632 mcp, +1 test net); the Xvfb pass green: the checker probe (an eraser drag across the MCP-selected Background, an x11grab frame) sampled ONLY #EEEEEE (211 px) and #CCCCCC (210 px) inside the erased span, ZERO pure white left, the unerased canvas stays #FFFFFF; ALL visual_driver scenarios green through the real mcp binary | the 2×2 tile's inline color list in `App::new` became the pure `checker_image()` helper (right above `impl App`): light #EEEEEE (slightly below pure white — no longer glaring against the #404040 backdrop), dark #CCCCCC untouched; the diagonal layout, the ~16 screen px tile and the Nearest/Repeat options untouched. SPEC §3.4's colors clause amended; +1 test pinning the shades, the diagonal and the below-white ordering. V142 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 648 green (± `--features mcp` → 661; 1 ignored) — 2026-12-28, the WebP round. The wasm check GREEN.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 675 green (± `--features mcp` → 675; 1 ignored; +14 tests net) — 2026-12-28, the merge/archive round. The wasm check deliberately not run (no web-facing code — the §Commands economy rule).
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -61,8 +62,72 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-compacted 2026-12-28: the 2026-12-23 OS-clipboard-bridge entry moved to
+compacted 2026-12-28 (the merge/archive round): the 2026-12-23
+Explorer-copied-image-file entry and everything older moved to
 PROGRESS-archive.md verbatim — the newest 3 stay.
+
+### 2026-12-28 — `Feat:` layer MERGE DOWN + the archive in the Layers window (the owner's first iterative cut); the V146 owner-check born
+
+- **What:** the owner's two orders from the 2026-12-28 chat. (1) MERGE DOWN
+  (owner: "сделай то что я описал, дальше проверим на деле"): the Layers
+  toolbar's "Merge" word button (no icon yet; disabled for the bottom layer)
+  blends the ACTIVE layer into the layer BELOW it — the survivor's buffer is
+  the PAIR'S JOINT premultiplied contribution exactly as the composite renders
+  it (`layers/composite.rs::merged_pair`, NEW: both opacities baked via the
+  composite's own region math, hidden layers contribute nothing, the buffer
+  covers the UNION of the two buffers' plane rects — nothing a layer held is
+  lost), its opacity resets to 100 (baked), its visibility is
+  `lower.visible || upper.visible`; the survivor's tree records ONE `merge`
+  node (NEW `ActionKind::Merge`, the row prints "merge", NO color chip — the
+  eraser/resize convention in `tree_window/paint.rs::row_swatch`) carrying the
+  post-merge snapshot AND placement, so undo walks it back pixel-wise. The
+  upper layer is NOT deleted: it moves WHOLE (pixels + its own tree + display
+  state) onto the LayerStack's ARCHIVE (NEW `archive: Vec<Layer>`, the
+  merge_down/restore_from_archive/archive_delete ops) and the survivor takes
+  the active slot. ONE "Layers merged" Tool Log row. (2) THE ARCHIVE lives in
+  the SAME Layers window: the second toolbar row's "Archive (N)" button flips
+  the window to the archived-layers view (`app/layers_window/archive_view.rs`,
+  NEW — newest-first rows over the layer rows' geometry, the shared
+  `thumbnail::paint_thumbnail` refactor, the archive's OWN thumb cache, a
+  click TOGGLES a row's membership in the MULTI-selection) with the archive
+  toolbar `Back | Restore | Delete` (Restore/Delete disabled while nothing is
+  selected; Restore returns EVERY selected layer to the stack's TOP
+  chronological — newest archived ends topmost, active, ONE "Layer restored"
+  row; Delete drops them for good, ONE "Archived layer deleted" row, no
+  confirm dialog at this cut). The selection clears on every flip/restore/
+  delete; New/Open reset the archive view. No MCP tools, no hotkeys (the owner
+  named none); restoring does NOT undo the merge (the survivor's merge node
+  stays) — the semantics grow in the next iterative round.
+- **Files:** `src/history_tree.rs` (ActionKind::Merge + label),
+  `src/app/tree_window/paint.rs` (the chipless merge row), `src/layers.rs`
+  (the archive field + merge_down/restore_from_archive/archive_delete +
+  accessors), `src/layers/composite.rs` (merged_pair), `src/layers/tests.rs`
+  (+ `tests/merge.rs`, NEW — 8 model tests), `src/app.rs` (the archive-mode/
+  selection/thumb-cache fields), `src/app/document.rs` (the New/Open resets),
+  `src/app/layers_window.rs` (the LayerRequest arms, the mode branch, the
+  header docs), `src/app/layers_window/toolbar.rs` (the Merge + Archive
+  buttons, the request arms, the three App ops), `src/app/layers_window/
+  archive_view.rs` (NEW — the rows + the archive toolbar),
+  `src/app/layers_window/thumbnail.rs` (the paint_thumbnail refactor),
+  `src/app/layers_window/tests.rs` (+ `tests/archive.rs`, NEW — 6 UI tests),
+  `scripts/gui_merge_archive_probe.py` (NEW — the scripted Xvfb probe),
+  `SPEC.md` (§3.6), `DEBTS-verification.md` (V146 born), `TIMING.md`,
+  `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN — rules.sh
+  HARD-green; fmt clean; clippy `-D warnings` (default + mcp + fill-bench);
+  `cargo test --profile gates` 675 green (± mcp → 675; 1 ignored; +14 tests
+  net: 8 merge model + 6 archive UI). The wasm check NOT run (no web-facing
+  code — the §Commands economy rule). The GUI pass: ALL visual_driver.py
+  scenarios green through the real mcp binary + the scripted
+  `gui_merge_archive_probe.py` run (6 x11grab frames: the toolbar's new
+  buttons, the merged Background's thumbnail carrying the red band, "Archive
+  (1)", the selected archived row enabling Restore/Delete, the restored
+  "Layer 1" back on top with its own ink).
+- **Owner-checks:** V146 born — the merge/archive pass (Windows `cargo run`):
+  the toolbar layout, the baked opacities' unchanged look, the merge node's
+  undo walk, the Archive flip + the multi-select + Restore/Delete + Back, the
+  restored layer's own state, the New/Open reset.
+- **Commit title:** `Feat: layer merge down blends into the lower layer with a merge node and archives the upper layer in the Layers window's archive view (restore/delete selected)`
 
 ### 2026-12-28 — `Feat:` WebP joins Open and Save (the image `webp` feature — decode lossy+lossless, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded; F16 closed; the per-format F family born
 
@@ -124,66 +189,3 @@ PROGRESS-archive.md verbatim — the newest 3 stay.
   the agent cannot run it without the owner's explicit chat instruction); V32
   stays as the verified anchor row (dropping it is the owner's word).
 - **Commit title:** `Debts: record 13 owner-verified checks via chat; V143 and V137 stay open`
-
-### 2026-12-23 — `Fix:` the Explorer-copied image file pastes — the bridge reads the CF_HDROP file list through the SAFE clipboard-win wrapper; unsafe BANNED project-wide (owner report + owner law in chat)
-
-- **What:** on Windows, a .png copied in EXPLORER (Ctrl+C on the FILE) pasted nothing. Explorer
-  puts NO pixels and NO text on the clipboard for a copied file — no `CF_DIB` for arboard's
-  `get_image`, no `CF_UNICODETEXT` for its `get_text` — only the FILE LIST (`CF_HDROP`) plus the
-  shell formats (Shell IDList, FileGroupDescriptor, DropEffect, FileNameW) arboard does not read.
-  Both reads failed → `OsClipContent::Nothing` → the decision's rules 3/4 (the internal fallback —
-  a silent no-op with an empty in-app clipboard): the file was valid, the bridge never saw it.
-  NOW: after arboard's two reads fail, the bridge probes the clipboard for that file list directly
-  (the `hdrop_probe` FFI — hand-declared `user32`/`kernel32` calls: `IsClipboardFormatAvailable` /
-  `OpenClipboard` / `GetClipboardData` + `GlobalLock`/`GlobalSize`/`GlobalUnlock` — ZERO new crates,
-  the dependency approval flow untouched), copies the bytes out, closes the clipboard BEFORE the
-  slow work, then runs the pure pipeline: `hdrop_paths` parses the `DROPFILES` block (the
-  bounds-checked 20-byte header, the double-NUL-terminated wide list; a short/ANSI/lying block
-  answers empty), `first_image_file` picks the first entry whose extension the pinned `image`
-  codecs decode (png/jpg/jpeg/bmp, case-insensitive), `decode_image_file` reads the file from disk
-  and decodes it (straight RGBA, `image::load_from_memory`) → the SAME `OsClipContent::Image` a
-  screenshot or another app's copy answers — the decision tree runs unchanged (rule 2: the float,
-  the oversized "Paste Image" question). Every failure path answers `None` (a copied .txt keeps the
-  rules 3/4 fallback), never a panic. Non-Windows native: a copied file stays foreign text or
-  nothing (unchanged); web untouched (the stub never reaches the probe — the wasm check is green).
-  The pure helpers compile under `any(windows, test)` — the screenshots pattern — so the pick/decode
-  contract is tested on every platform; the file-list READ is the wrapper's Windows-only half.
-  REWORK SAME DAY (owner law: "unsafe is FORBIDDEN — write it into the rules, rework so it is not
-  needed, and the program must not crash"): the probe's FIRST version hand-declared the
-  user32/kernel32 FFI (the zero-new-crates design) — every Win32 call is an `unsafe` one, so the
-  law killed that design. The probe moved onto the pinned `clipboard-win` 5.5 SAFE one-call
-  wrapper (`get_clipboard(formats::FileList)` — open with 10 retries, read, close on drop; the
-  first consumer draft hit E0425 `bytes` out of scope AND a generic-inference error the LINUX
-  gate cannot see — the cfg(windows) half never compiles there; the `rustup target add
-  x86_64-pc-windows-msvc` cross-check lane now runs on every cfg(windows) round). The law landed
-  three ways: `#![forbid(unsafe_code)]` at the crate root (AGENTS.md "Repo facts"), a HARD
-  rules.sh grep gate (comment-only lines stripped), and the CONTRIBUTING.md pointer for outside
-  agents. The dependency went through the approval flow (declared in chat, swap on request):
-  Windows-target-gated (`[target.'cfg(windows)'.dependencies]`), zero runtime libs, one tiny
-  transitive dep (`error-code`); no-unsafe alternative does not exist for the CF_HDROP list
-  (arboard has no file API, the official `windows` crate is unsafe calls).
-- **Files:** `src/file_io/clipboard.rs` (+ the probe: the `file_list_image` cfg halves,
-  `first_image_file`/`decode_image_file`, the SAFE `file_probe` module — the hand-declared
-  `hdrop_probe` FFI and the `hdrop_paths` parser are REMOVED, the wrapper returns the paths),
-  `src/file_io/clipboard/tests.rs` (−4: the hand-parser table tests go with the parser; +1
-  pipeline test renamed/retargeted to pick→decode over a wrapper-shaped list),
-  `src/app/clipboard.rs` (the rule-2 doc line names the copied file), `src/main.rs`
-  (`#![forbid(unsafe_code)]`), `scripts/rules.sh` (HARD unsafe gate), `AGENTS.md` (the law),
-  `CONTRIBUTING.md` (the outside-agents pointer), `SPEC.md` (§1: the arboard row + the
-  clipboard-win row + the manifest block section; §3.13: the copied-FILE extension paragraph),
-  `Cargo.toml` + `Cargo.lock` (clipboard-win 5.5 + error-code, Windows-gated),
-  `DEBTS-verification.md` (V144 born), `TIMING.md`, `PROGRESS.md`.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 82 s hot — rules.sh HARD-green INCL. the
-  new unsafe gate; fmt clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test
-  --profile gates` 645 green (± mcp → 658; 1 ignored; −4 net — the hand-parser table tests left
-  with the parser). The WASM check GREEN (0.8 s hot). The WINDOWS cross-check GREEN
-  (`cargo check --target x86_64-pc-windows-msvc`, 0.2 s hot — the cfg(windows) probe compiles;
-  the lane caught both the E0425 scope error and the generic-inference error the Linux gate
-  cannot see). No GUI probe this round: the Windows clipboard's file-copy state cannot be
-  reproduced headlessly (the wrapper read rides the owner's Windows pass, V144).
-- **Owner-checks:** V144 born — the Windows pass (SPEC §3.9): copy a .png in Explorer → Ctrl+V
-  floats it on the canvas (an oversized file opens the Paste Image question: Scale/Full/Cancel);
-  copy a .txt (or any non-image file) → no paste with an empty in-app clipboard, the in-app piece
-  with one; a file renamed .png→.txt does not paste (the extension gates the read); the token loop
-  is untouched (V143's pass covers it).
-- **Commit title:** `Fix: the Explorer-copied image file pastes via the SAFE clipboard-win CF_HDROP probe; unsafe banned project-wide (forbid + rules.sh + the Windows cross-check lane)`

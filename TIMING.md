@@ -20,12 +20,15 @@
 > log ≈). One command per row; never merge rows.
 
 ## Cold
+| 2026-12-28 | the merge/archive round's `cargo build --features mcp` for the GUI probe (the dev lane's FULL codegen, cold — the session-start warm-up built only the gates lane) | **2m 06s** | the cargo print |
+| 2026-12-28 | this round's detached gates-lane warm-up at session start (clippy + `cargo test --no-run`; fresh sandbox — rustup + the pinned 1.99.1 installed first, target/ absent; the `test --no-run` half alone printed 2m 18s) | **≈6 min** | observed from the warm-up log timestamps ≈ |
 | 2026-12-28 | the V80 bench's cold release build + run (`cargo run --release --features fill-bench` under the two env gates; fresh sandbox — rustup + the pinned 1.99.1 installed first, target/ absent; the bench itself ran 0.2 s) | **≈14 min** | observed from the background-log timestamps ≈ |
 | 2026-12-23 | this round's `cargo build --features mcp` for the checker GUI probe (the dev lane's FULL codegen, cold — the cargo check below warmed metadata only) | **1m 35s** | the cargo print |
 | 2026-12-23 | this round's first `cargo check` after the edits (fresh clone — the dev lane had nothing compiled: the dependency graph + the crate codegen-free; the session's detached warm-up built only the gates lane) | **1m 24s** | the cargo print |
 | 2026-12-23 | this round's detached gates-lane warm-up at session start (clippy + `cargo test --no-run`; fresh clone, no target/, the pinned 1.99.1 installed just before) | **≈7 min** | observed from the warm-up log timestamps ≈ |
 
 ## Hot
+| 2026-12-28 | this round's full gate (merge-down + archive), green FIRST pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 675 default / 675 mcp, +14 tests net, 1 ignored) — the gates lane warmed by the session-start detached warm-up; the wasm32 check NOT run (no web-facing code — the §Commands economy rule) | verify.sh **88 s** | verify.sh print |
 | 2026-12-23 | this round's full gate (the unsafe-ban rework + clipboard-win probe), green pass (rules INCL. the new unsafe grep + fmt + clippy default/mcp/fill-bench + cargo test 645 default / 658 mcp, −4 net, 1 ignored) — hot; the windows-msvc `cargo check` ran hot at 0.2 s and the wasm32 one at 0.8 s (sub-minute, no rows) | verify.sh **82 s** | verify.sh print |
 | 2026-12-23 | the Explorer-file-copy round's full gate, green pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 649 default / 662 mcp, +8 tests net, 1 ignored) — the gates lane warmed by the session-start detached warm-up; the wasm32 `cargo check` ran hot at 0.5 s (sub-minute, no row) | verify.sh **68 s** | verify.sh print |
 | 2026-12-23 | this round's full gate, green pass (rules + fmt + clippy default/mcp/fill-bench + cargo test 641 default / 654 mcp, +22 tests net, 1 ignored) — the gates lane warmed by the session-start detached warm-up; the wasm32 `cargo check` ran cold at 41 s (sub-minute, no row) | verify.sh **70 s** | verify.sh print |

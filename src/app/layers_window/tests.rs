@@ -13,10 +13,14 @@
 //! [`canvas_row_selection`] the click-selection's follow-through (the
 //! main tree window's subject, the undo/redo target),
 //! [`canvas_row_drawable_fill`] the selection's SECONDARY highlight (the
-//! still-drawable active row's dimmed fill) and [`opacity`] the row's
+//! still-drawable active row's dimmed fill), [`opacity`] the row's
 //! transparency slider (owner request 2026-12-18: the geometry, the
-//! value edit, the no-side-effect rule and the hover tooltip).
+//! value edit, the no-side-effect rule and the hover tooltip) and
+//! [`archive`] the ARCHIVE view (owner request 2026-12-28: the merge
+//! request's follow-through, the view flip, the multi-selection and the
+//! Restore/Delete requests).
 
+mod archive;
 mod canvas_row;
 mod canvas_row_drawable_fill;
 mod canvas_row_menu;

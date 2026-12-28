@@ -103,6 +103,16 @@ pub enum ActionKind {
     /// commit — the flooded color band painted on the active layer with one
     /// color, one node with the post-fill snapshot.
     Fill,
+    /// A layer MERGE-DOWN commit (owner request 2026-12-28): the ACTIVE
+    /// layer's contribution blended into the layer BELOW it — the joint
+    /// premultiplied result exactly as the composite renders the pair
+    /// (both opacities baked in, both visibilities respected) — recorded
+    /// as ONE node in the LOWER layer's tree carrying the merged snapshot
+    /// and the merged placement. The upper layer is NOT deleted: it moves
+    /// whole (pixels + its own tree) to the Layers window's ARCHIVE
+    /// ([`crate::layers::LayerStack`] `archive`), and restoring it is the
+    /// archive's own path — no node ever lands here for the restore.
+    Merge,
 }
 
 impl ActionKind {
@@ -128,6 +138,7 @@ impl ActionKind {
             ActionKind::Paste => "paste",
             ActionKind::Move => "move",
             ActionKind::Fill => "fill",
+            ActionKind::Merge => "merge",
         }
     }
 }
