@@ -5,11 +5,13 @@
 //! dialog's Compression knob), the JPEG encoder (transparency flattened
 //! onto white, §5.1), the BMP encoder (owner request 2026-11-26, F17's
 //! decision — the `bmp` feature flag on the pinned crate, no new
-//! dependencies), plus the two encoder defaults the dialog prefill and
-//! the path-based MCP export start from. Pure plumbing — no platform
-//! branches, no dialogs; the platform glue stays in the root's
-//! `native`/`web` mods and the root re-exports everything bin code
-//! consumes.
+//! dependencies), the WebP encoder (owner request 2026-12-28, F17's
+//! decision — the `webp` feature flag on the pinned crate, one pure-Rust
+//! crate: LOSSLESS-ONLY save, the lossy flavor would need the C libwebp),
+//! plus the two encoder defaults the dialog prefill and the path-based MCP
+//! export start from. Pure plumbing — no platform branches, no dialogs; the
+//! platform glue stays in the root's `native`/`web` mods and the root
+//! re-exports everything bin code consumes.
 //!
 //! Split-off note (owner request 2026-11-21): moved verbatim from
 //! `file_io.rs` (the ~500-line guard trip) — pure code motion.
@@ -162,4 +164,32 @@ pub(crate) fn encode_bmp(pixmap: &Pixmap) -> Result<Vec<u8>, String> {
             .map_err(|err| format!("Failed to encode BMP: {err}"))?;
     }
     Ok(bmp)
+}
+
+/// WebP encode (owner request 2026-12-28 — F17's decision, the `webp`
+/// feature flag on the pinned crate): RGBA, the same demultiplied source
+/// the PNG/BMP encoders build from. The pinned encoder chain
+/// (`image::codecs::webp::WebPEncoder` over the pure-Rust `image-webp`
+/// crate) writes the LOSSLESS flavor only — there is no knob: a
+/// quality/effort slider has nothing to trade (the F17 options note), and
+/// a lossy save would need the C libwebp, which is wasm-hostile for the
+/// web build. The lossy flavor is still READ everywhere (the decoder
+/// covers both flavors), so a lossy .webp opens but never saves from here.
+pub(crate) fn encode_webp(pixmap: &Pixmap) -> Result<Vec<u8>, String> {
+    let image = demultiplied_rgba(pixmap)?;
+    let mut webp = Vec::new();
+    {
+        use image::ImageEncoder;
+        let mut cursor = std::io::Cursor::new(&mut webp);
+        let encoder = image::codecs::webp::WebPEncoder::new_lossless(&mut cursor);
+        encoder
+            .write_image(
+                image.as_raw(),
+                image.width(),
+                image.height(),
+                image::ExtendedColorType::Rgba8,
+            )
+            .map_err(|err| format!("Failed to encode WebP: {err}"))?;
+    }
+    Ok(webp)
 }

@@ -199,8 +199,8 @@ fn file_list_image() -> Option<OsClipContent> {
 }
 
 /// The first path of a copied-file list whose extension the pinned `image`
-/// crate can decode — `png`/`jpg`/`jpeg`/`bmp`, the codecs the enabled
-/// feature flags compile in. The list arrives already parsed
+/// crate can decode — `png`/`jpg`/`jpeg`/`bmp`/`webp`, the codecs the
+/// enabled feature flags compile in. The list arrives already parsed
 /// (`clipboard-win`'s `FileList` getter hands over the paths; the
 /// `DROPFILES`/HDROP wire format is the wrapper's job). The extension only
 /// GATES which file gets read (`image`'s magic-byte sniffing re-checks the
@@ -216,7 +216,7 @@ fn first_image_file(paths: &[String]) -> Option<String> {
             .map(|ext| ext.to_ascii_lowercase());
         if matches!(
             ext.as_deref(),
-            Some("png") | Some("jpg") | Some("jpeg") | Some("bmp")
+            Some("png") | Some("jpg") | Some("jpeg") | Some("bmp") | Some("webp")
         ) {
             Some(path.clone())
         } else {
@@ -228,8 +228,8 @@ fn first_image_file(paths: &[String]) -> Option<String> {
 /// Decodes image FILE bytes into the bridge's `Image` answer (straight
 /// RGBA-8 — the same contract [`pixmap_from_rgba_straight`]'s caller
 /// consumes). `None` when the bytes are not a decodable image (a lying
-/// extension, a format the enabled codecs do not cover — gif/webp/tiff):
-/// the paste falls to the rules 3/4. No panic — every failure is `None`.
+/// extension, a format the enabled codecs do not cover — gif/tiff): the
+/// paste falls to the rules 3/4. No panic — every failure is `None`.
 /// Compiled for Windows (the probe) and tests (the fixtures).
 #[cfg(any(windows, test))]
 fn decode_image_file(bytes: &[u8]) -> Option<OsClipContent> {

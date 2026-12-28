@@ -14,6 +14,7 @@ fn the_composed_name_carries_the_chosen_formats_extension() {
     assert_eq!(compose_file_name("photo", SaveFormat::Png), "photo.png");
     assert_eq!(compose_file_name("photo", SaveFormat::Jpeg), "photo.jpg");
     assert_eq!(compose_file_name("photo", SaveFormat::Bmp), "photo.bmp");
+    assert_eq!(compose_file_name("photo", SaveFormat::Webp), "photo.webp");
 }
 
 #[test]
@@ -29,6 +30,10 @@ fn a_typed_extension_matching_the_format_survives() {
         "photo.jpg"
     );
     assert_eq!(compose_file_name("photo.bmp", SaveFormat::Bmp), "photo.bmp");
+    assert_eq!(
+        compose_file_name("photo.webp", SaveFormat::Webp),
+        "photo.webp"
+    );
 }
 
 #[test]
@@ -83,6 +88,7 @@ fn the_prefill_strips_a_known_extension_only() {
     assert_eq!(base_name_of("PHOTO.JPG"), "PHOTO");
     assert_eq!(base_name_of("photo.jpeg"), "photo");
     assert_eq!(base_name_of("photo.bmp"), "photo");
+    assert_eq!(base_name_of("photo.webp"), "photo");
     assert_eq!(base_name_of("photo.old.png"), "photo.old");
     assert_eq!(base_name_of("photo.txt"), "photo.txt");
     assert_eq!(base_name_of("Untitled"), "Untitled");
@@ -259,4 +265,27 @@ fn the_jpeg_group_keeps_lossless_above_quality() {
     assert!(lossless < quality, "rows: {rendered}");
     // The dropdown's selected text is the JPEG label.
     assert!(rendered.contains("JPEG image"), "rows: {rendered}");
+}
+
+#[test]
+fn the_webp_rows_show_the_locked_lossless_promise_and_no_knob() {
+    // WebP saves ride the pinned encoder's LOSSLESS flavor only (the F17
+    // decision): the locked-ON guarantee row like PNG/BMP, NO knob (a
+    // lossless encode has nothing to trade, a lossy one needs the C
+    // libwebp), and the one-line reason names the flavor situation.
+    let rendered = rendered_save_texts(SaveFormat::Webp);
+    assert!(rendered.contains("Lossless"), "rows: {rendered}");
+    assert!(
+        rendered.contains("(always — the WebP save is lossless)"),
+        "rows: {rendered}"
+    );
+    assert!(
+        rendered.contains("The encoder writes the lossless flavor"),
+        "rows: {rendered}"
+    );
+    // Nothing of the knob rows.
+    assert!(!rendered.contains("Compression"), "rows: {rendered}");
+    assert!(!rendered.contains("Quality"), "rows: {rendered}");
+    // The dropdown's selected text is the WebP label.
+    assert!(rendered.contains("WebP image"), "rows: {rendered}");
 }

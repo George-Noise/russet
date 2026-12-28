@@ -1,0 +1,22 @@
+russet fill/wand flood benchmark
+generated_utc=2026-12-28T08:10:54Z epoch_secs=1798445454
+mode=release (debug_assertions=false; the dev build adds overflow checks and no inlining)
+os=linux family=unix kernel=5.10.134-013.15.kangaroo.al8.x86_64
+cpu_model=Intel(R) Xeon(R) Processor
+cpu_cores_available=2 mem_total_kb=4138564 kB
+rustc=rustc 1.99.1 (58cf8f9c3 2026-10-13) git_head=dfd7c814eb3bd799d6c27ded5aac60081c8629ab
+core=span-scanline flood (the 2026-11-23 rewrite); the write is the src-over mix loop of App::paint_flood_spans; the pre-rewrite logs in benchmarks/ measured flood_pixels+pick_color (per-pixel BFS)
+color_pipeline=premultiplied RGBA8 (tiny-skia); the comparator sees tools::sample_bytes_of bytes (the pick_color chain, opaque/transparent fast paths)
+timer=Instant.elapsed().as_nanos(); per-case: warmup runs discarded, then min/median/mean/p95 over the measured runs; full_click_mean=flood_mean+write_mean
+
+solid_64x64_fill_all | 64x64 | seed=(32,32) | tol=0 | sel=none | 3/15 | flood 17579 / 17691 / 18531 / 30015 | write 8278 / 8570 / 8598 / 9411 | full_click_mean=27129 | 4096 px | bbox=(0,0,64,64) | a tiny solid canvas: the flood covers everything
+solid_800x600_fill_all | 800x600 | seed=(400,300) | tol=0 | sel=none | 2/10 | flood 1950545 / 1967577 / 2016288 / 2318255 | write 1037582 / 1042788 / 1050184 / 1120722 | full_click_mean=3066472 | 480000 px | bbox=(0,0,800,600) | a medium solid canvas: the flood covers everything
+solid_1920x1080_fill_all | 1920x1080 | seed=(960,540) | tol=0 | sel=none | 1/5 | flood 8479478 / 8574549 / 8557904 / 8726276 | write 4461039 / 4475847 / 4478909 / 4503560 | full_click_mean=13036813 | 2073600 px | bbox=(0,0,1920,1080) | a full-HD solid canvas: the volume worst case (every pixel queued)
+noise_800x600_seed_center | 800x600 | seed=(400,300) | tol=0 | sel=none | 2/10 | flood 15816 / 16271 / 16359 / 18048 | write 169 / 333 / 291 / 368 | full_click_mean=16650 | 4 px | bbox=(399,299,3,2) | a high-frequency 8-color noise: the flood is small, but every unmatched border pixel is re-sampled up to 4 times (the per-pixel BFS tax)
+stripes_800x600_seed_center | 800x600 | seed=(400,300) | tol=0 | sel=none | 2/10 | flood 36932 / 37694 / 37705 / 39982 | write 2799 / 2969 / 2974 / 3359 | full_click_mean=40679 | 1200 px | bbox=(400,0,2,600) | 2px vertical stripes: many narrow runs — the shape a span algorithm would eat in one pass per stripe
+gradient_800x600_tol6_seed_mid | 800x600 | seed=(400,300) | tol=6 | sel=none | 2/10 | flood 23727 / 24686 / 24953 / 30774 | write 2593 / 2851 / 2805 / 3025 | full_click_mean=27758 | 1200 px | bbox=(380,285,40,30) | a smooth gradient with tolerance 6: long diagonal bands, like anti-aliased artwork
+blob_800x600_fill_inside | 800x600 | seed=(400,300) | tol=0 | sel=none | 2/10 | flood 440790 / 449941 / 450189 / 462291 | write 211922 / 214028 / 217008 / 224317 | full_click_mean=667197 | 101780 px | bbox=(220,120,360,360) | a black disc on white (the drawn-blob shape): the fill paints the disc
+hole_800x600_fill_inside | 800x600 | seed=(400,300) | tol=0 | sel=none | 2/10 | flood 440175 / 449812 / 448211 / 458064 | write 212331 / 219929 / 218068 / 223266 | full_click_mean=666279 | 101780 px | bbox=(220,120,360,360) | a transparent hole bounded by a white ring (the cut shape): the flood runs through transparent pixels — the crash scenario's shape
+all_masked_800x600_outside_sel | 800x600 | seed=(780,560) | tol=0 | sel=rect | 2/10 | flood 1941199 / 1967957 / 1968190 / 1989668 | write 175749 / 176661 / 184963 / 245788 | full_click_mean=2153153 | 480000 px | bbox=(300,280,30,30) | the flood covers the whole canvas while the selection masks it all out — the V78 crash path's cost (the write skips every pixel)
+dot_800x600_one_pixel | 800x600 | seed=(400,300) | tol=0 | sel=none | 2/10 | flood 17492 / 17889 / 18649 / 23126 | write 110 / 368 / 311 / 425 | full_click_mean=18960 | 1 px | bbox=(400,300,1,1) | a single isolated pixel: the smallest possible fill
+wall_time_secs=0.2

@@ -1,5 +1,44 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-23 — `Feat:` the OS-clipboard bridge — the copy token, the OS-image paste and the "Paste Image" question (the F18 OS-interop half, owner request in chat)
+
+- **What:** the owner's protocol, in full: Copy/Cut save the extract in-app AND write a random
+  16-character alphanumeric TOKEN into the system clipboard (egui's `copy_text` — the pixels
+  never leave the app; the token is remembered in `App::clipboard_token`, minted from the egui
+  frame time + a process counter — no std::time on wasm). Paste (ALL THREE surfaces — the
+  hotkey, the Edit menu, the Select panel — one decision entry) reads the OS clipboard through
+  the arboard bridge (image first, then text) and decides: our token → the in-app piece floats;
+  a decodable image → the image floats through the SAME pending-paste machinery; anything else
+  (foreign text, unreadable formats, empty) → the in-app piece; unclear AND the in-app empty →
+  a silent no-op. An OS image LARGER than the canvas opens the "Paste Image" modal — Scale to
+  fit (Lanczos3 through the Resize machinery's `layers::rescale`, now re-exported `pub(crate)`)
+  / Full size (the commit clips to the canvas — drag = crop-by-placement) / Cancel; the §3.9
+  ladder stands down while it is open and a document reset clears it. Web: the bridge is a
+  stub — every web paste is the "unclear" fallback, the pre-bridge behavior byte-identical.
+  The arboard 3.7.0 dependency is the ALREADY-COMPILED eframe `clipboard` crate (its exact
+  resolved version, egui-winit's own feature request) — the dependency graph gains ZERO crates.
+- **Files:** `src/file_io/clipboard.rs` (NEW — the bridge + `pixmap_from_rgba_straight` + tests),
+  `src/app/clipboard.rs` (NEW — the token, the decision, the receive path + tests),
+  `src/app/dialogs.rs` (`paste_image_dialog` + `dialogs/tests/paste_image.rs` NEW),
+  `src/app/selection/ops.rs` (the announce calls; `paste_clipboard` out, `seed_paste` in),
+  `src/app/selection/tests.rs` (+1), `src/app.rs` (the three fields, the headless bridge off,
+  the ladder gate), `src/app/input/hotkeys.rs`, `src/app/document.rs`, `src/layers.rs` +
+  `src/layers/resize.rs` (the `rescale` re-export), `Cargo.toml` + `Cargo.lock`, `SPEC.md`
+  (§3.9 row + §3.13 three bullets), `DEBTS-functional.md` (F18's OS half PAID),
+  `DEBTS-verification.md` (V143 born), `TIMING.md`, `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 70 s hot — rules.sh HARD-green; fmt
+  clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test --profile gates`
+  641 green (mcp → 654; 1 ignored; +22 tests net). The wasm check GREEN (the wasm32 lane
+  cold, 41 s — the bridge's cfg halves are web-facing). No GUI probe: the OS-clipboard half
+  is untestable on bare Xvfb (no clipboard peer, no xdotool) — V143 carries the owner's
+  hand pass; the decision tree, the token, the fit math, the conversion and the App routing
+  ride the +22 unit tests.
+- **Owner-checks:** V143 born — the Windows pass (SPEC §3.9): Copy in Paint.NET-land, Ctrl+V
+  in russet (the image floats); Copy in russet, paste the token string elsewhere; a foreign
+  text copy falls back to the in-app piece; a screenshot larger than the canvas opens the
+  question (Scale/Full/Cancel paths).
+- **Commit title:** `Feat: the OS-clipboard bridge — the copy token, the OS-image paste and the Paste Image question (the F18 OS-interop half, owner request in chat)`
+
 ### 2026-12-23 — `UX:` the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC (owner request in chat)
 
 - **What:** the owner asked to soften the checker's contrast («белые клетки чуть темнее,

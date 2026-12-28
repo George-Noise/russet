@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| Feat: WebP joins Open and Save — the image `webp` feature (decode lossy+lossless, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded (the optimization baseline); F16 closed; the per-format F family F31–F46 born | done — full gate green (648 default / 661 mcp, +3 tests); the wasm check green | ONE pure-Rust crate entered the graph (image-webp 0.2.5 — no runtime libs, no flake change). The bench log `benchmarks/fill_bench_release_20261228081054.log` (HEAD dfd7c81) is the first reference baseline; the run policy lives in `fill_bench.rs`'s doc. Open after the round: V145, V143, V137 + F31–F46, F30, F29, F28, F26, F24, F23, F21, F20, F18, F15, F14, F8, F9, F3, F5. The 4-newest ask: V145, V143, V137, F31. |
 | Debts: the bookkeeping round — V144..V106 (13 checks) verified in one chat batch (owner 2026-12-24) | done — docs-only gate (rules.sh HARD-green, delivery byte-compares green; no cargo per the docs-only shortcut) | The thirteen rows left DEBTS-verification.md's open table for the Resolved list in the same edit (one batch note groups them). The open table keeps V143 (the OS-clipboard bridge) and V137 (the Windows release lane) — NOT in the batch, re-asked — plus V80 (the permission-locked fill/wand bench) and the verified V32 anchor row; DEBTS-functional.md untouched — F30..F5 all open (the F17 WebP call is discussed in chat, no repo change). The 4-newest ask: V143, V137, V80, F30. |
 | Fix: the Explorer-copied image FILE pastes — the bridge reads the copied file (the CF_HDROP probe) through the SAFE clipboard-win wrapper; unsafe BANNED project-wide (owner report + owner law 2026-12-23) | done — full gate green (645 default / 658 mcp, −4 net); the wasm check GREEN (0.8 s hot); the WINDOWS cross-check GREEN (cfg(windows) compiles — the lane that catches what the Linux gate cannot see) | Windows Explorer's file copy puts NO pixels and NO text on the clipboard — no `CF_DIB` for `get_image`, no `CF_UNICODETEXT` for `get_text`, only the file list (`CF_HDROP`) + shell formats arboard does not read — so both reads failed → "unclear" → the rules 3/4 (the silent no-op). Now: after arboard's reads fail, the bridge reads the `CF_HDROP` list through the pinned `clipboard-win` 5.5 SAFE one-call wrapper (`get_clipboard(formats::FileList)` — open with retries, read, close on drop; the first hand-declared FFI design is RETIRED per the owner's same-day unsafe ban), picks the first png/jpg/jpeg/bmp entry (`first_image_file`, case-insensitive), reads it from disk and decodes (`decode_image_file` → straight RGBA) — the SAME `OsClipContent::Image` a screenshot answers, so the decision tree (rule 2: the float, the oversized "Paste Image" question) runs unchanged. Every failure answers `None` (a copied .txt still falls back to the rules 3/4), never a panic. The law: `#![forbid(unsafe_code)]` (main.rs), a HARD rules.sh grep, the AGENTS.md/CONTRIBUTING.md rules. Non-Windows/web untouched (the dep is Windows-target-gated). V144 born |
 | Feat: the OS-clipboard bridge — Copy/Cut write a random 16-char token to the system clipboard (the pixels stay in the app) and Paste consults the OS clipboard first: our token → the in-app piece floats; a decodable image → the image floats (an oversized one opens the "Paste Image" modal: Scale to fit / Full size / Cancel); unclear/empty → the in-app piece; nothing anywhere → silent no-op (owner request 2026-12-23, the DEBTS-functional F18 OS-interop half paid) | done — full gate green (641 default / 654 mcp, +22 tests net); the wasm check GREEN (the wasm32 lane cold, 41 s) | `file_io/clipboard.rs` (NEW — the arboard bridge, one cfg pair, image-first read) + `app/clipboard.rs` (NEW — the token mint, the decision table, the receive path); the arboard dep is the ALREADY-COMPILED eframe `clipboard` crate pinned at its resolved 3.7.0 — the graph gains ZERO crates; `paste_clipboard` moved from `selection/ops.rs` to the decision entry (all three surfaces unchanged call sites), `seed_paste` stays in ops (the PasteDrag fields' home); the §3.9 ladder stands down while the question is open; web keeps the pre-bridge behavior (the stub answers "unclear"). SPEC §3.9 + §3.13 (three bullets) amended; V143 born |
@@ -51,7 +52,7 @@
 | Feat: the Resize dialog's mode switch + the canvas-ratio buttons — /4 /3 /2 x1 x2 x3 x4 set both fields from the canvas size; the unverified Image-size (stretch) mode is DISABLED (owner requests 2026-12-23) | done — full gate green (618 default / 631 mcp, +4 tests net); the Xvfb pass green: the visual-driver scenarios ALL GREEN through the real mcp binary + an xdotool dialog probe (the /4 and x2 clicks landed 200×150 then 1600×1200 recomputed FROM THE CANVAS, the Stretch-image click changed nothing) | the "Mode" radio row is GONE: two PADDED buttons at the dialog's top (button_padding 14×8 vs the default 8×2) riding egui's `.selected` semantics — the chosen mode paints the selection fill; "Stretch image" renders `enabled(false)` (the owner never verified the Image-size mode works — F30 born the same edit), so the dialog always opens in Canvas mode. The ratio row "Canvas: /4 /3 /2 x1 x2 x3 x4" sets BOTH fields relative to the CURRENT canvas size in plain Rust integer math (division truncates, the owner's call), clamped 1..=4096; every click recomputes from the canvas, not from the fields. Helpers `dialogs.rs::ratio_target` + `RATIO_BUTTONS` + `resize_mode_buttons`; tests split into `dialogs/tests/resize_ui.rs` (rule 7). SPEC §3.8 amended; V141 born |
 | UX: the transparency checker's LIGHT cells drop from #FFFFFF to #EEEEEE — the dark cells stay #CCCCCC, the checker's contrast softened (owner request 2026-12-23) | done — full gate green (619 default / 632 mcp, +1 test net); the Xvfb pass green: the checker probe (an eraser drag across the MCP-selected Background, an x11grab frame) sampled ONLY #EEEEEE (211 px) and #CCCCCC (210 px) inside the erased span, ZERO pure white left, the unerased canvas stays #FFFFFF; ALL visual_driver scenarios green through the real mcp binary | the 2×2 tile's inline color list in `App::new` became the pure `checker_image()` helper (right above `impl App`): light #EEEEEE (slightly below pure white — no longer glaring against the #404040 backdrop), dark #CCCCCC untouched; the diagonal layout, the ~16 screen px tile and the Nearest/Repeat options untouched. SPEC §3.4's colors clause amended; +1 test pinning the shades, the diagonal and the below-white ordering. V142 born |
 
-**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 619 green (± `--features mcp` → 632; 1 ignored) — 2026-12-23, the checker-contrast round.
+**Verification stamp:** fmt clean, rules.sh HARD-green, clippy `-D warnings` (default + mcp + fill-bench), `cargo test --profile gates` 648 green (± `--features mcp` → 661; 1 ignored) — 2026-12-28, the WebP round. The wasm check GREEN.
 
 ## Warnings — open issues deliberately NOT fixed yet
 
@@ -60,8 +61,42 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-compacted 2026-12-24: the oldest two 2026-12-23 entries (the UX checker,
-the Resize dialog) moved to PROGRESS-archive.md verbatim — the newest 3 stay.
+compacted 2026-12-28: the 2026-12-23 OS-clipboard-bridge entry moved to
+PROGRESS-archive.md verbatim — the newest 3 stay.
+
+### 2026-12-28 — `Feat:` WebP joins Open and Save (the image `webp` feature — decode lossy+lossless, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded; F16 closed; the per-format F family born
+
+- **What:** four orders from the 2026-12-28 chat. (1) WEBP (owner pick "прямо
+  сейчас добавим тогде WebP через image-webp", F17 paid): the `webp` feature on
+  the pinned image 0.25 — ONE pure-Rust crate (`image-webp` 0.2.5, no runtime
+  libs); both Open filters list .webp (decode = lossy + lossless), the Save
+  dropdown gains "WebP image" with the locked-ON Lossless row + the one-line
+  reason and NO knob (the lossy flavor would need the C libwebp —
+  wasm-hostile); the CF_HDROP paste probe and the MCP path export learn .webp;
+  the web Blob carries image/webp. (2) V80 PAID by the owner's explicit chat
+  instruction: ONE release-lane bench run in the sandbox (HEAD dfd7c81) —
+  `benchmarks/fill_bench_release_20261228081054.log` is the first reference
+  baseline; the run policy (the agent runs it on request; the sandbox is the
+  shared comparable reference) lives in `fill_bench.rs`'s doc. (3) F16 closed
+  by owner decision (the sandbox speed suits him; the recipe survives in the
+  Paid note). (4) F31 (the broad optimization intent) + F32–F46 born (one row
+  per candidate format: prevalence, browser support, raster-or-not,
+  save-vs-read, the recommendation).
+- **Files:** `Cargo.toml` + `Cargo.lock`, `SPEC.md` (§1, §3.7), `src/file_io.rs`
+  (+ `codecs.rs`, `tests.rs`), `src/app/save_dialog.rs` (+ tests),
+  `src/file_io/clipboard.rs` (+ tests), `src/app/fill_bench.rs` (the policy
+  doc), `benchmarks/fill_bench_release_20261228081054.log` (NEW),
+  `DEBTS-verification.md` (V80 + V32 closed, V145 born), `DEBTS-functional.md`
+  (F16 + F17 closed, F31–F46 born), `TIMING.md`, `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN — rules.sh HARD-green;
+  fmt clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test
+  --profile gates` 648 green (± mcp → 661; 1 ignored; +3 tests). The wasm check
+  GREEN. No GUI probe: the dropdown row rides the headless rendered-rows test
+  (the BMP-branch pattern); V145 carries the hand pass.
+- **Owner-checks:** V145 born — the WebP pass (Windows `cargo run`, SPEC §3.7):
+  the dropdown + the locked Lossless row, a WebP save/reopen (transparency
+  intact), a LOSSY WebP opens, the Open filter, the copied .webp paste.
+- **Commit title:** `Feat: WebP joins Open and Save (the image webp feature — decode full, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded; F16 closed; the per-format F family born`
 
 ### 2026-12-24 — `Debts:` the bookkeeping round — 13 owner-verified checks recorded; V143 and V137 stay open (docs-only)
 
@@ -152,42 +187,3 @@ the Resize dialog) moved to PROGRESS-archive.md verbatim — the newest 3 stay.
   with one; a file renamed .png→.txt does not paste (the extension gates the read); the token loop
   is untouched (V143's pass covers it).
 - **Commit title:** `Fix: the Explorer-copied image file pastes via the SAFE clipboard-win CF_HDROP probe; unsafe banned project-wide (forbid + rules.sh + the Windows cross-check lane)`
-
-### 2026-12-23 — `Feat:` the OS-clipboard bridge — the copy token, the OS-image paste and the "Paste Image" question (the F18 OS-interop half, owner request in chat)
-
-- **What:** the owner's protocol, in full: Copy/Cut save the extract in-app AND write a random
-  16-character alphanumeric TOKEN into the system clipboard (egui's `copy_text` — the pixels
-  never leave the app; the token is remembered in `App::clipboard_token`, minted from the egui
-  frame time + a process counter — no std::time on wasm). Paste (ALL THREE surfaces — the
-  hotkey, the Edit menu, the Select panel — one decision entry) reads the OS clipboard through
-  the arboard bridge (image first, then text) and decides: our token → the in-app piece floats;
-  a decodable image → the image floats through the SAME pending-paste machinery; anything else
-  (foreign text, unreadable formats, empty) → the in-app piece; unclear AND the in-app empty →
-  a silent no-op. An OS image LARGER than the canvas opens the "Paste Image" modal — Scale to
-  fit (Lanczos3 through the Resize machinery's `layers::rescale`, now re-exported `pub(crate)`)
-  / Full size (the commit clips to the canvas — drag = crop-by-placement) / Cancel; the §3.9
-  ladder stands down while it is open and a document reset clears it. Web: the bridge is a
-  stub — every web paste is the "unclear" fallback, the pre-bridge behavior byte-identical.
-  The arboard 3.7.0 dependency is the ALREADY-COMPILED eframe `clipboard` crate (its exact
-  resolved version, egui-winit's own feature request) — the dependency graph gains ZERO crates.
-- **Files:** `src/file_io/clipboard.rs` (NEW — the bridge + `pixmap_from_rgba_straight` + tests),
-  `src/app/clipboard.rs` (NEW — the token, the decision, the receive path + tests),
-  `src/app/dialogs.rs` (`paste_image_dialog` + `dialogs/tests/paste_image.rs` NEW),
-  `src/app/selection/ops.rs` (the announce calls; `paste_clipboard` out, `seed_paste` in),
-  `src/app/selection/tests.rs` (+1), `src/app.rs` (the three fields, the headless bridge off,
-  the ladder gate), `src/app/input/hotkeys.rs`, `src/app/document.rs`, `src/layers.rs` +
-  `src/layers/resize.rs` (the `rescale` re-export), `Cargo.toml` + `Cargo.lock`, `SPEC.md`
-  (§3.9 row + §3.13 three bullets), `DEBTS-functional.md` (F18's OS half PAID),
-  `DEBTS-verification.md` (V143 born), `TIMING.md`, `PROGRESS.md`.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN 70 s hot — rules.sh HARD-green; fmt
-  clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test --profile gates`
-  641 green (mcp → 654; 1 ignored; +22 tests net). The wasm check GREEN (the wasm32 lane
-  cold, 41 s — the bridge's cfg halves are web-facing). No GUI probe: the OS-clipboard half
-  is untestable on bare Xvfb (no clipboard peer, no xdotool) — V143 carries the owner's
-  hand pass; the decision tree, the token, the fit math, the conversion and the App routing
-  ride the +22 unit tests.
-- **Owner-checks:** V143 born — the Windows pass (SPEC §3.9): Copy in Paint.NET-land, Ctrl+V
-  in russet (the image floats); Copy in russet, paste the token string elsewhere; a foreign
-  text copy falls back to the in-app piece; a screenshot larger than the canvas opens the
-  question (Scale/Full/Cancel paths).
-- **Commit title:** `Feat: the OS-clipboard bridge — the copy token, the OS-image paste and the Paste Image question (the F18 OS-interop half, owner request in chat)`

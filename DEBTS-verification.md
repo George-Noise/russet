@@ -31,10 +31,30 @@
 |---|---|---|---|---|
 | V143 | 2026-12-23 | The OS-CLIPBOARD BRIDGE pass (Windows `cargo run`, SPEC §3.9): Copy a piece (Ctrl+C) — pasting into NOTEPAD lands a 16-character random string (the token), NOT the pixels; Copy in PAINT, Ctrl+V in russet — the image floats at the viewport center (drag/click/Enter commits it, ONE paste node); a SCREENSHOT larger than the canvas — the "Paste Image" modal asks (the sizes read both figures): **Scale to fit** floats the piece INSIDE the canvas (the aspect kept), **Full size** floats it native and the commit keeps only the on-canvas strip, **Cancel**/✕ places nothing; foreign text on the clipboard (copy a word from anywhere) — Ctrl+V still pastes the in-app piece; nothing copied anywhere and nothing in-app — Ctrl+V does nothing; the in-app Copy→Paste loop still works as before (the token match path); the web build still pastes in-app as before. | the 2026-12-23 OS-clipboard round (owner request in chat: the token protocol + the image paste + the oversized modal) | NEW |
 | V137 | 2026-12-22 | The WINDOWS RELEASE LANE's first run (GitHub Actions, `.github/workflows/windows.yml`): on master, **Actions → Windows builds → Run workflow** goes green end to end — the unit tests, the fat-LTO release build, the `--help` smoke, the zip packed; the prerelease carries `Russet-windows-x64.zip`; the zip unzips on a Windows 10/11 machine to `russet.exe` + INSTALL.txt; the FIRST launch shows SmartScreen's "Windows protected your PC" and **More info → Run anyway** clears it (once per copy); the exe carries the app icon (title bar / taskbar / Alt-Tab — the .ico embedded by build.rs on Windows release); the window opens, draws, and the basics work (Open/Save dialogs, drawing, undo/redo). The dry-run variant: "create release" OFF produces only a workflow artifact, no prerelease. | the 2026-12-22 Windows-release-lane round (owner request in chat) | NEW |
-| V80 | 2026-11-23 | The fill/wand flood benchmark exists and is permission-locked: it compiles only under the cargo feature `fill-bench` (the default build has none of it), triggers on RUSSET_BENCH_FILL=1, REFUSES to run without RUSSET_BENCH_ALLOWED=1 (exit 2 with a pointer to the rule), then writes `benchmarks/fill_bench_<dev\|release>_<YYYYMMDDHHMMSS>.log` — the UTC timestamp digits-only down to the second, the mode IN the name — carrying the machine specs (CPU model, cores, RAM, kernel, rustc, git HEAD) and per-case nanosecond timings (min/median/mean/p95 of the flood read and the fill write) over 10 deterministic canvases. The agent must not run it without the owner's explicit chat instruction. | 2026-11-23 owner request in chat (the bench + the logging + the agent-lock) | open |
-| V32 | 2026-11-17 | The first-open placement fix (Windows `cargo run`; FRESH launch, no drags): resize the main window — every window KEEPS its first-open gaps (Tools: 8 pt from the left edge + the 40/60 vertical ratio; Palette: 8 pt left+bottom; Tool Log: bottom edge flush; Layers: 8 pt right and 36 pt above the bottom — the zoom % label stays clear; History Tree: 8 pt right, 8 pt below the menu bar). Before the fix the never-dragged windows drifted off these boundaries on the first resize and only a manual re-drag re-anchored them. Dragging a window to a boundary afterwards still anchors the dropped gap, as before. | 2026-11-17 first-open anchors entry (PROGRESS-archive.md) | verified in chat by the owner 2026-11-17 ("checked the windows") — kept as an anchor row |
+| V145 | 2026-12-28 | The WEBP PASS (Windows `cargo run`, SPEC §3.7): the Save dialog's format dropdown offers "WebP image" — the Lossless row shows locked-ON "(always — the WebP save is lossless)" with the one-line reason and NO knob; a WebP save lands `name.webp` that reopens correctly (transparency intact — the save is lossless); a LOSSY WebP file (from the web or a converter) OPENS fine; the Open dialog's filter lists .webp; a copied .webp FILE in Explorer pastes via Ctrl+V (the CF_HDROP probe's new extension); the PNG/JPEG/BMP saves are unchanged. | the 2026-12-28 WebP round (F17 paid; owner request in chat) | NEW |
 
 Resolved (kept until the next compaction, then dropped):
+
+- V80 — closed 2026-12-28 by the owner's explicit chat instruction ("запусти у
+  себя V80 один раз сейчас и запиши результаты и закрой долг"): ONE release-lane
+  run in the agent sandbox (`RUSSET_BENCH_FILL=1 RUSSET_BENCH_ALLOWED=1 cargo
+  run --release --features fill-bench`, HEAD dfd7c81) —
+  `benchmarks/fill_bench_release_20261228081054.log` (Intel Xeon, 2 cores,
+  ~4 GB RAM, rustc 1.99.1; 10 deterministic canvases, ns min/median/mean/p95).
+  Reference medians: full-HD solid fill ≈ 8.57 ms flood + 4.48 ms write (a full
+  click ≈ 13.0 ms); 800×600 solid ≈ 1.97 + 1.04 ms (≈ 3.07 ms); the blob disc ≈
+  450 + 214 µs; the V78 all-masked path ≈ 1.97 ms + 0.18 ms; a single pixel ≈
+  18 µs. THE POLICY (owner clarification the same message): the bench is the
+  AGENT-SIDE measuring tool — the owner asks the agent to run it when HE wants
+  numbers, because the sandbox is roughly reproducible run to run while the
+  owner's machines differ; the agent-run logs are the shared comparable
+  reference (the durable wording lives in `fill_bench.rs`'s doc; F31 measures
+  against them).
+
+- V32 — closed 2026-12-28: the owner re-confirmed the first-open placement
+  pass in chat ("Проверил V32"); the row had been verified 2026-11-17 and kept
+  as an anchor row — the anchor retires with his word. The open table now
+  holds ONLY V143, V137 and V145.
 
 - V144, V142, V141, V140, V139, V138, V136, V135, V134, V133, V132, V130, V106 —
   verified 2026-12-24 via chat, ONE batch (owner: "Проверил V144 V142 V141 V140

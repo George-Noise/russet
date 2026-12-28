@@ -96,6 +96,16 @@ fn the_first_image_extension_wins_from_a_mixed_copied_file_list() {
         first_image_file(&[]).is_none(),
         "an empty list answers None",
     );
+
+    let webp_first = vec![
+        "C:\\a\\shot.webp".to_string(),
+        "C:\\b\\photo.PNG".to_string(),
+    ];
+    assert_eq!(
+        first_image_file(&webp_first).as_deref(),
+        Some("C:\\a\\shot.webp"),
+        "a copied .webp is a decodable file too (the webp codecs)",
+    );
 }
 
 #[test]

@@ -1,3 +1,19 @@
+### 2026-12-28 — Re-running `cargo test` ad-hoc right after verify.sh paid a full codegen rebuild and hit the 5-minute tool timeout
+
+- What happened (expected vs actual): after the green gate the agent wanted the
+  exact per-lane test counts and ran `cargo test --profile gates` +
+  `--features mcp` ad-hoc — expected seconds on a warm lane; actual: the
+  clippy/`--all-targets` stages had re-fingerprinted the test targets, so each
+  ad-hoc lane paid a full codegen rebuild again (the exact trap TIMING.md
+  "Reading the numbers" warns about), the combined command hit the 300 s tool
+  timeout and was killed with NOTHING captured.
+- How it showed up: a killed command mid-build, ~5 minutes wasted, and one more
+  full verify.sh pass needed afterwards to get the counts cleanly.
+- Cost: ~6 minutes total.
+- Could improve: none, one-off — the rule is already written in TIMING.md; the
+  fix is behavioral: capture the counts from verify.sh's own output the FIRST
+  time (tee the whole gate log to a file, never `| tail` it away).
+
 ### 2026-12-23 — GUI probe round-trip: the mcp_smoke.Russet client spawns the binary BARE
 
 - what: the checker-contrast probe drove the app through `mcp_smoke.Russet` (for the MCP

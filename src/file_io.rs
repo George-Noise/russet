@@ -14,7 +14,7 @@ pub(crate) use clipboard::{OsClipContent, OsClipboard, pixmap_from_rgba_straight
 
 pub(crate) use codecs::{
     DEFAULT_JPEG_QUALITY, DEFAULT_PNG_COMPRESSION, encode_bmp, encode_jpeg_with_quality,
-    encode_png_with_compression, pixmap_from_image,
+    encode_png_with_compression, encode_webp, pixmap_from_image,
 };
 // The startup prompt's screenshot probe (SPEC §3.15, owner request
 // 2026-12-21): the Windows real scan and the non-Windows "nothing" stub
@@ -92,15 +92,16 @@ impl FileTask {
 pub use web::FileTask;
 
 /// The save formats of the "Save Image" dialog (SPEC §3.7; owner request
-/// 2026-11-19; BMP joined 2026-11-26, F17's decision): the format choice
-/// lives IN the dialog — a dropdown since 2026-11-20, a radio before — not
-/// in the OS filter list — so the enum is shared by the dialog state, the
-/// codecs and the platform save glue.
+/// 2026-11-19; BMP joined 2026-11-26, WebP 2026-12-28 — F17's decisions):
+/// the format choice lives IN the dialog — a dropdown since 2026-11-20, a
+/// radio before — not in the OS filter list — so the enum is shared by the
+/// dialog state, the codecs and the platform save glue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveFormat {
     Png,
     Jpeg,
     Bmp,
+    Webp,
 }
 
 impl SaveFormat {
@@ -112,6 +113,7 @@ impl SaveFormat {
             Self::Png => "png",
             Self::Jpeg => "jpg",
             Self::Bmp => "bmp",
+            Self::Webp => "webp",
         }
     }
 
@@ -122,6 +124,7 @@ impl SaveFormat {
             Self::Png => "PNG image",
             Self::Jpeg => "JPEG image",
             Self::Bmp => "BMP image",
+            Self::Webp => "WebP image",
         }
     }
 
@@ -135,6 +138,7 @@ impl SaveFormat {
             Self::Png => "image/png",
             Self::Jpeg => "image/jpeg",
             Self::Bmp => "image/bmp",
+            Self::Webp => "image/webp",
         }
     }
 
@@ -145,6 +149,7 @@ impl SaveFormat {
             "png" => Some(Self::Png),
             "jpg" | "jpeg" => Some(Self::Jpeg),
             "bmp" => Some(Self::Bmp),
+            "webp" => Some(Self::Webp),
             _ => None,
         }
     }
@@ -197,7 +202,7 @@ mod native {
 
     use super::{
         FileOutcome, FileTask, LoadedImage, SaveFormat, SaveOptions, SavedImage, encode_bmp,
-        encode_jpeg_with_quality, encode_png_with_compression, pixmap_from_image,
+        encode_jpeg_with_quality, encode_png_with_compression, encode_webp, pixmap_from_image,
     };
 
     /// The blocking picker + decode (the pre-F21 `open_image` body): runs
@@ -205,7 +210,7 @@ mod native {
     /// polls the result (F21).
     fn open_image_blocking() -> Result<Option<LoadedImage>, String> {
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Images", &["png", "jpg", "jpeg", "bmp"])
+            .add_filter("Images", &["png", "jpg", "jpeg", "bmp", "webp"])
             .pick_file()
         else {
             return Ok(None);
@@ -339,7 +344,7 @@ mod native {
             .extension()
             .and_then(|ext| SaveFormat::from_extension(&ext.to_string_lossy()))
             .ok_or_else(|| {
-                "Unsupported file extension. Use .png, .jpg, .jpeg or .bmp.".to_string()
+                "Unsupported file extension. Use .png, .jpg, .jpeg, .bmp or .webp.".to_string()
             })?;
         save_image_to_path(pixmap, path, SaveOptions::defaults_for(format))
     }
@@ -353,6 +358,7 @@ mod native {
             SaveFormat::Png => encode_png_with_compression(pixmap, options.png_compression)?,
             SaveFormat::Jpeg => encode_jpeg_with_quality(pixmap, options.jpeg_quality)?,
             SaveFormat::Bmp => encode_bmp(pixmap)?,
+            SaveFormat::Webp => encode_webp(pixmap)?,
         };
         std::fs::write(path, bytes).map_err(|err| format!("Failed to save image: {err}"))
     }
@@ -370,7 +376,7 @@ mod web {
 
     use super::{
         FileOutcome, LoadedImage, SaveFormat, SaveOptions, SavedImage, encode_bmp,
-        encode_jpeg_with_quality, encode_png_with_compression, pixmap_from_image,
+        encode_jpeg_with_quality, encode_png_with_compression, encode_webp, pixmap_from_image,
     };
 
     /// The one-slot mailbox of a web task: `None` while the task runs,
@@ -409,7 +415,7 @@ mod web {
         wasm_bindgen_futures::spawn_local(async move {
             let result = async {
                 let Some(handle) = rfd::AsyncFileDialog::new()
-                    .add_filter("Images", &["png", "jpg", "jpeg", "bmp"])
+                    .add_filter("Images", &["png", "jpg", "jpeg", "bmp", "webp"])
                     .pick_file()
                     .await
                 else {
@@ -489,6 +495,7 @@ mod web {
             SaveFormat::Png => encode_png_with_compression(pixmap, options.png_compression),
             SaveFormat::Jpeg => encode_jpeg_with_quality(pixmap, options.jpeg_quality),
             SaveFormat::Bmp => encode_bmp(pixmap),
+            SaveFormat::Webp => encode_webp(pixmap),
         }?;
 
         let window = web_sys::window()

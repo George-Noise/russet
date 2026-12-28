@@ -17,6 +17,13 @@
 //!   explicit chat instruction the benchmark refuses to run — the rule is
 //!   recorded in AGENTS.md (the input clause) and PROGRESS.md (the
 //!   2026-11-23 entry).
+//! - WHO runs it (owner clarification 2026-12-28, the V80 close): the
+//!   benchmark is the AGENT-SIDE measuring tool — the owner asks the agent
+//!   to run it when HE wants numbers, because the agent sandbox is roughly
+//!   reproducible run to run while the owner's own machines differ widely.
+//!   The agent-run logs are the shared comparable reference; an
+//!   optimization pass (F31 in DEBTS-functional.md) measures its
+//!   before/after against them.
 //!
 //! The log name is `fill_bench_<mode>_<YYYYMMDDHHMMSS>.log`: the mode
 //! (`dev` when debug_assertions is on, `release` otherwise) sits IN the

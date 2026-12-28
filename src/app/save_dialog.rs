@@ -1,11 +1,12 @@
 //! The "Save Image" dialog (SPEC §3.7; owner request 2026-11-19): BOTH
 //! File ▸ Save (Ctrl+S) and File ▸ Save As (Ctrl+Shift+S) open it — an
 //! in-app dialog replacing the OS save dialog, with everything the save
-//! needs collected IN THE DIALOG: the format dropdown (PNG / JPEG / BMP —
-//! a radio until 2026-11-20; BMP joined 2026-11-26, F17's decision), the
-//! file name, the per-format encoding knob (the PNG compression slider,
-//! the JPEG quality — BMP has none: the format stores its rows
-//! uncompressed, nothing to trade) with a live caption explaining what
+//! needs collected IN THE DIALOG: the format dropdown (PNG / JPEG / BMP /
+//! WebP — a radio until 2026-11-20; BMP joined 2026-11-26 and WebP
+//! 2026-12-28, F17's decisions), the file name, the per-format encoding
+//! knob (the PNG compression slider, the JPEG quality — BMP and WebP have
+//! none: BMP stores its rows uncompressed and the WebP save is
+//! lossless-only, nothing to trade) with a live caption explaining what
 //! the CURRENT number means (owner request 2026-11-20 —
 //! the numbers were not obvious even to the owner), the Lossless row
 //! (owner request 2026-11-20; same day it moved ABOVE the knob into the
@@ -67,16 +68,16 @@ pub(super) fn compose_file_name(raw: &str, format: SaveFormat) -> String {
     format!("{}.{}", base_name_of(&cleaned), format.extension())
 }
 
-/// Strips a KNOWN image extension (`.png` / `.jpg` / `.jpeg` / `.bmp`,
-/// case-insensitive) for the dialog's prefill — the format choice owns
-/// the extension, so `display_name` must not pin one. Unknown or no extension:
-/// the trimmed name as-is; nothing usable: [`FALLBACK_NAME`].
+/// Strips a KNOWN image extension (`.png` / `.jpg` / `.jpeg` / `.bmp` /
+/// `.webp`, case-insensitive) for the dialog's prefill — the format choice
+/// owns the extension, so `display_name` must not pin one. Unknown or no
+/// extension: the trimmed name as-is; nothing usable: [`FALLBACK_NAME`].
 pub(super) fn base_name_of(name: &str) -> String {
     let name = name.trim();
     // `to_ascii_lowercase` only maps ASCII bytes, so the UTF-8 boundaries
     // of `lower` and `name` are identical and the byte slice is safe.
     let lower = name.to_ascii_lowercase();
-    if let Some(base_len) = [".png", ".jpg", ".jpeg", ".bmp"]
+    if let Some(base_len) = [".png", ".jpg", ".jpeg", ".bmp", ".webp"]
         .iter()
         .find_map(|ext| lower.strip_suffix(ext).map(|base| base.len()))
     {
@@ -231,6 +232,11 @@ impl App {
                                 SaveFormat::Bmp,
                                 SaveFormat::Bmp.label(),
                             );
+                            ui.selectable_value(
+                                &mut self.save_format,
+                                SaveFormat::Webp,
+                                SaveFormat::Webp.label(),
+                            );
                         });
                 });
                 // The encoding group is separated from the rows above by
@@ -293,6 +299,22 @@ impl App {
                             ui.weak("(always — BMP is lossless)");
                         });
                         ui.weak("The file stores every pixel uncompressed — nothing to tune.");
+                    }
+                    SaveFormat::Webp => {
+                        // The locked-ON Lossless row, the same display
+                        // convention as PNG and BMP — the save IS lossless
+                        // (the pinned encoder writes the lossless VP8L
+                        // flavor only). No knob follows (the F17 options
+                        // note — a lossy save would need the C libwebp, a
+                        // lossless one has nothing to tune), so the group
+                        // ends with the guarantee row plus the one-line
+                        // reason.
+                        let mut lossless = true;
+                        ui.horizontal(|ui| {
+                            ui.add_enabled(false, egui::Checkbox::new(&mut lossless, "Lossless"));
+                            ui.weak("(always — the WebP save is lossless)");
+                        });
+                        ui.weak("The encoder writes the lossless flavor — a lossy save would need the C libwebp.");
                     }
                 }
                 // A matching gap closes the group before the buttons.

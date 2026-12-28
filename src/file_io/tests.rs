@@ -2,6 +2,7 @@
 //! §5.1): premultiplied alpha on the way in, demultiplied bytes on the
 //! way out, the white background the JPEG expects — and the BMP's
 //! 32-bit RGBA round trip (owner request 2026-11-26, F17's decision) —
+//! the WebP lossless round trip (owner request 2026-12-28, F17's decision)
 //! plus the "Save Image" dialog's `SaveFormat` mapping and quality clamp
 //! (owner request 2026-11-19). The PNG compression knob tests live in
 //! `tests/png_knob.rs` (the ~300-line split, 2026-11-26).
@@ -10,7 +11,8 @@ use tiny_skia::{ColorU8, Pixmap};
 
 use super::SaveFormat;
 use super::codecs::{
-    DEFAULT_JPEG_QUALITY, encode_bmp, encode_jpeg_with_quality, encode_png, pixmap_from_image,
+    DEFAULT_JPEG_QUALITY, encode_bmp, encode_jpeg_with_quality, encode_png, encode_webp,
+    pixmap_from_image,
 };
 
 mod png_knob;
@@ -72,14 +74,18 @@ fn the_save_format_maps_extensions_both_ways() {
     assert_eq!(SaveFormat::from_extension("JPEG"), Some(SaveFormat::Jpeg));
     assert_eq!(SaveFormat::from_extension("bmp"), Some(SaveFormat::Bmp));
     assert_eq!(SaveFormat::from_extension("BMP"), Some(SaveFormat::Bmp));
+    assert_eq!(SaveFormat::from_extension("webp"), Some(SaveFormat::Webp));
+    assert_eq!(SaveFormat::from_extension("WEBP"), Some(SaveFormat::Webp));
     assert_eq!(SaveFormat::from_extension("gif"), None);
     assert_eq!(SaveFormat::from_extension(""), None);
     assert_eq!(SaveFormat::Png.extension(), "png");
     assert_eq!(SaveFormat::Jpeg.extension(), "jpg");
     assert_eq!(SaveFormat::Bmp.extension(), "bmp");
+    assert_eq!(SaveFormat::Webp.extension(), "webp");
     assert_eq!(SaveFormat::Png.label(), "PNG image");
     assert_eq!(SaveFormat::Jpeg.label(), "JPEG image");
     assert_eq!(SaveFormat::Bmp.label(), "BMP image");
+    assert_eq!(SaveFormat::Webp.label(), "WebP image");
 }
 
 #[test]
@@ -122,6 +128,7 @@ fn the_web_download_blob_carries_the_format_mime_type() {
     assert_eq!(SaveFormat::Png.mime_type(), "image/png");
     assert_eq!(SaveFormat::Jpeg.mime_type(), "image/jpeg");
     assert_eq!(SaveFormat::Bmp.mime_type(), "image/bmp");
+    assert_eq!(SaveFormat::Webp.mime_type(), "image/webp");
 }
 
 // ---- the BMP codec (owner request 2026-11-26, F17's decision) ----
@@ -167,6 +174,54 @@ fn bmp_files_open_through_the_shared_decode_path() {
     let bmp = encode_bmp(&pixmap).expect("BMP encodes");
     let reloaded = pixmap_from_image(image::load_from_memory(&bmp).expect("BMP decodes"))
         .expect("BMP converts to a pixmap");
+    assert_eq!((reloaded.width(), reloaded.height()), (3, 3));
+    assert_eq!(reloaded.pixel(1, 2).expect("pixel in bounds").alpha(), 200);
+}
+
+// ---- the WebP codec (owner request 2026-12-28, F17's decision) ----
+
+#[test]
+fn webp_round_trip_preserves_rgba_bytes_including_alpha() {
+    // The save rides the pinned encoder's LOSSLESS flavor, so the round
+    // trip returns the exact RGBA bytes, a fully transparent pixel
+    // included (the same contract the BMP round trip checks).
+    let mut pixmap = Pixmap::new(2, 1).expect("2x1 pixmap");
+    pixmap.pixels_mut()[0] = ColorU8::from_rgba(10, 20, 30, 255).premultiply();
+    pixmap.pixels_mut()[1] = ColorU8::from_rgba(0, 0, 0, 0).premultiply();
+
+    let webp = encode_webp(&pixmap).expect("WebP encodes");
+    let decoded = image::load_from_memory(&webp)
+        .expect("WebP decodes")
+        .to_rgba8();
+    assert_eq!(decoded.dimensions(), (2, 1));
+    assert_eq!(decoded.get_pixel(0, 0).0, [10, 20, 30, 255]);
+    assert_eq!(decoded.get_pixel(1, 0).0[3], 0);
+}
+
+#[test]
+fn webp_files_open_through_the_shared_decode_path() {
+    // The Open path (native `image::open`, web `load_from_memory`) needs
+    // only the crate's `webp` feature — the bytes decode through the same
+    // conversion every opened file takes, LOSSY files included (the
+    // decoder covers both flavors; the save writes lossless only).
+    let mut pixmap = Pixmap::new(3, 3).expect("3x3 pixmap");
+    pixmap
+        .pixels_mut()
+        .iter_mut()
+        .enumerate()
+        .for_each(|(i, pixel)| {
+            *pixel = ColorU8::from_rgba(
+                (i * 7 % 256) as u8,
+                (i * 13 % 256) as u8,
+                (i * 29 % 256) as u8,
+                200,
+            )
+            .premultiply();
+        });
+
+    let webp = encode_webp(&pixmap).expect("WebP encodes");
+    let reloaded = pixmap_from_image(image::load_from_memory(&webp).expect("WebP decodes"))
+        .expect("WebP converts to a pixmap");
     assert_eq!((reloaded.width(), reloaded.height()), (3, 3));
     assert_eq!(reloaded.pixel(1, 2).expect("pixel in bounds").alpha(), 200);
 }
