@@ -1,5 +1,39 @@
 # PROGRESS — archive (Russet)
 
+### 2026-12-28 — `Feat:` WebP joins Open and Save (the image `webp` feature — decode lossy+lossless, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded; F16 closed; the per-format F family born
+
+- **What:** four orders from the 2026-12-28 chat. (1) WEBP (owner pick "прямо
+  сейчас добавим тогде WebP через image-webp", F17 paid): the `webp` feature on
+  the pinned image 0.25 — ONE pure-Rust crate (`image-webp` 0.2.5, no runtime
+  libs); both Open filters list .webp (decode = lossy + lossless), the Save
+  dropdown gains "WebP image" with the locked-ON Lossless row + the one-line
+  reason and NO knob (the lossy flavor would need the C libwebp —
+  wasm-hostile); the CF_HDROP paste probe and the MCP path export learn .webp;
+  the web Blob carries image/webp. (2) V80 PAID by the owner's explicit chat
+  instruction: ONE release-lane bench run in the sandbox (HEAD dfd7c81) —
+  `benchmarks/fill_bench_release_20261228081054.log` is the first reference
+  baseline; the run policy (the agent runs it on request; the sandbox is the
+  shared comparable reference) lives in `fill_bench.rs`'s doc. (3) F16 closed
+  by owner decision (the sandbox speed suits him; the recipe survives in the
+  Paid note). (4) F31 (the broad optimization intent) + F32–F46 born (one row
+  per candidate format: prevalence, browser support, raster-or-not,
+  save-vs-read, the recommendation).
+- **Files:** `Cargo.toml` + `Cargo.lock`, `SPEC.md` (§1, §3.7), `src/file_io.rs`
+  (+ `codecs.rs`, `tests.rs`), `src/app/save_dialog.rs` (+ tests),
+  `src/file_io/clipboard.rs` (+ tests), `src/app/fill_bench.rs` (the policy
+  doc), `benchmarks/fill_bench_release_20261228081054.log` (NEW),
+  `DEBTS-verification.md` (V80 + V32 closed, V145 born), `DEBTS-functional.md`
+  (F16 + F17 closed, F31–F46 born), `TIMING.md`, `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN — rules.sh HARD-green;
+  fmt clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test
+  --profile gates` 648 green (± mcp → 661; 1 ignored; +3 tests). The wasm check
+  GREEN. No GUI probe: the dropdown row rides the headless rendered-rows test
+  (the BMP-branch pattern); V145 carries the hand pass.
+- **Owner-checks:** V145 born — the WebP pass (Windows `cargo run`, SPEC §3.7):
+  the dropdown + the locked Lossless row, a WebP save/reopen (transparency
+  intact), a LOSSY WebP opens, the Open filter, the copied .webp paste.
+- **Commit title:** `Feat: WebP joins Open and Save (the image webp feature — decode full, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded; F16 closed; the per-format F family born`
+
 ### 2026-12-24 — `Debts:` the bookkeeping round — 13 owner-verified checks recorded; V143 and V137 stay open (docs-only)
 
 - **What:** the owner verified THIRTEEN open checks in one chat batch ("Проверил

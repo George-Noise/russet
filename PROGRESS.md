@@ -11,6 +11,7 @@
 
 | Milestone | Status | Notes |
 |---|---|---|
+| The app asks before closing over unsaved changes (owner request 2026-12-28): the ✕ / Alt+F4 / File ▸ Exit close rides the SAME "Unsaved Changes" gate as New/Open — a dirty close sends `CancelClose` and the shared dialog asks "Discard them and close?"; OK drops `dirty` and sends `Close`, Cancel keeps the app, a clean document closes silently; the gate runs in the new `App::logic` (both eframe lanes); SPEC §3.7 gained the "Closing the app" bullet | done — full gate green (684 passed / 1 ignored, +7 tests net); the wasm check NOT run (no web-facing code — the §Commands economy rule) | The GUI pass: ALL visual_driver.py scenarios green through the real mcp binary + `scripts/gui_close_modal_probe.py` (8 x11grab frames — the clean Exit quits, the dirty Exit asks, Cancel keeps, the second Exit asks, OK quits). Open after the round: V148, V147, V146, V145, V143, V137 + F31–F46, F30, F29, F28, F26, F24, F23, F21, F20, F18, F15, F14, F8, F9, F3, F5. The 4-newest ask: V148, V147, V146, V145. |
 | The Save dialog's knob row NEVER hides (owner request 2026-12-28): BMP/WebP render a DISABLED, numberless "Compression / Quality" row in the slot the PNG/JPEG sliders fill — the Lossless row above and the one-line reason below untouched; PNG/JPEG sliders unchanged; SPEC §3.7 rewritten; the WebP-encoder levels question answered in chat (one fixed lossless config in image-webp 0.2.5, no levels; the measured WebP-vs-PNG-9 delta is image-dependent) | done — full gate green (677 passed / 1 ignored, +2 tests net); the wasm check NOT run (no web-facing code — the §Commands economy rule) | The GUI pass: ALL visual_driver.py scenarios green + the xdotool/x11grab dialog probe (PNG unchanged, BMP/WebP grayed row). Open after the round: V147, V146, V145, V143, V137 + F31–F46, F30, F29, F28, F26, F24, F23, F21, F20, F18, F15, F14, F8, F9, F3, F5. The 4-newest ask: V147, V146, V145, V143. |
 | Feat: layer MERGE DOWN + the archive in the Layers window (the owner's first iterative cut): the "Merge" button blends the ACTIVE layer into the one BELOW (both opacities baked, the union plane rect, ONE `merge` node in the survivor's tree), the merged-away layer moves WHOLE to the stack archive; the "Archive (N)" flip shows the archived rows (newest first, multi-select) with `Back | Restore | Delete`; the V146 owner-check born | done — full gate green (675 default / 675 mcp, +14 tests); the wasm check NOT run (no web-facing code — the §Commands economy rule) | The GUI pass: ALL visual_driver.py scenarios green + the scripted `scripts/gui_merge_archive_probe.py` (6 x11grab frames through the real mcp binary). Open after the round: V146, V145, V143, V137 + F31–F46, F30, F29, F28, F26, F24, F23, F21, F20, F18, F15, F14, F8, F9, F3, F5. The 4-newest ask: V146, V145, V143, F31. |
 | Feat: WebP joins Open and Save — the image `webp` feature (decode lossy+lossless, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded (the optimization baseline); F16 closed; the per-format F family F31–F46 born | done — full gate green (648 default / 661 mcp, +3 tests); the wasm check green | ONE pure-Rust crate entered the graph (image-webp 0.2.5 — no runtime libs, no flake change). The bench log `benchmarks/fill_bench_release_20261228081054.log` (HEAD dfd7c81) is the first reference baseline; the run policy lives in `fill_bench.rs`'s doc. Open after the round: V145, V143, V137 + F31–F46, F30, F29, F28, F26, F24, F23, F21, F20, F18, F15, F14, F8, F9, F3, F5. The 4-newest ask: V145, V143, V137, F31. |
@@ -63,9 +64,52 @@
   DEBTS-functional.md (the agent must ask about them per AGENTS.md "Debts").
 
 ## Log — newest first. Insert a new entry directly under this heading. The
-compacted 2026-12-28 (the grayed-knob round): the 2026-12-24
-bookkeeping entry and everything older moved to PROGRESS-archive.md
-verbatim — the newest 3 stay.
+compacted 2026-12-28 (the close-modal round): the 2026-12-28 WebP
+entry and everything older moved to PROGRESS-archive.md verbatim —
+the newest 3 stay.
+
+### 2026-12-28 — the app asks before closing over unsaved changes: the ✕ / Alt+F4 / File ▸ Exit close rides the SAME "Unsaved Changes" gate as New/Open
+
+- **What:** the owner's chat order "добавь модалку при закрытии если файл не
+  сохранён". ONE gate for EVERY close path: the new `document.rs::
+  gate_close_request` — run from the new `App::logic` override, the eframe
+  lane that runs BOTH on the visible pass and on the minimized/occluded
+  logic-only pass — sees the platform Close event, and a DIRTY document
+  cancels the close (`ViewportCommand::CancelClose`; eframe quits only when
+  the pass that saw the event sent none) and parks `PendingAction::Close` in
+  the shared slot: the SAME "Unsaved Changes" dialog asks, now reading "You
+  have unsaved changes. Discard them and close?" (New/Open keep theirs). OK
+  (rightmost) drops `dirty` (the protection is consumed) and sends
+  `ViewportCommand::Close` — the event it becomes reaches the gate the pass
+  after and the clean document lets eframe quit (the no-loop property is
+  pinned by a test); Cancel keeps the app exactly as it was; a CLEAN document
+  closes silently as before. A close click while ANOTHER gate dialog is open
+  only cancels the close (no action swap). File ▸ Exit needed NO change — its
+  `ViewportCommand::Close` becomes the platform Close event a pass later
+  (egui-winit pushes it into the next raw input's viewport info). SPEC §3.7
+  gained the "Closing the app" bullet.
+- **Files:** `src/app/document.rs` (the `Close` variant + the gate),
+  `src/app/dialogs.rs` (the per-action question + the confirm-close path),
+  `src/app.rs` (the `App::logic` override), `src/app/dialogs/tests.rs` (+
+  the `close_gate` topic mod), `src/app/dialogs/tests/close_gate.rs` (NEW —
+  7 tests), `SPEC.md` (§3.7), `scripts/gui_close_modal_probe.py` (NEW — the
+  scripted Xvfb probe), `DEBTS-verification.md` (V148 born), `TIMING.md`,
+  `PROGRESS.md`.
+- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN — rules HARD-green;
+  fmt clean; clippy `-D warnings`; `cargo test --profile gates` 684 passed /
+  1 ignored (+7 net). The wasm32 check NOT run (no web-facing code — the
+  §Commands economy rule). The GUI pass: ALL visual_driver.py scenarios
+  green through the real mcp binary + `scripts/gui_close_modal_probe.py`
+  (8 x11grab frames): the clean File ▸ Exit quits with no dialog; the dirty
+  one opens the centered "Unsaved Changes" dialog and the process STAYS
+  ALIVE; Cancel closes the dialog and keeps the app; the second Exit asks
+  again; OK quits.
+- **Owner-checks:** V148 born — the close-modal pass (Windows `cargo run`):
+  draw one stroke, close the window every way (✕ / Alt+F4 / File ▸ Exit) —
+  each opens the centered "Unsaved Changes" dialog reading "Discard them and
+  close?"; Cancel keeps the app (the stroke intact); OK quits discarding; a
+  fresh never-touched document closes silently.
+- **Commit title:** `Feat: the app asks before closing over unsaved changes — the ✕ / Alt+F4 / File ▸ Exit close rides the shared "Unsaved Changes" gate`
 
 ### 2026-12-28 — the Save dialog's knob row NEVER hides: a DISABLED "Compression / Quality" row for BMP/WebP; the WebP-encoder fact-check for the owner's chat question
 
@@ -169,36 +213,3 @@ verbatim — the newest 3 stay.
   restored layer's own state, the New/Open reset.
 - **Commit title:** `Feat: layer merge down blends into the lower layer with a merge node and archives the upper layer in the Layers window's archive view (restore/delete selected)`
 
-### 2026-12-28 — `Feat:` WebP joins Open and Save (the image `webp` feature — decode lossy+lossless, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded; F16 closed; the per-format F family born
-
-- **What:** four orders from the 2026-12-28 chat. (1) WEBP (owner pick "прямо
-  сейчас добавим тогде WebP через image-webp", F17 paid): the `webp` feature on
-  the pinned image 0.25 — ONE pure-Rust crate (`image-webp` 0.2.5, no runtime
-  libs); both Open filters list .webp (decode = lossy + lossless), the Save
-  dropdown gains "WebP image" with the locked-ON Lossless row + the one-line
-  reason and NO knob (the lossy flavor would need the C libwebp —
-  wasm-hostile); the CF_HDROP paste probe and the MCP path export learn .webp;
-  the web Blob carries image/webp. (2) V80 PAID by the owner's explicit chat
-  instruction: ONE release-lane bench run in the sandbox (HEAD dfd7c81) —
-  `benchmarks/fill_bench_release_20261228081054.log` is the first reference
-  baseline; the run policy (the agent runs it on request; the sandbox is the
-  shared comparable reference) lives in `fill_bench.rs`'s doc. (3) F16 closed
-  by owner decision (the sandbox speed suits him; the recipe survives in the
-  Paid note). (4) F31 (the broad optimization intent) + F32–F46 born (one row
-  per candidate format: prevalence, browser support, raster-or-not,
-  save-vs-read, the recommendation).
-- **Files:** `Cargo.toml` + `Cargo.lock`, `SPEC.md` (§1, §3.7), `src/file_io.rs`
-  (+ `codecs.rs`, `tests.rs`), `src/app/save_dialog.rs` (+ tests),
-  `src/file_io/clipboard.rs` (+ tests), `src/app/fill_bench.rs` (the policy
-  doc), `benchmarks/fill_bench_release_20261228081054.log` (NEW),
-  `DEBTS-verification.md` (V80 + V32 closed, V145 born), `DEBTS-functional.md`
-  (F16 + F17 closed, F31–F46 born), `TIMING.md`, `PROGRESS.md`.
-- **Verified:** `bash scripts/verify.sh` ALL GATES GREEN — rules.sh HARD-green;
-  fmt clean; clippy `-D warnings` (default + mcp + fill-bench); `cargo test
-  --profile gates` 648 green (± mcp → 661; 1 ignored; +3 tests). The wasm check
-  GREEN. No GUI probe: the dropdown row rides the headless rendered-rows test
-  (the BMP-branch pattern); V145 carries the hand pass.
-- **Owner-checks:** V145 born — the WebP pass (Windows `cargo run`, SPEC §3.7):
-  the dropdown + the locked Lossless row, a WebP save/reopen (transparency
-  intact), a LOSSY WebP opens, the Open filter, the copied .webp paste.
-- **Commit title:** `Feat: WebP joins Open and Save (the image webp feature — decode full, lossless-only save; F17 paid); the V80 bench's first sandbox run recorded; F16 closed; the per-format F family born`

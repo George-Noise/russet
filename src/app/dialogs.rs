@@ -262,6 +262,15 @@ impl App {
         }
     }
 
+    /// The unsaved-changes gate (SPEC §3.7): the SAME dialog guards New,
+    /// Open AND the app's own close (owner request 2026-12-28 — the ✕ /
+    /// Alt+F4 / File ▸ Exit close parks [`PendingAction::Close`] from
+    /// `App::gate_close_request` and completes here). The question names
+    /// the action it guards; OK (rightmost) confirms it — for the close
+    /// the confirmation discards (the dirty flag drops — its protection
+    /// is consumed) and sends `ViewportCommand::Close`, which turns into
+    /// the platform Close event the pass after, where the now-clean
+    /// document lets eframe quit. Cancel keeps the app open as-is.
     pub(super) fn discard_dialog(&mut self, ctx: &Context) {
         let Some(action) = self.pending_action else {
             return;
@@ -269,8 +278,14 @@ impl App {
         let mut confirmed = false;
         let mut cancel = false;
         let id = dialog_id("unsaved");
+        let question = match action {
+            PendingAction::New | PendingAction::Open => {
+                "You have unsaved changes. Discard them and continue?"
+            }
+            PendingAction::Close => "You have unsaved changes. Discard them and close?",
+        };
         dialog_window("Unsaved Changes", id, ctx).show(ctx, |ui| {
-            ui.label("You have unsaved changes. Discard them and continue?");
+            ui.label(question);
             let (ok_hit, cancel_hit) = dialog_button_row(ui, "OK", "Cancel");
             confirmed = ok_hit;
             cancel = cancel_hit;
@@ -281,6 +296,10 @@ impl App {
             match action {
                 PendingAction::New => self.open_new_dialog(),
                 PendingAction::Open => self.open_now(ctx),
+                PendingAction::Close => {
+                    self.dirty = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
         } else if cancel {
             self.pending_action = None;

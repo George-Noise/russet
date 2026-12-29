@@ -1,5 +1,6 @@
 //! Document lifecycle of `App`: New / Open / Save / Save As (native AND
-//! web paths), the unsaved-changes gate (`pending_action`), the startup
+//! web paths), the unsaved-changes gate (`pending_action` — New / Open
+//! AND the window's own close, owner request 2026-12-28), the startup
 //! prompt's YES open (§3.15 — the platform cfg glue lives here, the
 //! document-glue exception of AGENTS.md "Repo facts"), the resets a
 //! NEW document implies (history, visual tree, views, log, camera), and
@@ -37,13 +38,17 @@ pub(super) const NEW_HEIGHT: u32 = 600;
 pub(super) const MIN_CANVAS: u32 = 1;
 pub(super) const MAX_CANVAS: u32 = 4096;
 
-/// A New/Open was requested while the document had unsaved changes: the
-/// discard dialog ([`super::dialogs`]) asks first and completes the
-/// request from there.
-#[derive(Clone, Copy)]
+/// A New/Open/CLOSE was requested while the document had unsaved changes:
+/// the discard dialog ([`super::dialogs`]) asks first and completes the
+/// request from there. `Close` covers every close path at once — the
+/// title bar's ✕, Alt+F4 and File ▸ Exit all arrive as the same platform
+/// Close event (the menu's `ViewportCommand::Close` turns into one a
+/// pass later), so the gate is written once and guards them all.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum PendingAction {
     New,
     Open,
+    Close,
 }
 
 impl App {
@@ -107,6 +112,34 @@ impl App {
             self.pending_action = Some(PendingAction::New);
         } else {
             self.open_new_dialog();
+        }
+    }
+
+    /// The per-frame close gate (owner request 2026-12-28): when the user
+    /// asks to close the app — the title bar's ✕, Alt+F4, File ▸ Exit — and
+    /// the document has unsaved changes, the close is CANCELLED for this
+    /// frame (`ViewportCommand::CancelClose`; eframe quits only when the
+    /// frame that saw the close event sent none) and the SAME unsaved-changes
+    /// dialog that guards New/Open asks, its action [`PendingAction::Close`].
+    /// A clean document closes exactly as before — no ask, no cancel.
+    ///
+    /// Runs in [`eframe::App::logic`] (app.rs), which eframe calls on BOTH
+    /// lanes: the visible lane (logic, then ui) and the minimized/occluded
+    /// logic-only lane — so a close requested while the window is hidden is
+    /// cancelled too, and the ask renders when the window is visible again.
+    /// A close click while ANOTHER gate dialog is open (New/Open pending)
+    /// only cancels the close — the visible dialog keeps asking its own
+    /// action (no action swap behind the user's back).
+    pub(super) fn gate_close_request(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|input| input.viewport().close_requested()) {
+            return;
+        }
+        if !self.dirty {
+            return;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        if self.pending_action.is_none() {
+            self.pending_action = Some(PendingAction::Close);
         }
     }
 

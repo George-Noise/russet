@@ -24,6 +24,11 @@ mod resize_ui;
 /// own topic file (the same rule).
 mod paste_image;
 
+/// The close gate's app-level behavior (owner request 2026-12-28): the
+/// platform Close event rides the shared unsaved-changes dialog — the
+/// REAL App runs headless (its own topic file, the same rule).
+mod close_gate;
+
 /// The screen every test runs on (bigger than the 500×400 main-window
 /// minimum, so a mispositioned dialog cannot accidentally look centered).
 const SCREEN: Vec2 = Vec2::new(1280.0, 800.0);

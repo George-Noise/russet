@@ -1494,6 +1494,19 @@ impl App {
 
 /// The eframe entry point. Runs after `App::new`; owns the whole frame.
 impl eframe::App for App {
+    /// The LOGIC lane (eframe 0.37: `logic` runs on BOTH lanes — the
+    /// visible one before `ui`, and the minimized/occluded logic-only one
+    /// where no egui pass and no `ui` run at all). The close gate lives
+    /// here (owner request 2026-12-28): a close request (the title bar's
+    /// ✕, Alt+F4, File ▸ Exit) must be answered with `CancelClose` in the
+    /// SAME frame that saw it, on whichever lane it arrived — the window's
+    /// logic-only lane is exactly where a minimized-window close would
+    /// otherwise slip past any `ui`-placed gate. Everything else stays in
+    /// `ui` (it needs widgets).
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.gate_close_request(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // The smartphone compact rules LATCH here, on the session's FIRST
